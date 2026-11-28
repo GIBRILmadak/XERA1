@@ -1,73 +1,108 @@
-# XΞRA1 (`xera1-platform`)
+# XERA1
 
-> **"Traditional social media asks you to look successful. XΞRA1 demands proof of progression."**
+> **Proof of Building** — documentez ce que vous construisez et montrez votre progression, preuve après preuve.
 
-![XERA1 Platform Banner](![alt text](image.png))
+XERA1 est une plateforme pour les développeurs, créateurs, étudiants et équipes qui veulent structurer leurs projets, partager leurs avancées et rendre leur travail visible.
 
-XΞRA1 est une plateforme **SocialTech** conçue pour les *builders* — ingénieurs, créateurs, indépendants, étudiants et hackers qui construisent activement au lieu de chercher la dopamine des algorithmes traditionnels.
+**[Ouvrir XERA1](https://xera1.xyz)** · **[Explorer les projets](https://xera1.xyz/explorer)** · **[Documentation](https://docs.xera1.xyz/)**
 
-Là où le web social classique valorise le bruit et la perfection artificielle, XΞRA1 récompense la **trajectoire**, la **régularité** et le **travail vérifiable**.
+<p align="center">
+  <img src="image.png" alt="Logo fusée XERA1" width="160">
+</p>
 
----
+## Captures d’écran
 
-## 💡 Le Concept Central
+Captures des pages publiques de XERA1 sur ordinateur.
 
-L'écosystème XΞRA1 repose sur trois piliers fondamentaux :
+<p align="center">
+  <img src="docs/screenshots/accueil.png" alt="Page d’accueil de XERA1 avec sa présentation et un aperçu du fil" width="49%">
+  <img src="docs/screenshots/explorer.png" alt="Explorateur XERA1 avec les bâtisseurs et projets en cours" width="49%">
+</p>
 
-1. **ARCs** : Vos objectifs structurés (e.g., *Lancer un SaaS*, *Master l'ingénierie IA*, *Concevoir un PCB en génie électrique*). Chaque ARC contient un but, des étapes clés et un historique d'exécution.
-2. **Traces** : La preuve quotidienne de votre travail. Textes, métriques, extraits de code, visuels ou livrables. Pas de blabla, juste de l'exécution.
-3. **Trajectory** : Votre tableau de bord dynamique visualisant votre constance, votre momentum, vos progrès réels et la croissance de vos ARCs au fil du temps.
+## Ce que vous pouvez faire
 
----
+- **Créer un ARC** pour définir un projet, son objectif et ses jalons.
+- **Publier des preuves** de progression : avancées, obstacles ou pauses, avec texte et médias.
+- **Suivre le parcours d’un projet** et consulter ses preuves, son état et ses jalons.
+- **Découvrir des builders et des projets** grâce à l’explorateur et à la recherche.
+- **Échanger et suivre l’activité** avec le fil, les abonnements, les messages et les notifications.
+- **Utiliser les espaces complémentaires** de XERA : pages professionnelles, statistiques, lives, abonnements et Challenge Fata.
 
-## 🛠 Tech Stack
+## Technologies
 
-| Couche | Technologies |
-| :--- | :--- |
-| **Frontend** | HTML5, CSS3 Moderne, JavaScript (ES6+ Vanilla) |
-| **Backend & APIs** | Node.js, Express.js, WebSockets, Web Push API |
-| **Base de données & Infra** | Supabase (PostgreSQL / Auth / Realtime), Netlify, Firebase Admin |
+| Partie | Technologies |
+| --- | --- |
+| Application web | React, Vite, React Router |
+| Interface | CSS, Material Symbols Rounded |
+| Authentification et données | Supabase (Auth, PostgreSQL, Realtime) |
+| API et services | Node.js, Express |
+| Application mobile | Capacitor pour Android |
+| Déploiement | Vercel |
 
----
+## Organisation du dépôt
 
-## 📂 Architecture du Projet
+```text
+client/                 Application React principale
+  src/pages/            Écrans et routes
+  src/components/       Composants d’interface réutilisables
+  src/services/         Accès aux données, API et intégrations
+  src/styles/           Styles de l’application
+server/                 API Express, paiements et services serveur
+sql/                    Schémas et migrations de base de données
+tests/                  Tests automatisés
+icons/                  Ressources graphiques
+docs/screenshots/       Captures d’écran utilisées dans ce README
+```
+
+Le dépôt contient aussi des pages et scripts historiques à sa racine. Le client React situé dans `client/` est l’application web actuelle.
+
+## Lancer le client en local
+
+Prérequis : Node.js 22 et npm.
 
 ```bash
-XERA1/
-├── icons/                      # Logos, assets graphiques et SVGs
-├── js/                         # Logique applicative Frontend
-│   ├── app.js                  # Cœur de l'application & routage client
-│   ├── supabase-config.js      # Client & authentification Supabase
-│   ├── streaming.js            # Flux live et intégration vidéo
-│   ├── monetization.js         # Logique d'abonnement & monétisation
-│   ├── creator-dashboard.js    # Métriques créateur & tableaux de bord
-│   ├── analytics.js            # Calculs de trajectoire & statistiques
-│   ├── messages.js             # Système de messagerie en temps réel
-│   ├── notifications.js        # Web Push & alertes contextuelles
-│   └── subscription-plans.js   # Gestion des offres et tiers
-│
-├── css/                        # Feuilles de style
-│   ├── style.css               # Design system global & layout
-│   ├── monetization.css        # UI de facturation & grilles de prix
-│   ├── streaming-analytics.css # Dashboard analytique & composants stream
-│   └── login.css               # UI Auth & onboarding
-│
-├── api/                        # Serverless Functions & Routes API
-│   ├── admin/                  # Endpoints d'administration
-│   ├── monetization/           # Traitement des paiements & webhooks
-│   └── reminders/              # Microservices de relances automatiques
-│
-├── sql/                        # Schemas, migrations & RLS Supabase
-│
-├── server/                     # Backend Node.js / Express
-│   ├── index.js                # Serveur principal & endpoints REST
-│   ├── monetization-server.js  # Serveur dédié aux transactions
-│   └── bot-runner.js           # Tâches de fond & bots d'automatisation
-│
-├── html/                       # Vues et pages principales
-│   ├── index.html              # Landing page & Feed principal
-│   ├── stream.html             # Interface de live streaming
-│   ├── creator-dashboard.html  # Espace de gestion builder/créateur
-│   └── monetization.html       # Hub d'abonnement
-│
-└── manifest.json               # Configuration Progressive Web App (PWA)
+cd client
+npm install
+npm run dev
+```
+
+Vite démarre le client en développement. Pour utiliser les données de démonstration locales, lancez-le avec :
+
+```bash
+VITE_DEMO=1 npm run dev
+```
+
+Le mode démo est réservé au développement et ne remplace pas une configuration Supabase de production.
+
+### Construire et vérifier le client
+
+Depuis `client/` :
+
+```bash
+npm run build
+npm run lint
+```
+
+### Services serveur
+
+Les services Express nécessitent leurs variables d’environnement et les secrets Supabase. Consultez `.env.example` pour les noms des variables, créez un fichier `.env` local et ne publiez jamais de clés privées ou de secrets.
+
+Depuis la racine du dépôt, après installation des dépendances serveur :
+
+```bash
+npm install
+npm run api
+```
+
+Certains écrans ou intégrations peuvent également nécessiter les migrations SQL correspondantes et la configuration de leurs fournisseurs externes.
+
+## Données et sécurité
+
+XERA s’appuie sur Supabase pour l’authentification et les données de l’application. Les secrets serveur doivent rester côté serveur ; les valeurs d’environnement locales ne doivent pas être commitées. Le mode démo utilise des données de démonstration et est désactivé hors développement.
+
+## Liens
+
+- Application : [xera1.xyz](https://xera1.xyz)
+- Explorer : [xera1.xyz/explorer](https://xera1.xyz/explorer)
+- Documentation : [docs.xera1.xyz](https://docs.xera1.xyz/)
+- Dépôt : [GIBRILmadak/XERA1](https://github.com/GIBRILmadak/XERA1)
