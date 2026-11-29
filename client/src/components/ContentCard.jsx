@@ -388,7 +388,14 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
           })}
         </div>
       )}
-      <MediaViewer src={viewer} alt={content.title} onClose={() => setViewer(null)} />
+      <MediaViewer
+        src={viewer}
+        alt={content.title || 'Preuve'}
+        title={content.title}
+        caption={content.description}
+        encouragements={count}
+        onClose={() => setViewer(null)}
+      />
 
       {(count > 0 || content.views > 0) && (
         <div className="post-counts">

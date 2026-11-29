@@ -897,25 +897,71 @@
   background: rgba(0, 0, 0, 0.94);
   padding: calc(56px + var(--safe-top)) 12px calc(56px + var(--safe-bottom));
   animation: fade-in var(--dur-2) var(--ease);
-  overflow: auto;
+  overflow: hidden;
+}
+.viewer-content {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 1120px);
+  max-height: 100%;
+  min-height: 0;
+}
+.viewer-media-stage {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: min(72dvh, 760px);
+  max-height: calc(100dvh - 270px);
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 .viewer img,
 .viewer video {
+  display: block;
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 100%;
+  object-fit: contain;
   border-radius: 6px;
   animation: pop var(--dur-3) var(--ease-out);
-  cursor: zoom-in;
-  transition: transform var(--dur-3) var(--ease);
 }
-.viewer img.is-zoom {
-  max-height: none;
-  max-width: none;
-  width: min(200%, 2400px);
-  cursor: zoom-out;
+.viewer-details {
+  display: grid;
+  gap: 7px;
+  width: min(100%, 760px);
+  max-height: 25dvh;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 14px 16px 0;
+  overflow-y: auto;
+  color: #fff;
+}
+.viewer-title {
+  font-size: 15px;
+  line-height: 1.4;
+}
+.viewer-caption {
+  max-height: 18dvh;
+  margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.viewer-encouragements {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  font-size: 13px;
 }
 .viewer-close {
   position: fixed;
+  z-index: 1;
   top: calc(12px + var(--safe-top));
   right: 12px;
   width: 44px;
@@ -927,15 +973,24 @@
   color: #fff;
 }
 .viewer-open {
-  position: fixed;
-  bottom: calc(14px + var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  align-self: center;
   display: inline-flex;
   gap: 6px;
   align-items: center;
+  margin-top: 12px;
+  padding-bottom: 4px;
   color: #ccc;
   font-size: 13px;
+}
+@media (max-width: 600px) {
+  .viewer {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .viewer-details {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
 }
 .ill {
   display: block;
