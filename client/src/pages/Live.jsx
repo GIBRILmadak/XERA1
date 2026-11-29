@@ -216,7 +216,11 @@ export default function Live() {
       if (!sharing) {
         m.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
         if (m.camera?.getVideoTracks().length) {
-          m.composite = composeScreenWithCamera(m.screen, m.camera);
+          m.composite = composeScreenWithCamera(
+            m.screen,
+            m.camera,
+            m.cameraLayout ? { layout: m.cameraLayout } : undefined,
+          );
           track = m.composite.track;
         } else track = m.screen.getVideoTracks()[0];
         m.screen.getVideoTracks()[0].onended = () => toggleScreen();

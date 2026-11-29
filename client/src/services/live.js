@@ -300,7 +300,7 @@ export function viewerSignaling(streamId, viewerId, onStream) {
  * Écran partagé + caméra en incrustation (comme le mode PiP de l'ancienne page) :
  * composition sur un canvas, renvoyée comme piste vidéo.
  */
-export function composeScreenWithCamera(screenStream, cameraStream, { position = 'bottom-right', size = 0.24 } = {}) {
+export function composeScreenWithCamera(screenStream, cameraStream, { position = 'bottom-right', size = 0.24, layout: initialLayout } = {}) {
   const screen = document.createElement('video');
   const cam = document.createElement('video');
   [screen, cam].forEach((v) => {
@@ -313,6 +313,7 @@ export function composeScreenWithCamera(screenStream, cameraStream, { position =
   cam.play().catch(() => {});
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
+  let layout = initialLayout ? { ...initialLayout } : null;
   let raf;
   const draw = () => {
     const w = screen.videoWidth || 1280;
@@ -321,11 +322,14 @@ export function composeScreenWithCamera(screenStream, cameraStream, { position =
     if (canvas.height !== h) canvas.height = h;
     ctx.drawImage(screen, 0, 0, w, h);
     if (cam.videoWidth) {
-      const cw = Math.round(w * size);
+      const overlaySize = layout?.size ?? size;
+      const cw = Math.round(w * overlaySize);
       const ch = Math.round((cw * cam.videoHeight) / cam.videoWidth);
       const m = Math.round(w * 0.02);
-      const x = position.includes('left') ? m : w - cw - m;
-      const y = position.includes('top') ? m : h - ch - m;
+      const requestedX = layout ? Math.round(w * layout.x) : (position.includes('left') ? m : w - cw - m);
+      const requestedY = layout ? Math.round(h * layout.y) : (position.includes('top') ? m : h - ch - m);
+      const x = Math.max(0, Math.min(w - cw, requestedX));
+      const y = Math.max(0, Math.min(h - ch, requestedY));
       ctx.save();
       ctx.beginPath();
       ctx.roundRect?.(x, y, cw, ch, 12);
@@ -339,6 +343,13 @@ export function composeScreenWithCamera(screenStream, cameraStream, { position =
   const track = canvas.captureStream(30).getVideoTracks()[0];
   return {
     track,
+    setLayout(nextLayout) {
+      layout = {
+        x: Math.max(0, Math.min(1, Number(nextLayout.x) || 0)),
+        y: Math.max(0, Math.min(1, Number(nextLayout.y) || 0)),
+        size: Math.max(0.12, Math.min(0.5, Number(nextLayout.size) || 0.24)),
+      };
+    },
     stop() {
       cancelAnimationFrame(raf);
       track.stop();

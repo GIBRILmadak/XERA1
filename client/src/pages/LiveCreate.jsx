@@ -19,6 +19,8 @@ export default function LiveCreate() {
   const { toast } = useUi();
   const navigate = useNavigate();
   const video = useRef();
+  const stage = useRef();
+  const gesture = useRef(null);
   const media = useRef({ camera: null, screen: null, composite: null, out: null });
   const [source, setSource] = useState('camera');
   const [cameras, setCameras] = useState([]);
@@ -30,7 +32,99 @@ export default function LiveCreate() {
   const [description, setDescription] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
+  const initialCameraLayout = { x: 0.74, y: 0.74, size: 0.24 };
+  const [cameraLayout, setCameraLayout] = useState(initialCameraLayout);
+  const cameraLayoutRef = useRef(initialCameraLayout);
+  const [screenDimensions, setScreenDimensions] = useState({ width: 16, height: 9 });
+  const [cameraDimensions, setCameraDimensions] = useState({ width: 16, height: 9 });
+  const [stageDimensions, setStageDimensions] = useState({ width: 0, height: 0 });
   const secure = window.isSecureContext && navigator.mediaDevices?.getUserMedia;
+
+  useEffect(() => {
+    if (!stage.current || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      setStageDimensions({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(stage.current);
+    return () => observer.disconnect();
+  }, []);
+
+  function containFrame(width, height, mediaWidth, mediaHeight) {
+    if (!width || !height || !mediaWidth || !mediaHeight) return { left: 0, top: 0, width, height };
+    const aspect = mediaWidth / mediaHeight;
+    const boxAspect = width / height;
+    const frameWidth = aspect > boxAspect ? width : height * aspect;
+    const frameHeight = aspect > boxAspect ? width / aspect : height;
+    return {
+      left: (width - frameWidth) / 2,
+      top: (height - frameHeight) / 2,
+      width: frameWidth,
+      height: frameHeight,
+    };
+  }
+
+  const previewFrame = containFrame(stageDimensions.width, stageDimensions.height, screenDimensions.width, screenDimensions.height);
+  const cameraAspect = cameraDimensions.width / cameraDimensions.height || 16 / 9;
+  const cameraBox = {
+    left: previewFrame.left + cameraLayout.x * previewFrame.width,
+    top: previewFrame.top + cameraLayout.y * previewFrame.height,
+    width: cameraLayout.size * previewFrame.width,
+    height: cameraLayout.size * previewFrame.width / cameraAspect,
+  };
+
+  function constrainCameraLayout(layout, sourceShape = screenDimensions, cameraShape = cameraDimensions) {
+    const size = Math.max(0.12, Math.min(0.5, layout.size));
+    const sourceAspect = sourceShape.width / sourceShape.height || 16 / 9;
+    const sourceCameraAspect = cameraShape.width / cameraShape.height || 16 / 9;
+    const height = size * sourceAspect / sourceCameraAspect;
+    return {
+      size,
+      x: Math.max(0, Math.min(1 - size, layout.x)),
+      y: Math.max(0, Math.min(Math.max(0, 1 - height), layout.y)),
+    };
+  }
+
+  function updateCameraLayout(nextLayout) {
+    const layout = constrainCameraLayout(nextLayout);
+    cameraLayoutRef.current = layout;
+    media.current.cameraLayout = layout;
+    media.current.composite?.setLayout(layout);
+    setCameraLayout(layout);
+  }
+
+  function startCameraGesture(event, kind) {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = stage.current?.getBoundingClientRect();
+    if (!rect) return;
+    const frame = containFrame(rect.width, rect.height, screenDimensions.width, screenDimensions.height);
+    gesture.current = {
+      pointerId: event.pointerId,
+      kind,
+      startX: event.clientX,
+      startY: event.clientY,
+      layout: cameraLayoutRef.current,
+      frame: { ...frame, left: rect.left + frame.left, top: rect.top + frame.top },
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function moveCameraGesture(event) {
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const dx = (event.clientX - current.startX) / current.frame.width;
+    const dy = (event.clientY - current.startY) / current.frame.height;
+    if (current.kind === 'resize') {
+      updateCameraLayout({ ...current.layout, size: current.layout.size + dx });
+      return;
+    }
+    updateCameraLayout({ ...current.layout, x: current.layout.x + dx, y: current.layout.y + dy });
+  }
+
+  function endCameraGesture(event) {
+    if (!gesture.current || gesture.current.pointerId !== event.pointerId) return;
+    gesture.current = null;
+  }
 
   function stopAll(keep) {
     const m = media.current;
@@ -42,6 +136,8 @@ export default function LiveCreate() {
     setError('');
     setReady(false);
     const m = media.current;
+    let nextCameraDimensions = cameraDimensions;
+    let nextScreenDimensions = screenDimensions;
     try {
       stopAll();
       m.camera = m.screen = m.composite = null;
@@ -51,15 +147,29 @@ export default function LiveCreate() {
           video: deviceId ? { ...videoConstraints(user), deviceId: { exact: deviceId } } : videoConstraints(user),
           audio,
         });
+        const cameraSettings = m.camera.getVideoTracks()[0]?.getSettings();
+        if (cameraSettings?.width && cameraSettings?.height) {
+          nextCameraDimensions = { width: cameraSettings.width, height: cameraSettings.height };
+          setCameraDimensions(nextCameraDimensions);
+        }
         const devices = await navigator.mediaDevices.enumerateDevices();
         setCameras(devices.filter((d) => d.kind === 'videoinput'));
       }
       if (nextSource === 'screen' || nextSource === 'pip') {
         m.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+        const screenSettings = m.screen.getVideoTracks()[0]?.getSettings();
+        if (screenSettings?.width && screenSettings?.height) {
+          nextScreenDimensions = { width: screenSettings.width, height: screenSettings.height };
+          setScreenDimensions(nextScreenDimensions);
+        }
       }
       let videoTrack;
       if (nextSource === 'pip') {
-        m.composite = composeScreenWithCamera(m.screen, m.camera);
+        const layout = constrainCameraLayout(cameraLayoutRef.current, nextScreenDimensions, nextCameraDimensions);
+        cameraLayoutRef.current = layout;
+        m.cameraLayout = layout;
+        setCameraLayout(layout);
+        m.composite = composeScreenWithCamera(m.screen, m.camera, { layout });
         videoTrack = m.composite.track;
       } else {
         videoTrack = (m.screen || m.camera).getVideoTracks()[0];
@@ -130,8 +240,48 @@ export default function LiveCreate() {
         ) : (
           <div className="live-create">
             <section>
-              <div className="live-stage">
+              <div
+                className="live-stage"
+                ref={stage}
+                onPointerMove={moveCameraGesture}
+                onPointerUp={endCameraGesture}
+                onPointerCancel={endCameraGesture}
+              >
                 <video ref={video} autoPlay playsInline muted className={source === 'camera' ? 'is-mirror' : ''} />
+                {source === 'pip' && ready && stageDimensions.width > 0 && (
+                  <div
+                    className="live-camera-placement"
+                    style={{ left: cameraBox.left, top: cameraBox.top, width: cameraBox.width, height: cameraBox.height }}
+                    onPointerDown={(event) => startCameraGesture(event, 'move')}
+                    onLostPointerCapture={() => { gesture.current = null; }}
+                    aria-label="Position de la caméra sur l’écran partagé"
+                  >
+                    <span className="live-camera-placement__move" aria-hidden="true">
+                      <Icon name="drag_indicator" size={16} />
+                      <span>Déplacer</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="live-camera-placement__resize"
+                      aria-label="Redimensionner la caméra par glissement"
+                      title="Glissez pour redimensionner"
+                      onClick={(event) => event.preventDefault()}
+                      onPointerDown={(event) => startCameraGesture(event, 'resize')}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
+                          event.preventDefault();
+                          updateCameraLayout({ ...cameraLayoutRef.current, size: cameraLayoutRef.current.size + 0.02 });
+                        }
+                        if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
+                          event.preventDefault();
+                          updateCameraLayout({ ...cameraLayoutRef.current, size: cameraLayoutRef.current.size - 0.02 });
+                        }
+                      }}
+                    >
+                      <Icon name="open_in_full" size={15} />
+                    </button>
+                  </div>
+                )}
                 {!ready && (
                   <div className="live-stage-empty">
                     {error ? (
@@ -165,6 +315,30 @@ export default function LiveCreate() {
                   </button>
                 ))}
               </div>
+              {source === 'pip' && (
+                <div className="live-pip-controls">
+                  <div className="live-pip-controls__heading">
+                    <span className="live-pip-controls__title"><Icon name="picture_in_picture_alt" size={18} /> Position et taille de la caméra</span>
+                    <span className="live-pip-controls__hint">Glissez la fenêtre dans l’aperçu pour la placer. Tirez son coin pour la redimensionner.</span>
+                  </div>
+                  <label className="live-pip-controls__size" htmlFor="lv-camera-size">
+                    <span>Taille de la caméra</span>
+                    <output htmlFor="lv-camera-size">{Math.round(cameraLayout.size * 100)} %</output>
+                  </label>
+                  <input
+                    id="lv-camera-size"
+                    className="live-pip-controls__range"
+                    type="range"
+                    min="12"
+                    max="50"
+                    step="1"
+                    value={Math.round(cameraLayout.size * 100)}
+                    onChange={(event) => updateCameraLayout({ ...cameraLayoutRef.current, size: Number(event.target.value) / 100 })}
+                    aria-label="Taille de la caméra dans l’écran partagé"
+                  />
+                  <div className="live-pip-controls__range-labels" aria-hidden="true"><span>Petite</span><span>Grande</span></div>
+                </div>
+              )}
               <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
                 <Button size="sm" icon={micOn ? 'mic' : 'mic_off'} onClick={toggleMic} type="button">
                   {micOn ? 'Micro activé' : 'Micro coupé'}
