@@ -26,6 +26,8 @@ export const DM_REPORT_REASONS = [
   { value: 'other', label: 'Autre' },
 ];
 
+const demoReadConversations = new Set();
+
 const MESSAGE_COLUMNS =
   'id, conversation_id, sender_id, body, media_url, media_path, media_type, media_name, media_size_bytes, reply_to_id, created_at, edited_at, deleted_at';
 const PAGE = 50;
@@ -67,7 +69,12 @@ function rpcError(error) {
 // ---------------------------------------------------------------- Boîte de réception
 
 export async function fetchInbox() {
-  if (DEMO) return demoInbox;
+  if (DEMO) {
+    return demoInbox.map((conversation) => ({
+      ...conversation,
+      unreadCount: demoReadConversations.has(conversation.id) ? 0 : conversation.unreadCount,
+    }));
+  }
   const { data: rows, error } = await supabase.rpc('get_dm_inbox');
   rpcError(error);
   const ids = [...new Set((rows || []).map((r) => r.other_user_id).filter(Boolean))];
@@ -193,8 +200,12 @@ export async function deleteMessage(messageId) {
 }
 
 export async function markRead(conversationId) {
-  if (DEMO) return;
-  await supabase.rpc('mark_dm_conversation_read', { p_conversation_id: conversationId });
+  if (DEMO) {
+    demoReadConversations.add(conversationId);
+    return;
+  }
+  const { error } = await supabase.rpc('mark_dm_conversation_read', { p_conversation_id: conversationId });
+  rpcError(error);
 }
 
 // ---------------------------------------------------------------- Réglages de conversation

@@ -6,6 +6,7 @@ import { Avatar, Button, EmptyState, Skeleton } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { displayName, timeAgo } from '../lib/format';
+import { announceUnreadCountsChanged } from '../lib/unreadEvents';
 import { fetchFollowing, fetchNotifications, markAllNotificationsRead, setFollow } from '../services/data';
 
 /** Petite pastille en bas de la photo : icône + couleur du type (comme sur les autres réseaux). */
@@ -75,12 +76,26 @@ export default function Notifications() {
   const [tab, setTab] = useState('all');
 
   useEffect(() => {
+    let alive = true;
     fetchNotifications(user.id)
-      .then(setItems)
-      .catch(() => setItems([]));
+      .then(async (rows) => {
+        if (!alive) return;
+        try {
+          await markAllNotificationsRead(user.id);
+          if (!alive) return;
+          setItems(rows.map((n) => ({ ...n, read: true })));
+          announceUnreadCountsChanged();
+        } catch {
+          setItems(rows);
+        }
+      })
+      .catch(() => alive && setItems([]));
     fetchFollowing(user.id)
-      .then((ids) => setFollowing(new Set(ids)))
+      .then((ids) => alive && setFollowing(new Set(ids)))
       .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [user.id]);
 
   const unread = (items || []).filter((n) => !n.read).length;
@@ -96,8 +111,13 @@ export default function Notifications() {
   }, [items, tab]);
 
   async function readAll() {
-    await markAllNotificationsRead(user.id);
-    setItems((list) => list.map((n) => ({ ...n, read: true })));
+    try {
+      await markAllNotificationsRead(user.id);
+      setItems((list) => (list || []).map((n) => ({ ...n, read: true })));
+      announceUnreadCountsChanged();
+    } catch (err) {
+      toast('error', 'Impossible de marquer les notifications comme lues', err.message);
+    }
   }
 
   async function followBack(e, actor) {

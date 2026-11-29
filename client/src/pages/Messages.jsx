@@ -6,6 +6,7 @@ import { Avatar, Button, EmptyState, IconButton, Sheet, Skeleton, UserName } fro
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { displayName, timeAgo } from '../lib/format';
+import { announceUnreadCountsChanged } from '../lib/unreadEvents';
 import {
   DM_ACCEPT,
   DM_EDIT_WINDOW_MS,
@@ -49,20 +50,34 @@ export function Inbox() {
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
 
-  const load = useCallback(() => {
-    fetchInbox()
-      .then((list) => {
-        setItems(list);
-        setError('');
-      })
-      .catch((e) => {
-        setItems((prev) => prev || []);
-        setError(e.message);
-      });
+  const load = useCallback(async ({ markUnreadOnOpen = false } = {}) => {
+    try {
+      let list = await fetchInbox();
+      if (markUnreadOnOpen) {
+        const unreadConversations = list.filter((c) => c.unreadCount > 0);
+        const results = await Promise.allSettled(unreadConversations.map((c) => markRead(c.id)));
+        if (results.some((result) => result.status === 'fulfilled')) {
+          try {
+            list = await fetchInbox();
+          } catch {
+            const readIds = new Set(
+              unreadConversations.filter((_, index) => results[index].status === 'fulfilled').map((c) => c.id),
+            );
+            list = list.map((c) => (readIds.has(c.id) ? { ...c, unreadCount: 0 } : c));
+          }
+        }
+        announceUnreadCountsChanged();
+      }
+      setItems(list);
+      setError('');
+    } catch (e) {
+      setItems((prev) => prev || []);
+      setError(e.message);
+    }
   }, []);
 
   useEffect(() => {
-    load();
+    load({ markUnreadOnOpen: true });
     const t = setInterval(() => document.visibilityState === 'visible' && load(), 20000);
     return () => clearInterval(t);
   }, [load]);
@@ -232,13 +247,13 @@ export function Conversation() {
         if (alive) setMessages([]);
         toast('error', 'Conversation indisponible', e.message);
       });
-    markRead(id);
+    markRead(id).then(announceUnreadCountsChanged).catch(() => {});
     const unsub = subscribeMessages(id, {
       onInsert: (row) => {
         upsert(row);
         if (row.sender_id !== user.id) {
           setTypingUntil(0);
-          markRead(id);
+          markRead(id).then(announceUnreadCountsChanged).catch(() => {});
         }
       },
       onUpdate: upsert,

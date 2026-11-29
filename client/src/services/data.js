@@ -19,6 +19,7 @@ const CONTENT_COLUMNS =
   `id, user_id, author_id, author_type, page_id, arc_id, day_number, type, state, title, description, media_url, media_urls, views, encouragements_count, tags, metadata, is_validated_pro, created_at, page:professional_pages!content_page_id_fkey(id, name, slug, avatar_url, is_verified), validator:professional_pages!content_validated_by_page_id_fkey(id, name, slug), users(${USER_BADGE_COLUMNS}, title, momentum_score), arcs(id, title, status, user_id, stage_level, opportunity_intents)`;
 
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+let demoNotificationsRead = false;
 
 function unwrap({ data, error }) {
   if (error) throw error;
@@ -420,7 +421,7 @@ export async function fetchSuggestedUsers(excludeId) {
 // ---------------------------------------------------------------- Notifications
 
 export async function fetchNotifications(userId) {
-  if (DEMO) return demoNotifications;
+  if (DEMO) return demoNotifications.map((n) => ({ ...n, read: demoNotificationsRead || n.read }));
   const { data } = await supabase
     .from('notifications')
     .select(`*, actor:users!notifications_actor_id_fkey(${USER_BADGE_COLUMNS})`)
@@ -431,7 +432,7 @@ export async function fetchNotifications(userId) {
 }
 
 export async function countUnreadNotifications(userId) {
-  if (DEMO) return 2;
+  if (DEMO) return demoNotificationsRead ? 0 : demoNotifications.filter((n) => !n.read).length;
   const { count } = await supabase
     .from('notifications')
     .select('id', { count: 'exact', head: true })
@@ -441,8 +442,16 @@ export async function countUnreadNotifications(userId) {
 }
 
 export async function markAllNotificationsRead(userId) {
-  if (DEMO) return;
-  await supabase.from('notifications').update({ read: true }).eq('user_id', userId).eq('read', false);
+  if (DEMO) {
+    demoNotificationsRead = true;
+    return;
+  }
+  const { error } = await supabase
+    .from('notifications')
+    .update({ read: true })
+    .eq('user_id', userId)
+    .eq('read', false);
+  if (error) throw error;
 }
 
 // Messagerie : voir services/dm.js
