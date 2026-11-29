@@ -2572,7 +2572,7 @@ video.dm-media {
   margin-bottom: 5px;
 }
 
-/* ================= Style XERA des preuves et des ARC ================= */
+/* ================= Style XERA1 des preuves et des ARC ================= */
 .post {
   position: relative;
   display: flex;
@@ -2900,24 +2900,12 @@ video.dm-media {
 }
 .profile-socials a {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border);
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-2);
-  transition: all var(--dur-2) var(--ease);
+  border-radius: 50%;
+  transition: transform var(--dur-2) var(--ease), filter var(--dur-2) var(--ease);
 }
 .profile-socials a:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.profile-socials img {
-  width: 16px;
-  height: 16px;
+  transform: translateY(-2px) scale(1.06);
+  filter: brightness(1.1);
 }
 .btn.support-btn.is-locked {
   --btn-fg: var(--text-3);
