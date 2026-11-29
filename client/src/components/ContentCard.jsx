@@ -286,7 +286,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   const tags = [...new Set([...(content.tags || []), ...(content.hashtags || [])].map((t) => String(t || '').replace(/^#/, '').trim()).filter(Boolean))].slice(0, 6);
 
   return (
-    <article ref={cardRef} className={`post card is-${content.state || 'pause'}`} style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
+    <article ref={cardRef} className={`post card is-${content.state || 'pause'}${expanded ? ' is-expanded' : ''}`} style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
       <header className="post-head">
         <Link to={authorLink} className="row grow" style={{ minWidth: 0 }}>
           <Avatar user={author} size={44} ring={on} />

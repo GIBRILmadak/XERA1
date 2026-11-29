@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Icon from './Icon';
 
 /** Visionneuse plein écran (photo ou vidéo), zoom au clic, Échap pour fermer. */
 export default function MediaViewer({ src, type = 'image', alt = '', onClose }) {
   const [zoom, setZoom] = useState(false);
+  useEffect(() => {
+    setZoom(false);
+  }, [src]);
   useEffect(() => {
     if (!src) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -16,7 +20,7 @@ export default function MediaViewer({ src, type = 'image', alt = '', onClose }) 
     };
   }, [src, onClose]);
   if (!src) return null;
-  return (
+  return createPortal(
     <div className="viewer" role="dialog" aria-modal="true" aria-label={alt || 'Média'} onClick={onClose}>
       <button className="viewer-close" onClick={onClose} aria-label="Fermer">
         <Icon name="close" />
@@ -37,6 +41,7 @@ export default function MediaViewer({ src, type = 'image', alt = '', onClose }) 
       <a className="viewer-open" href={src} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
         <Icon name="open_in_new" size={18} /> Ouvrir l’original
       </a>
-    </div>
+    </div>,
+    document.body,
   );
 }
