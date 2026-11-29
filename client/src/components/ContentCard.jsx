@@ -180,7 +180,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   content = { ...content, ...local };
   const gallery = [...new Set([media, ...(content.media_urls || [])].filter(Boolean))];
   return (
-    <article ref={cardRef} className={`post card is-${content.state || 'pause'}`} style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
+    <article ref={cardRef} className={`post card is-${content.state || 'pause'}${expanded ? ' is-expanded' : ''}`} style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
       {content.day_number != null && content.day_number > 0 && (
         <span className="post-day" title={`Jour ${content.day_number} du projet`}>
           <small>Jour</small>
