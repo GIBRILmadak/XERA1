@@ -258,6 +258,12 @@ export default function Profile() {
             <NameBadges user={profile} size={20} />
           </h1>
           {profile.title && <span className="headline">{profile.title}</span>}
+          {profile.location_visible === true && !hiddenForMe && (profile.location_city || profile.location_province) && (
+            <span className="profile-location">
+              <Icon name="location_on" size={17} />
+              {[profile.location_city, profile.location_province].filter(Boolean).join(', ')}
+            </span>
+          )}
         </div>
         {!isMe && (
           <div className="profile-cta">

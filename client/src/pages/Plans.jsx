@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
@@ -6,6 +6,7 @@ import Art from '../components/Illustrations';
 import { Button } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
+import { apiFetch } from '../services/api';
 import { isPlanActive } from '../services/badges';
 import { openSubscription } from '../services/payments';
 
@@ -79,26 +80,160 @@ const ELITE = {
 const FAQ = [
   ['Comment fonctionne la monétisation ?', 'Un abonnement Medium ou Pro actif permet de recevoir des soutiens dès son activation, sans seuil d’abonnés. Le bouton apparaît sur le profil et les contenus éligibles.'],
   ['Quelle commission prend XERA1 ?', 'XERA1 prélève une commission de 25 % sur chaque soutien confirmé. Vous recevez 75 % du montant, avant les éventuels frais du prestataire de paiement. Par exemple, pour un soutien de 10 $, votre part est de 7,50 $.'],
-  ['Puis-je changer de plan à tout moment ?', 'Oui, vous pouvez upgrader ou downgrader votre plan à tout moment. Si vous passez à un plan supérieur, vous serez facturé au prorata. Si vous downgradez, le changement prendra effet à la fin de votre période de facturation actuelle.'],
+  ['Puis-je changer de plan à tout moment ?', 'Oui. Un passage à un plan supérieur est calculé au prorata et prend effet après confirmation du paiement. Un plan inférieur est programmé pour la fin de votre période actuelle : aucun débit n’a lieu au moment de la programmation. À l’échéance, vous devrez confirmer manuellement un paiement Mobile Money pour continuer avec ce plan.'],
   ['Comment sont payés les revenus ?', 'Les revenus sont versés par Mobile Money (Airtel Money, Orange Money, M-Pesa). Les revenus des soutiens sont disponibles immédiatement, tandis que les revenus vidéo sont calculés et payés mensuellement.'],
   ['Faut-il un nombre minimum d’abonnés pour recevoir des soutiens ?', 'Non. Un abonnement Medium ou Pro actif suffit pour recevoir des soutiens. Les revenus déjà crédités restent consultables dans votre dashboard.'],
 ];
 
 const usd = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n);
 const price = (monthly, cycle) => (cycle === 'annual' ? monthly * 12 * (1 - ANNUAL_DISCOUNT) : monthly);
+const PLAN_RANK = { standard: 1, medium: 2, pro: 3, elite: 4 };
+const dateLabel = (value, options = { day: 'numeric', month: 'long', year: 'numeric' }) => (
+  value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString('fr-FR', options) : ''
+);
+const quoteAmount = (quote) => new Intl.NumberFormat('fr-FR', {
+  style: 'currency',
+  currency: /^[A-Z]{3}$/.test(String(quote?.currency || '')) ? quote.currency : 'CDF',
+  maximumFractionDigits: 0,
+}).format(Number.isFinite(Number(quote?.amount)) ? Number(quote.amount) : 0);
+const quoteEstimate = (quote) => {
+  const usdAmount = Number(quote?.amountUsd);
+  if (quote?.amountUsd !== null && quote?.amountUsd !== undefined && quote?.amountUsd !== '' && Number.isFinite(usdAmount)) return usd(usdAmount);
+  const amount = Number(quote?.amount);
+  if (quote?.amount !== null && quote?.amount !== undefined && quote?.amount !== '' && Number.isFinite(amount)) return quoteAmount(quote);
+  return 'Montant à confirmer';
+};
 
 export default function Plans() {
-  const { user } = useAuth();
+  const { user, refresh, setUser } = useAuth();
   const { toast } = useUi();
   const navigate = useNavigate();
   const [cycle, setCycle] = useState('monthly');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState('');
   const [open, setOpen] = useState(0);
-  const currentPlan = isPlanActive(user) ? String(user?.plan || '').toLowerCase() : '';
+  const [subscriptionState, setSubscriptionState] = useState(null);
+  const [stateLoading, setStateLoading] = useState(false);
+  const [stateError, setStateError] = useState('');
+  const [downgradeCandidate, setDowngradeCandidate] = useState(null);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [quoteBusy, setQuoteBusy] = useState('');
+  const [pendingQuote, setPendingQuote] = useState(null);
+  const subscriptionUser = subscriptionState?.user || user;
+  const scheduledChange = subscriptionState?.scheduledChange || null;
+  const planEnd = subscriptionUser?.plan_ends_at || subscriptionState?.subscription?.current_period_end || null;
+  const graceUntil = subscriptionState?.graceUntil || subscriptionUser?.subscription_grace_until || subscriptionUser?.subscriptionGraceUntil;
+  const hasPendingGrace = Boolean(graceUntil && Date.parse(graceUntil) > Date.now());
+  const isInPaymentGrace = Boolean(hasPendingGrace && planEnd && Date.parse(planEnd) <= Date.now());
+  const currentPlan = isPlanActive(subscriptionUser) || hasPendingGrace
+    ? String(subscriptionUser?.plan || '').toLowerCase()
+    : '';
+  const currentPlanName = currentPlan ? currentPlan.charAt(0).toUpperCase() + currentPlan.slice(1) : '';
+  const planEndTime = planEnd ? Date.parse(planEnd) : NaN;
+  const daysRemaining = Number.isFinite(planEndTime) ? Math.max(0, Math.ceil((planEndTime - Date.now()) / 86400000)) : null;
+  const canRenewCurrentPlan = Boolean(currentPlan && Number.isFinite(planEndTime) && planEndTime > Date.now() && !hasPendingGrace);
+  const canScheduleDowngrade = Boolean(currentPlan && Number.isFinite(planEndTime) && planEndTime > Date.now() && !hasPendingGrace);
+  const billingCycle = subscriptionState?.subscription?.billing_cycle || subscriptionUser?.billing_cycle || subscriptionUser?.plan_billing_cycle;
+  const cycleDays = billingCycle === 'annual' ? 365 : billingCycle === 'monthly' ? 30 : null;
+  const progress = daysRemaining === null || cycleDays === null
+    ? null
+    : Math.max(0, Math.min(100, 100 - (daysRemaining / cycleDays) * 100));
+
+  useEffect(() => {
+    let alive = true;
+    if (!user?.id) {
+      setSubscriptionState(null);
+      setStateLoading(false);
+      return () => { alive = false; };
+    }
+    setStateLoading(true);
+    setStateError('');
+    apiFetch('/api/app/subscriptions/me')
+      .then((response) => alive && setSubscriptionState(response.data || null))
+      .catch((error) => alive && setStateError(error.message || 'État de l’abonnement indisponible.'))
+      .finally(() => alive && setStateLoading(false));
+    return () => { alive = false; };
+  }, [user?.id]);
+
+  async function loadSubscriptionState() {
+    if (!user?.id) return;
+    try {
+      const response = await apiFetch('/api/app/subscriptions/me');
+      setSubscriptionState(response.data || null);
+      setStateError('');
+    } catch (error) {
+      setStateError(error.message || 'État de l’abonnement indisponible.');
+    }
+  }
+
+  function handlePaymentSuccess(plan) {
+    toast('success', 'Paiement confirmé', `Votre plan ${plan.name} est à jour.`);
+    loadSubscriptionState();
+    refresh?.();
+  }
+
+  function handlePaymentPending(payment) {
+    const pendingGraceUntil = payment?.graceUntil;
+    if (!pendingGraceUntil) return;
+    setSubscriptionState((current) => ({ ...(current || {}), graceUntil: pendingGraceUntil }));
+    setUser?.((current) => current ? { ...current, subscription_grace_until: pendingGraceUntil } : current);
+  }
+
+  function handlePaymentFailure() {
+    setSubscriptionState((current) => current ? {
+      ...current,
+      graceUntil: null,
+      user: current.user ? { ...current.user, subscription_grace_until: null, subscriptionGraceUntil: null } : current.user,
+    } : current);
+    setUser?.((current) => current ? { ...current, subscription_grace_until: null, subscriptionGraceUntil: null } : current);
+    loadSubscriptionState();
+    refresh?.();
+  }
 
   async function choose(plan, billing = cycle) {
     if (!user) return navigate(`/connexion?redirect=${encodeURIComponent('/abonnements')}`);
+    setPendingQuote(null);
+
+    const targetRank = PLAN_RANK[plan.id] || 0;
+    const currentRank = PLAN_RANK[currentPlan] || 0;
+    if (currentPlan && targetRank > 0 && targetRank < currentRank && hasExpiredPendingGrace) {
+      setPendingQuote(null);
+      toast('info', 'Paiement en cours', 'Attendez la confirmation ou le refus de ce paiement avant de choisir un plan inférieur.');
+      return;
+    }
+    if (canScheduleDowngrade && targetRank > 0 && targetRank < currentRank) {
+      setPendingQuote(null);
+      setDowngradeCandidate(plan);
+      return;
+    }
+
+    setDowngradeCandidate(null);
+    setPendingQuote(null);
+    setBusy(plan.id);
+    try {
+      setQuoteBusy(plan.id);
+      const quoteResponse = await apiFetch('/api/app/subscriptions/quote', {
+        method: 'POST',
+        body: { plan: plan.id, billing_cycle: billing, currency: 'CDF' },
+      });
+      const quote = quoteResponse.data || {};
+      if (quote.action === 'scheduled_downgrade') {
+        if (canScheduleDowngrade) setDowngradeCandidate(plan);
+        else toast('info', 'Changement indisponible', 'Un changement inférieur peut être programmé uniquement avant la fin de votre période actuelle.');
+        return;
+      }
+      setPendingQuote({ plan, billing, quote });
+    } catch (error) {
+      toast('error', 'Paiement indisponible', error.message);
+    } finally {
+      setBusy('');
+      setQuoteBusy('');
+    }
+  }
+
+  async function continueToPayment() {
+    if (!pendingQuote || !user) return;
+    const { plan, billing } = pendingQuote;
     setBusy(plan.id);
     try {
       await openSubscription({
@@ -107,14 +242,59 @@ export default function Plans() {
         billingCycle: billing,
         userId: user.id,
         discountCode: code.trim(),
-        onSuccess: () => toast('success', 'Abonnement activé', `Bienvenue dans le plan ${plan.name} !`),
+        onPending: handlePaymentPending,
+        onFailure: handlePaymentFailure,
+        onSuccess: () => handlePaymentSuccess(plan),
       });
+      setPendingQuote(null);
     } catch (error) {
       toast('error', 'Paiement indisponible', error.message);
     } finally {
       setBusy('');
     }
   }
+
+  async function scheduleDowngrade() {
+    if (!downgradeCandidate) return;
+    setScheduleBusy(true);
+    try {
+      const response = await apiFetch('/api/app/subscriptions/schedule-change', {
+        method: 'POST',
+        body: { plan: downgradeCandidate.id, billing_cycle: cycle },
+      });
+      setSubscriptionState((current) => ({
+        ...(current || {}),
+        scheduledChange: response.data?.scheduledChange || response.data || {
+          plan: downgradeCandidate.id,
+          billingCycle: cycle,
+          effectiveAt: planEnd,
+        },
+      }));
+      setDowngradeCandidate(null);
+      toast('success', 'Changement programmé', `Le plan ${downgradeCandidate.name} prendra le relais à la fin de votre période actuelle.`);
+    } catch (error) {
+      toast('error', 'Changement impossible', error.message);
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
+
+  async function cancelScheduledChange() {
+    setScheduleBusy(true);
+    try {
+      await apiFetch('/api/app/subscriptions/schedule-change', { method: 'DELETE' });
+      setSubscriptionState((current) => ({ ...(current || {}), scheduledChange: null }));
+      toast('success', 'Changement annulé', 'Votre plan actuel reste sélectionné.');
+    } catch (error) {
+      toast('error', 'Annulation impossible', error.message);
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
+
+  const availablePlans = [...PLANS, ELITE, PAGE_VERIFICATION];
+  const scheduledPlan = availablePlans.find((plan) => plan.id === scheduledChange?.plan);
+  const selectedPlan = availablePlans.find((plan) => plan.id === downgradeCandidate?.id);
 
   return (
     <>
@@ -134,35 +314,153 @@ export default function Plans() {
           <Art name="payment" size={210} />
         </section>
 
+        {user && stateLoading && !subscriptionState && !isPlanActive(user) && (
+          <section className="subscription-card subscription-card--loading" aria-label="Chargement de votre abonnement" aria-busy="true">
+            <span />
+            <span />
+            <span />
+          </section>
+        )}
+
         {currentPlan && (
-          <div className="form-note" style={{ marginBottom: 16 }}>
-            <Icon name="check_circle" />
-            <span>
-              Votre plan actuel : <strong style={{ color: 'var(--text)' }}>{currentPlan.charAt(0).toUpperCase() + currentPlan.slice(1)}</strong>
-              {user?.plan_ends_at ? ` — jusqu’au ${new Date(user.plan_ends_at).toLocaleDateString('fr-FR')}` : ''}
-            </span>
+          <section className={`subscription-card${daysRemaining !== null && daysRemaining <= 7 ? ' is-near-expiry' : ''}`} aria-labelledby="subscription-card-title">
+            <div className="subscription-card__topline">
+              <span className="subscription-card__eyebrow"><Icon name="workspace_premium" size={16} /> Espace abonnement</span>
+              <span className={`subscription-status${hasPendingGrace ? ' is-pending' : ''}`}>
+                <span className="subscription-status__dot" />
+                {hasPendingGrace ? 'Paiement en attente' : daysRemaining !== null && daysRemaining <= 7 ? 'Échéance proche' : 'Actif'}
+              </span>
+            </div>
+            <div className="subscription-card__content">
+              <div className="subscription-card__copy">
+                <p className="subscription-card__kicker">Votre formule actuelle</p>
+                <h2 id="subscription-card-title">{currentPlanName}</h2>
+                <p className="subscription-card__description">
+                  {hasPendingGrace
+                    ? isInPaymentGrace
+                      ? `Votre période de grâce est active jusqu’au ${dateLabel(graceUntil)}. Attendez la confirmation ou le refus du paiement avant de changer de formule.`
+                      : `Votre paiement est en cours de confirmation. Vos avantages restent actifs${dateLabel(planEnd) ? ` jusqu’au ${dateLabel(planEnd)}` : ' pendant cette période'}. Attendez sa confirmation ou son refus avant de changer de formule.`
+                    : 'Renouvelez quand vous le souhaitez. La prochaine période s’ajoutera à la date de fin actuelle.'}
+                </p>
+              </div>
+              <div className="subscription-card__renewal">
+                <span className="subscription-card__date-label">{isInPaymentGrace ? 'Échéance initiale' : daysRemaining === 0 ? 'Échéance aujourd’hui' : 'Votre accès se termine le'}</span>
+                <strong>{planEnd ? dateLabel(planEnd) : 'Accès sans échéance'}</strong>
+                {daysRemaining !== null && <span className="subscription-card__days">{isInPaymentGrace ? `Grâce active jusqu’au ${dateLabel(graceUntil)}` : daysRemaining === 0 ? 'Dernier jour de votre période' : `${daysRemaining} jour${daysRemaining > 1 ? 's' : ''} restant${daysRemaining > 1 ? 's' : ''}`}</span>}
+              </div>
+            </div>
+            {progress !== null && (
+              <div className="subscription-progress" role="progressbar" aria-label="Période d’abonnement écoulée" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress)}>
+                <span style={{ width: `${progress}%` }} />
+              </div>
+            )}
+            <div className="subscription-card__footer">
+              <span className="subscription-manual-note"><Icon name="lock" size={16} /> Aucun prélèvement automatique. Vous confirmez chaque paiement Mobile Money.</span>
+              <Button variant="primary" icon={canRenewCurrentPlan ? 'autorenew' : 'check_circle'} loading={busy === currentPlan} disabled={!canRenewCurrentPlan || Boolean(busy && busy !== currentPlan)} onClick={() => choose(availablePlans.find((plan) => plan.id === currentPlan) || PLANS[0], cycle)}>
+                {canRenewCurrentPlan ? `Renouveler ${currentPlanName}` : 'Plan actuel'}
+              </Button>
+            </div>
+            {scheduledChange && (
+              <div className="subscription-schedule" role="status">
+                <span className="subscription-schedule__icon"><Icon name="schedule" size={19} /></span>
+                <div className="subscription-schedule__copy">
+                  <strong>Changement programmé · {scheduledPlan?.name || scheduledChange.plan}</strong>
+                  <span>{dateLabel(scheduledChange.effectiveAt || scheduledChange.effective_at || planEnd) ? `À partir du ${dateLabel(scheduledChange.effectiveAt || scheduledChange.effective_at || planEnd)}.` : 'À la fin de votre période actuelle.'} Votre formule actuelle reste active jusque-là; aucun paiement n’est prélevé maintenant.</span>
+                </div>
+                <Button variant="ghost" size="sm" icon="close" loading={scheduleBusy} onClick={cancelScheduledChange}>
+                  Annuler
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {!currentPlan && scheduledChange && (
+          <section className="subscription-card subscription-card--resume" aria-labelledby="subscription-resume-title">
+            <span className="subscription-card__eyebrow"><Icon name="schedule" size={16} /> Votre prochain choix</span>
+            <div className="subscription-resume__content">
+              <div>
+                <p className="subscription-card__kicker">Votre dernière période est terminée</p>
+                <h2 id="subscription-resume-title">Continuez avec {scheduledPlan?.name || scheduledChange.plan}</h2>
+                <p className="subscription-card__description">Confirmez un paiement Mobile Money pour réactiver les avantages. Aucun renouvellement automatique n’est effectué.</p>
+              </div>
+              {scheduledPlan && <Button variant="primary" icon="arrow_forward" loading={busy === scheduledPlan.id} onClick={() => choose(scheduledPlan, scheduledChange.billingCycle || cycle)}>Continuer avec {scheduledPlan.name}</Button>}
+            </div>
+          </section>
+        )}
+
+        {user && stateError && (
+          <div className="form-note subscription-state-error" role="status">
+            <Icon name="info" />
+            <span>Les détails de l’abonnement n’ont pas pu être actualisés. Vous pouvez quand même consulter les offres. {stateError}</span>
           </div>
         )}
 
         <div className="plans-toolbar">
           <div className="tabs" role="tablist" style={{ maxWidth: 320 }}>
-            <button role="tab" aria-selected={cycle === 'monthly'} className={`tab${cycle === 'monthly' ? ' is-active' : ''}`} onClick={() => setCycle('monthly')}>
+            <button role="tab" aria-selected={cycle === 'monthly'} className={`tab${cycle === 'monthly' ? ' is-active' : ''}`} onClick={() => { setCycle('monthly'); setPendingQuote(null); }}>
               Mensuel
             </button>
-            <button role="tab" aria-selected={cycle === 'annual'} className={`tab${cycle === 'annual' ? ' is-active' : ''}`} onClick={() => setCycle('annual')}>
+            <button role="tab" aria-selected={cycle === 'annual'} className={`tab${cycle === 'annual' ? ' is-active' : ''}`} onClick={() => { setCycle('annual'); setPendingQuote(null); }}>
               Annuel <span className="save-pill">−20 %</span>
             </button>
           </div>
           <div className="input-wrap plans-code">
             <Icon name="sell" />
-            <input className="input" placeholder="Code promo (facultatif)" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Code promo" />
+            <input className="input" placeholder="Code promo (facultatif)" value={code} onChange={(e) => { setCode(e.target.value); setPendingQuote(null); }} aria-label="Code promo" />
           </div>
         </div>
+
+        {pendingQuote && (
+          <section className="subscription-quote" aria-labelledby="subscription-quote-title" aria-live="polite">
+            <div className="subscription-quote__copy">
+              <p className="subscription-card__kicker">Estimation avant paiement</p>
+              <h2 id="subscription-quote-title">{pendingQuote.plan.name} · {pendingQuote.billing === 'annual' ? 'annuel' : 'mensuel'}</h2>
+              <p>
+                {pendingQuote.quote.prorated
+                  ? `Calcul au prorata${dateLabel(pendingQuote.quote.currentPeriodEnd || planEnd) ? ` jusqu’au ${dateLabel(pendingQuote.quote.currentPeriodEnd || planEnd)}` : ''}.`
+                  : pendingQuote.plan.id === currentPlan
+                  ? `Votre prochaine période s’ajoutera à l’échéance actuelle${dateLabel(pendingQuote.quote.currentPeriodEnd || pendingQuote.quote.effectiveAt || planEnd) ? ` du ${dateLabel(pendingQuote.quote.currentPeriodEnd || pendingQuote.quote.effectiveAt || planEnd)}` : ''}.`
+                    : `Activation après confirmation du paiement${dateLabel(pendingQuote.quote.effectiveAt) ? `, à partir du ${dateLabel(pendingQuote.quote.effectiveAt)}` : ''}.`}
+              </p>
+              <span className="subscription-quote__fineprint">
+                Montant estimé; le montant définitif dépendra de la devise et de l’opérateur Mobile Money choisis.
+              </span>
+            </div>
+            <div className="subscription-quote__actions">
+              <strong>{quoteEstimate(pendingQuote.quote)}</strong>
+              <div>
+                <Button variant="ghost" onClick={() => setPendingQuote(null)} disabled={Boolean(busy)}>Modifier</Button>
+                <Button variant="primary" icon="arrow_forward" loading={busy === pendingQuote.plan.id} onClick={continueToPayment}>
+                  Continuer vers le paiement
+                </Button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {downgradeCandidate && currentPlan && (
+          <section className="subscription-confirm" role="dialog" aria-modal="false" aria-labelledby="subscription-confirm-title">
+            <div className="subscription-confirm__icon"><Icon name="event_available" size={22} /></div>
+            <div className="subscription-confirm__copy">
+              <p className="subscription-card__kicker">Changement sans interruption</p>
+              <h2 id="subscription-confirm-title">Passer à {selectedPlan?.name || downgradeCandidate.name} ?</h2>
+              <p>Votre plan {currentPlanName} reste actif{dateLabel(planEnd) ? ` jusqu’au ${dateLabel(planEnd)}` : ' jusqu’à la fin de votre période en cours'}. Le plan choisi prendra effet à cette échéance. Aucun paiement n’est prélevé maintenant; vous devrez confirmer manuellement un paiement Mobile Money pour continuer avec ce plan.</p>
+            </div>
+            <div className="subscription-confirm__actions">
+              <Button variant="ghost" onClick={() => setDowngradeCandidate(null)} disabled={scheduleBusy}>Garder {currentPlanName}</Button>
+              <Button variant="primary" icon="schedule" loading={scheduleBusy} onClick={scheduleDowngrade}>Programmer le changement</Button>
+            </div>
+          </section>
+        )}
 
         <div className="plans-grid">
           {PLANS.map((p) => {
             const amount = price(p.monthly, cycle);
             const isCurrent = currentPlan === p.id;
+            const isScheduled = scheduledChange?.plan === p.id;
+            const isDowngrade = Boolean(canScheduleDowngrade && PLAN_RANK[p.id] && PLAN_RANK[p.id] < (PLAN_RANK[currentPlan] || 0));
+            const isBlockedByGrace = Boolean(hasPendingGrace && p.id !== currentPlan);
             return (
               <article key={p.id} className={`plan-card${p.featured ? ' is-featured' : ''}`}>
                 {p.tag && <span className="plan-tag">{p.tag}</span>}
@@ -176,8 +474,8 @@ export default function Plans() {
                   <span>/ {cycle === 'annual' ? 'an' : 'mois'}</span>
                 </div>
                 {cycle === 'annual' && <span className="plan-save">Soit {usd(amount / 12)} / mois · économie de {usd(p.monthly * 12 - amount)}</span>}
-                <Button variant={p.featured ? 'primary' : undefined} block loading={busy === p.id} disabled={isCurrent} onClick={() => choose(p)}>
-                  {isCurrent ? 'Plan actuel' : `Choisir ${p.name}`}
+                <Button variant={p.featured || isCurrent ? 'primary' : undefined} block loading={busy === p.id || quoteBusy === p.id} disabled={isScheduled || isBlockedByGrace || (isCurrent && !canRenewCurrentPlan) || Boolean(busy && busy !== p.id)} onClick={() => choose(p)}>
+                  {isScheduled ? 'Changement programmé' : isBlockedByGrace ? 'Paiement en cours' : isCurrent ? canRenewCurrentPlan ? `Renouveler ${p.name}` : 'Plan actuel' : isDowngrade ? `Programmer ${p.name}` : `Choisir ${p.name}`}
                 </Button>
                 <ul className="plan-features">
                   {p.features.map((f) => (
@@ -207,8 +505,8 @@ export default function Plans() {
               <strong>{usd(ELITE.prices[cycle])}</strong>
               <span>/ {cycle === 'annual' ? 'an' : 'mois'}</span>
             </div>
-            <Button block loading={busy === 'elite'} disabled={currentPlan === 'elite'} onClick={() => choose(ELITE, cycle)}>
-              {currentPlan === 'elite' ? 'Plan actuel' : 'Choisir Elite'}
+            <Button variant={currentPlan === 'elite' ? 'primary' : undefined} block loading={busy === 'elite' || quoteBusy === 'elite'} disabled={hasPendingGrace || scheduledChange?.plan === 'elite' || (currentPlan === 'elite' && !canRenewCurrentPlan) || Boolean(busy && busy !== 'elite')} onClick={() => choose(ELITE, cycle)}>
+              {hasPendingGrace ? 'Paiement en cours' : scheduledChange?.plan === 'elite' ? 'Changement programmé' : currentPlan === 'elite' ? canRenewCurrentPlan ? 'Renouveler Elite' : 'Plan actuel' : 'Choisir Elite'}
             </Button>
             <ul className="plan-features">
               {ELITE.features.map((f) => (
@@ -230,8 +528,8 @@ export default function Plans() {
               <strong>{usd(price(PAGE_VERIFICATION.monthly, cycle))}</strong>
               <span>/ {cycle === 'annual' ? 'an' : 'mois'}</span>
             </div>
-            <Button block loading={busy === PAGE_VERIFICATION.id} onClick={() => choose(PAGE_VERIFICATION)}>
-              Payer la vérification
+            <Button block loading={busy === PAGE_VERIFICATION.id || quoteBusy === PAGE_VERIFICATION.id} disabled={hasPendingGrace || Boolean(busy && busy !== PAGE_VERIFICATION.id)} onClick={() => choose(PAGE_VERIFICATION)}>
+              {hasPendingGrace ? 'Paiement en cours' : 'Payer la vérification'}
             </Button>
             <ul className="plan-features">
               {PAGE_VERIFICATION.features.map((f) => (

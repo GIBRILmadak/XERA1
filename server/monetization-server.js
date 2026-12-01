@@ -50,6 +50,7 @@ const {
     RETURN_REMINDER_EMAIL_API_KEY = "",
     RETURN_REMINDER_EMAIL_WEBHOOK_URL = "",
     RETURN_REMINDER_EMAIL_WEBHOOK_TOKEN = "",
+    LOCATION_REVERSE_GEOCODER_URL = "https://nominatim.openstreetmap.org/reverse",
     USD_TO_CDF_RATE = "2300",
     CALLBACK_BASE_URL = "",
     SUPER_ADMIN_ID = process.env.SUPER_ADMIN_ID ||
@@ -315,6 +316,10 @@ const APP_DISCOVER_CACHE_TTL_MS = Math.max(
     parseInt(process.env.APP_DISCOVER_CACHE_TTL_MS || "20000", 10) || 20000,
 );
 const APP_QUERY_CACHE = new Map();
+const LOCATION_GEOCODE_CACHE = new Map();
+const LOCATION_GEOCODE_USER_COOLDOWN = new Map();
+let locationGeocodeQueue = Promise.resolve();
+let lastLocationGeocodeRequestAt = 0;
 
 function parseBooleanEnv(value, fallback = false) {
     if (value === undefined || value === null || value === "") {
@@ -961,10 +966,301 @@ function computeSubscriptionAmount(plan, billingCycle, currency) {
     if (!monthlyUsd) return null;
     const amountUsd =
         billingCycle === "annual" ? monthlyUsd * 12 * 0.8 : monthlyUsd;
+    return convertSubscriptionAmount(amountUsd, currency);
+}
+
+function convertSubscriptionAmount(amountUsd, currency) {
+    const safeAmount = Math.max(0, Number(amountUsd) || 0);
     if (String(currency).toUpperCase() === "CDF") {
-        return Math.round(amountUsd * USD_TO_CDF_RATE_VALUE);
+        return safeAmount > 0 ? Math.max(1, Math.round(safeAmount * USD_TO_CDF_RATE_VALUE)) : 0;
     }
-    return Math.ceil(amountUsd);
+    if (String(currency).toUpperCase() === "USD") {
+        return safeAmount > 0 ? Math.ceil(safeAmount) : 0;
+    }
+    return null;
+}
+
+const SUBSCRIPTION_PLAN_RANK = {
+    standard: 1,
+    medium: 2,
+    pro: 3,
+    elite: 4,
+};
+
+function normalizeBillingCycle(value) {
+    return String(value || "monthly").toLowerCase() === "annual"
+        ? "annual"
+        : "monthly";
+}
+
+function subscriptionCycleMonths(value) {
+    return normalizeBillingCycle(value) === "annual" ? 12 : 1;
+}
+
+async function quoteSubscriptionPayment({
+    userId,
+    plan,
+    billingCycle,
+    currency = "CDF",
+    now = new Date(),
+}) {
+    const normalizedPlan = String(plan || "").trim().toLowerCase();
+    const normalizedCycle = normalizeBillingCycle(billingCycle);
+    const normalizedCurrency = String(currency || "CDF").toUpperCase();
+    const monthlyUsd = SUBSCRIPTION_PLANS[normalizedPlan];
+    if (!monthlyUsd || !["CDF", "USD"].includes(normalizedCurrency)) {
+        return {
+            ok: false,
+            code: "INVALID_PLAN",
+            message: "Plan ou devise non pris en charge.",
+        };
+    }
+
+    const { data: user, error: userError } = await supabase
+        .from("users")
+        .select("id,plan,plan_status,plan_ends_at,subscription_grace_until")
+        .eq("id", userId)
+        .maybeSingle();
+    if (userError) throw userError;
+    if (!user) {
+        return { ok: false, code: "USER_NOT_FOUND", message: "Compte introuvable." };
+    }
+
+    const { data: currentRows, error: subscriptionError } = await supabase
+        .from("subscriptions")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .order("created_at", { ascending: false })
+        .limit(1);
+    if (subscriptionError) throw subscriptionError;
+
+    const currentSubscription = currentRows?.[0] || null;
+    const currentPlan = String(user.plan || "").trim().toLowerCase();
+    const active = isPlanActiveForUser(user) && Boolean(currentPlan) && currentPlan !== "free";
+    const profilePeriodEndMs = user.plan_ends_at ? Date.parse(user.plan_ends_at) : NaN;
+    const subscriptionPeriodEndMs = currentSubscription?.current_period_end
+        ? Date.parse(currentSubscription.current_period_end)
+        : NaN;
+    const currentPeriodEnd = active
+        ? Number.isFinite(profilePeriodEndMs)
+            ? user.plan_ends_at
+            : Number.isFinite(subscriptionPeriodEndMs)
+                ? currentSubscription.current_period_end
+                : null
+        : null;
+    const currentEndMs = currentPeriodEnd ? Date.parse(currentPeriodEnd) : NaN;
+    const nowDate = now instanceof Date ? now : new Date(now);
+    const nowMs = nowDate.getTime();
+    const fullCycleUsd = monthlyUsd * (normalizedCycle === "annual" ? 12 * 0.8 : 1);
+
+    if (active && currentPlan === normalizedPlan && !Number.isFinite(currentEndMs)) {
+        return {
+            ok: false,
+            code: "NO_EXPIRING_SUBSCRIPTION",
+            message: "Votre accès à ce plan n'a pas de date d'expiration à renouveler.",
+        };
+    }
+
+    if (active && Date.parse(user.subscription_grace_until || "") > nowMs) {
+        return {
+            ok: false,
+            code: "RENEWAL_PENDING",
+            message: "Votre paiement d'abonnement est en cours de confirmation. Vous pouvez continuer à utiliser votre plan pendant ce délai.",
+        };
+    }
+
+    let action = "new";
+    let amountUsd = fullCycleUsd;
+    let periodStart = nowDate;
+    let periodEnd = addMonths(nowDate, subscriptionCycleMonths(normalizedCycle));
+    let effectiveAt = nowDate;
+    let prorated = false;
+
+    if (active && Number.isFinite(currentEndMs)) {
+        const currentRank = SUBSCRIPTION_PLAN_RANK[currentPlan];
+        const targetRank = SUBSCRIPTION_PLAN_RANK[normalizedPlan];
+        const endDate = new Date(currentEndMs);
+
+        if (normalizedPlan === currentPlan) {
+            action = "renewal";
+            periodStart = new Date(Math.max(currentEndMs, nowMs));
+            periodEnd = addMonths(periodStart, subscriptionCycleMonths(normalizedCycle));
+            effectiveAt = periodStart;
+        } else if (
+            Number.isFinite(currentRank) &&
+            Number.isFinite(targetRank) &&
+            targetRank < currentRank
+        ) {
+            return {
+                ok: true,
+                action: "scheduled_downgrade",
+                amount: 0,
+                amountUsd: 0,
+                currency: normalizedCurrency,
+                plan: normalizedPlan,
+                billingCycle: normalizedCycle,
+                currentPlan,
+                currentPeriodEnd: endDate.toISOString(),
+                effectiveAt: endDate.toISOString(),
+                prorated: false,
+                paymentRequired: false,
+            };
+        } else if (
+            Number.isFinite(currentRank) &&
+            Number.isFinite(targetRank) &&
+            targetRank > currentRank
+        ) {
+            action = "upgrade";
+            const remainingMs = Math.max(0, currentEndMs - nowMs);
+            const shortWindowMs = 48 * 60 * 60 * 1000;
+            if (remainingMs > shortWindowMs) {
+                const currentCycle = normalizeBillingCycle(currentSubscription?.billing_cycle);
+                const currentMonthlyUsd = SUBSCRIPTION_PLANS[currentPlan] *
+                    (currentCycle === "annual" ? 0.8 : 1);
+                const targetMonthlyUsd = monthlyUsd *
+                    (currentCycle === "annual" ? 0.8 : 1);
+                const remainingMonths = remainingMs / (30.4375 * DAY_MS);
+                amountUsd = Math.max(0, (targetMonthlyUsd - currentMonthlyUsd) * remainingMonths);
+                periodStart = currentSubscription?.current_period_start
+                    ? new Date(currentSubscription.current_period_start)
+                    : nowDate;
+                periodEnd = endDate;
+                prorated = true;
+            } else {
+                // Near the end, use a full new cycle instead of a tiny, unstable proration.
+                periodStart = new Date(Math.max(currentEndMs, nowMs));
+                periodEnd = addMonths(periodStart, subscriptionCycleMonths(normalizedCycle));
+                amountUsd = fullCycleUsd;
+            }
+            effectiveAt = nowDate;
+        }
+    }
+
+    const amount = convertSubscriptionAmount(amountUsd, normalizedCurrency);
+    if (!amount) {
+        return {
+            ok: false,
+            code: "AMOUNT_TOO_SMALL",
+            message: "Le montant calculé est trop faible pour initier ce paiement.",
+        };
+    }
+
+    const graceUntil = action === "renewal" && currentEndMs > nowMs &&
+        currentEndMs - nowMs <= 48 * 60 * 60 * 1000
+        ? new Date(currentEndMs + 48 * 60 * 60 * 1000).toISOString()
+        : null;
+
+    return {
+        ok: true,
+        action,
+        amount,
+        amountUsd: roundMoney(amountUsd),
+        currency: normalizedCurrency,
+        plan: normalizedPlan,
+        billingCycle: normalizedCycle,
+        currentPlan: active ? currentPlan : null,
+        currentSubscriptionId: active ? currentSubscription?.id || null : null,
+        currentPeriodEnd: active && Number.isFinite(currentEndMs)
+            ? new Date(currentEndMs).toISOString()
+            : null,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        effectiveAt: effectiveAt.toISOString(),
+        prorated,
+        graceUntil,
+        paymentRequired: true,
+    };
+}
+
+async function reverseGeocodeProfileLocation({ userId, latitude, longitude }) {
+    const lat = Number(latitude);
+    const lon = Number(longitude);
+    if (
+        !Number.isFinite(lat) || !Number.isFinite(lon) ||
+        lat < -90 || lat > 90 || lon < -180 || lon > 180
+    ) {
+        const error = new Error("Coordonnées de localisation invalides.");
+        error.status = 400;
+        error.code = "INVALID_COORDINATES";
+        throw error;
+    }
+
+    // Approximate to roughly one kilometer; exact device coordinates are never persisted.
+    const roundedLat = Number(lat.toFixed(2));
+    const roundedLon = Number(lon.toFixed(2));
+    const cacheKey = `${roundedLat.toFixed(2)}:${roundedLon.toFixed(2)}`;
+    const cached = LOCATION_GEOCODE_CACHE.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+    const previousRequestAt = LOCATION_GEOCODE_USER_COOLDOWN.get(userId) || 0;
+    if (Date.now() - previousRequestAt < 5000) {
+        const error = new Error("Attendez quelques secondes avant de demander une autre suggestion.");
+        error.status = 429;
+        error.code = "LOCATION_LOOKUP_RATE_LIMITED";
+        throw error;
+    }
+    LOCATION_GEOCODE_USER_COOLDOWN.set(userId, Date.now());
+    if (LOCATION_GEOCODE_USER_COOLDOWN.size > 1000) {
+        const expiredBefore = Date.now() - 5000;
+        for (const [requestUserId, requestedAt] of LOCATION_GEOCODE_USER_COOLDOWN) {
+            if (requestedAt < expiredBefore) LOCATION_GEOCODE_USER_COOLDOWN.delete(requestUserId);
+        }
+    }
+
+    const geocodeTask = locationGeocodeQueue.then(async () => {
+        const waitMs = Math.max(0, 1100 - (Date.now() - lastLocationGeocodeRequestAt));
+        if (waitMs > 0) await sleep(waitMs);
+        lastLocationGeocodeRequestAt = Date.now();
+
+        const url = new URL(LOCATION_REVERSE_GEOCODER_URL);
+        url.searchParams.set("format", "jsonv2");
+        url.searchParams.set("addressdetails", "1");
+        url.searchParams.set("zoom", "10");
+        url.searchParams.set("lat", String(roundedLat));
+        url.searchParams.set("lon", String(roundedLon));
+
+        const response = await fetch(url, {
+            headers: {
+                Accept: "application/json",
+                "User-Agent": "XERA1/1.0 (+https://xera1.xyz; profile location suggestion)",
+            },
+            signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) {
+            const error = new Error("Le service de suggestion de localisation est momentanément indisponible.");
+            error.status = 502;
+            error.code = "LOCATION_LOOKUP_UNAVAILABLE";
+            throw error;
+        }
+        const result = await response.json();
+        const address = result?.address || {};
+        const city = String(
+            address.city || address.town || address.village || address.municipality || address.hamlet || "",
+        ).trim().slice(0, 80);
+        const province = String(
+            address.province || address.state || address.region || address.state_district || "",
+        ).trim().slice(0, 80);
+        if (!city && !province) {
+            const error = new Error("Aucune ville ou province n’a été trouvée à cet endroit. Vous pouvez saisir votre zone manuellement.");
+            error.status = 404;
+            error.code = "LOCATION_NOT_FOUND";
+            throw error;
+        }
+
+        const value = { city, province };
+        LOCATION_GEOCODE_CACHE.set(cacheKey, {
+            value,
+            expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+        });
+        if (LOCATION_GEOCODE_CACHE.size > 500) {
+            const oldestKey = LOCATION_GEOCODE_CACHE.keys().next().value;
+            if (oldestKey) LOCATION_GEOCODE_CACHE.delete(oldestKey);
+        }
+        return value;
+    });
+    locationGeocodeQueue = geocodeTask.catch(() => null);
+    return geocodeTask;
 }
 
 function normalizeDiscountCode(value) {
@@ -1273,8 +1569,15 @@ function maskKey(value, visible = 10) {
 
 function addMonths(date, months) {
     const result = new Date(date);
-    const desired = result.getMonth() + months;
-    result.setMonth(desired);
+    const dayOfMonth = result.getUTCDate();
+    result.setUTCDate(1);
+    result.setUTCMonth(result.getUTCMonth() + Number(months || 0));
+    const lastDayOfTargetMonth = new Date(Date.UTC(
+        result.getUTCFullYear(),
+        result.getUTCMonth() + 1,
+        0,
+    )).getUTCDate();
+    result.setUTCDate(Math.min(dayOfMonth, lastDayOfTargetMonth));
     return result;
 }
 
@@ -1434,6 +1737,7 @@ async function createPendingSubscriptionPayment({
     callbackEnabled = false,
     callbackOrigin = CALLBACK_ORIGIN,
     paymentProvider = "maishapay",
+    subscriptionQuote = null,
 }) {
     const checkoutRefId = crypto.randomUUID();
     const nowIso = new Date().toISOString();
@@ -1454,6 +1758,7 @@ async function createPendingSubscriptionPayment({
         discount_percent: discountPercent || 0,
         partner_id: partnerId || null,
         partner_discount_code_id: partnerDiscountCodeId || null,
+        subscription_quote: subscriptionQuote || null,
     };
 
     const { data, error } = await supabase
@@ -1477,12 +1782,56 @@ async function createPendingSubscriptionPayment({
         throw error;
     }
 
+    if (subscriptionQuote?.graceUntil && subscriptionQuote?.currentPeriodEnd) {
+        const { data: graceUser, error: graceError } = await supabase
+            .from("users")
+            .update({ subscription_grace_until: subscriptionQuote.graceUntil })
+            .eq("id", userId)
+            .eq("plan_ends_at", subscriptionQuote.currentPeriodEnd)
+            .eq("plan_status", "active")
+            .select("id")
+            .maybeSingle();
+        if (graceError || !graceUser) {
+            await supabase.from("transactions").delete().eq("id", data.id);
+            if (graceError) throw graceError;
+            throw new Error("Votre abonnement a changé pendant la préparation du paiement. Réessayez.");
+        }
+    }
+
     return {
         id: data.id,
         checkoutRefId,
         metadata: data.metadata || metadata,
         createdAt: data.created_at,
     };
+}
+
+async function clearSubscriptionPaymentGrace({ userId, transactionId, graceUntil }) {
+    if (!userId || !graceUntil) return false;
+
+    const { data: pendingRows, error: pendingError } = await supabase
+        .from("transactions")
+        .select("id, metadata")
+        .eq("to_user_id", userId)
+        .eq("type", "subscription")
+        .eq("status", "pending")
+        .neq("id", transactionId || "")
+        .limit(100);
+    if (pendingError) throw pendingError;
+    const anotherRenewalIsPending = (pendingRows || []).some((row) =>
+        row.metadata?.subscription_quote?.graceUntil === graceUntil,
+    );
+    if (anotherRenewalIsPending) return false;
+
+    const { data, error } = await supabase
+        .from("users")
+        .update({ subscription_grace_until: null, updated_at: new Date().toISOString() })
+        .eq("id", userId)
+        .eq("subscription_grace_until", graceUntil)
+        .select("id")
+        .maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
 }
 
 async function createPendingSupportPayment({
@@ -1639,6 +1988,8 @@ function normalizeSubscriptionRecord(row) {
             row.currentPeriodStart || row.current_period_start || null,
         currentPeriodEnd:
             row.currentPeriodEnd || row.current_period_end || null,
+        billingCycle:
+            row.billingCycle || normalizeBillingCycle(row.billing_cycle),
         cancelAtPeriodEnd:
             row.cancelAtPeriodEnd || row.cancel_at_period_end || false,
         canceledAt: row.canceledAt || row.canceled_at || null,
@@ -2039,7 +2390,7 @@ async function fetchCurrentSubscriptionState(userId, options = {}) {
         }
     }
 
-    const [profileResult, subscriptionResult] = await Promise.all([
+    const [profileResult, subscriptionResult, lifecycleResult] = await Promise.all([
         fetchProfileRecordById(safeUserId, options),
         supabase
             .from("subscriptions")
@@ -2047,6 +2398,11 @@ async function fetchCurrentSubscriptionState(userId, options = {}) {
             .eq("user_id", safeUserId)
             .order("created_at", { ascending: false })
             .limit(1),
+        supabase
+            .from("users")
+            .select("subscription_grace_until, scheduled_plan, scheduled_plan_billing_cycle, scheduled_plan_at")
+            .eq("id", safeUserId)
+            .maybeSingle(),
     ]);
 
     if (!profileResult.success) {
@@ -2067,11 +2423,31 @@ async function fetchCurrentSubscriptionState(userId, options = {}) {
         };
     }
 
+    if (lifecycleResult.error) {
+        return {
+            success: false,
+            status: 500,
+            code: String(lifecycleResult.error.code || "UNKNOWN"),
+            error: lifecycleResult.error.message || "Impossible de charger les options d'abonnement.",
+        };
+    }
+
+    const lifecycle = lifecycleResult.data || {};
+    const scheduledChange = lifecycle.scheduled_plan && lifecycle.scheduled_plan_at
+        ? {
+            plan: lifecycle.scheduled_plan,
+            billingCycle: normalizeBillingCycle(lifecycle.scheduled_plan_billing_cycle),
+            effectiveAt: lifecycle.scheduled_plan_at,
+        }
+        : null;
+
     const normalizedState = {
         user: profileResult.data,
         subscription: normalizeSubscriptionRecord(
             Array.isArray(subscriptions) ? subscriptions[0] || null : null,
         ),
+        graceUntil: lifecycle.subscription_grace_until || null,
+        scheduledChange,
     };
 
     setCachedAppQueryValue(cacheKey, normalizedState, APP_PROFILE_CACHE_TTL_MS);
@@ -2534,15 +2910,24 @@ async function sweepExpiredSubscriptions() {
     const nowIso = new Date().toISOString();
 
     try {
+        const { data: graceUsers, error: graceUsersError } = await supabase
+            .from("users")
+            .select("id")
+            .eq("plan_status", "active")
+            .gt("subscription_grace_until", nowIso);
+        if (graceUsersError) throw graceUsersError;
+        const graceUserIds = new Set((graceUsers || []).map((row) => row.id));
+
         const { data: expiredSubs, error: subsError } = await supabase
             .from("subscriptions")
-            .select("id")
+            .select("id, user_id")
             .eq("status", "active")
             .lte("current_period_end", nowIso);
 
         if (subsError) throw subsError;
 
         const subscriptionIds = (expiredSubs || [])
+            .filter((row) => !graceUserIds.has(row.user_id))
             .map((row) => row.id)
             .filter(Boolean);
         if (subscriptionIds.length > 0) {
@@ -2558,7 +2943,7 @@ async function sweepExpiredSubscriptions() {
 
         const { data: expiredUsers, error: usersError } = await supabase
             .from("users")
-            .select("id, badge")
+            .select("id, badge, subscription_grace_until")
             .eq("plan_status", "active")
             .lte("plan_ends_at", nowIso);
 
@@ -2573,7 +2958,11 @@ async function sweepExpiredSubscriptions() {
             );
         }
 
-        const userIds = (expiredUsers || [])
+        const actuallyExpiredUsers = (expiredUsers || []).filter((user) => {
+            const graceUntil = Date.parse(user.subscription_grace_until || "");
+            return !Number.isFinite(graceUntil) || graceUntil <= Date.now();
+        });
+        const userIds = actuallyExpiredUsers
             .map((row) => row.id)
             .filter(Boolean);
         // Révoquer toutes les fonctionnalités premium lors de l'expiration
@@ -2596,12 +2985,13 @@ async function sweepExpiredSubscriptions() {
                     plan: "free",
                     plan_status: "inactive",
                     is_monetized: false,
+                    subscription_grace_until: null,
                     updated_at: nowIso,
                     ...onlyExistingFeatureColumns(expiredFeatures),
                 })
                 .in("id", userIds);
 
-            const badgeIds = (expiredUsers || [])
+            const badgeIds = actuallyExpiredUsers
                 .filter((row) => shouldClearBadge(row.badge))
                 .map((row) => row.id)
                 .filter(Boolean);
@@ -2747,11 +3137,79 @@ async function activateSubscription({
 
     const now = new Date();
     const nowIso = now.toISOString();
-    const periodEnd = benefitExpiresAt
+    const quote = pendingPayment?.metadata?.subscription_quote || null;
+    const activationAction = ["renewal", "upgrade"].includes(quote?.action)
+        ? quote.action
+        : "new";
+    if (quote?.action === "scheduled_downgrade") {
+        throw new Error("Un déclassement ne peut pas être activé par un paiement immédiat.");
+    }
+    const cycle = normalizeBillingCycle(billingCycle);
+    const cycleMonths = subscriptionCycleMonths(cycle);
+    const { data: activationUser, error: activationUserError } = await supabase
+        .from("users")
+        .select("id, plan, plan_status, plan_ends_at, subscription_grace_until")
+        .eq("id", userId)
+        .maybeSingle();
+    if (activationUserError) throw activationUserError;
+    const { data: activeAtActivationRows, error: activeAtActivationError } = await supabase
+        .from("subscriptions")
+        .select("id, plan, current_period_start, current_period_end, billing_cycle")
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .order("created_at", { ascending: false })
+        .limit(1);
+    if (activeAtActivationError) throw activeAtActivationError;
+    const activeAtActivation = activeAtActivationRows?.[0] || null;
+    const activePlanAtActivation = String(activationUser?.plan || "").trim().toLowerCase();
+    const activeEndAtActivation = activationUser?.plan_ends_at || activeAtActivation?.current_period_end || null;
+    const activeEndAtActivationMs = activeEndAtActivation ? Date.parse(activeEndAtActivation) : NaN;
+    const activeAtActivationIsCurrent =
+        isPlanActiveForUser(activationUser) &&
+        activePlanAtActivation !== "free" &&
+        Number.isFinite(activeEndAtActivationMs);
+
+    let periodStart = now;
+    let periodEnd = benefitExpiresAt
         ? new Date(benefitExpiresAt)
-        : billingCycle === "annual"
-          ? addMonths(now, 12)
-          : addMonths(now, 1);
+        : addMonths(now, cycleMonths);
+    const quotedCurrentEnd = quote?.currentPeriodEnd
+        ? new Date(quote.currentPeriodEnd)
+        : null;
+
+    if (
+        !benefitExpiresAt &&
+        activationAction === "upgrade" &&
+        activeAtActivationIsCurrent &&
+        activePlanAtActivation === normalizedPlan
+    ) {
+        // A prior checkout may have completed after this quote was prepared.
+        // Treat a second paid upgrade confirmation as another paid term.
+        periodStart = new Date(Math.max(activeEndAtActivationMs, now.getTime()));
+        periodEnd = addMonths(periodStart, cycleMonths);
+    } else if (!benefitExpiresAt && activationAction === "renewal") {
+        const renewalEnd = activeAtActivationIsCurrent && activePlanAtActivation === normalizedPlan
+            ? activeEndAtActivationMs
+            : quotedCurrentEnd?.getTime();
+        periodStart = Number.isFinite(renewalEnd) && renewalEnd > now.getTime()
+            ? new Date(renewalEnd)
+            : now;
+        periodEnd = addMonths(periodStart, cycleMonths);
+    } else if (!benefitExpiresAt && activationAction === "upgrade") {
+        const upgradeEnd = activeAtActivationIsCurrent && activePlanAtActivation === quote?.currentPlan
+            ? activeEndAtActivationMs
+            : quotedCurrentEnd?.getTime();
+        if (quote?.prorated && Number.isFinite(upgradeEnd) && upgradeEnd > now.getTime()) {
+            periodStart = activeAtActivation?.current_period_start
+                ? new Date(activeAtActivation.current_period_start)
+                : quote.periodStart ? new Date(quote.periodStart) : now;
+            periodEnd = new Date(upgradeEnd);
+        } else if (Number.isFinite(upgradeEnd) && upgradeEnd > now.getTime()) {
+            periodStart = new Date(upgradeEnd);
+            periodEnd = addMonths(periodStart, cycleMonths);
+        }
+    }
+    const periodStartIso = periodStart.toISOString();
     const periodEndIso = periodEnd.toISOString();
 
     let badgeToApply = badgeForPlan;
@@ -2778,29 +3236,68 @@ async function activateSubscription({
     }
     const isMonetized = ["medium", "pro", "elite"].includes(normalizedPlan);
 
-    const { error: cancelSubsError } = await supabase
-        .from("subscriptions")
-        .update({
-            status: "canceled",
-            canceled_at: nowIso,
-            cancel_at_period_end: false,
-        })
-        .eq("user_id", userId)
-        .eq("status", "active");
-    if (cancelSubsError) throw cancelSubsError;
-
-    const { data: insertedSubscription, error: insertSubError } = await supabase
-        .from("subscriptions")
-        .insert({
-            user_id: userId,
-            plan,
+    let insertedSubscription = null;
+    const currentSubscriptionId = quote?.currentSubscriptionId || null;
+    if (["renewal", "upgrade"].includes(activationAction) && currentSubscriptionId) {
+        const subscriptionUpdate = {
+            plan: normalizedPlan,
             status: "active",
-            current_period_start: nowIso,
+            current_period_start: periodStartIso,
             current_period_end: periodEndIso,
-        })
-        .select("id")
-        .single();
-    if (insertSubError) throw insertSubError;
+            billing_cycle: cycle,
+            canceled_at: null,
+            cancel_at_period_end: false,
+            updated_at: nowIso,
+        };
+        const { data, error: updateSubscriptionError } = await supabase
+            .from("subscriptions")
+            .update(subscriptionUpdate)
+            .eq("id", currentSubscriptionId)
+            .eq("user_id", userId)
+            .select("id")
+            .maybeSingle();
+        if (updateSubscriptionError) throw updateSubscriptionError;
+        insertedSubscription = data;
+    }
+
+    if (!insertedSubscription) {
+        const { error: cancelSubsError } = await supabase
+            .from("subscriptions")
+            .update({
+                status: "canceled",
+                canceled_at: nowIso,
+                cancel_at_period_end: false,
+            })
+            .eq("user_id", userId)
+            .eq("status", "active");
+        if (cancelSubsError) throw cancelSubsError;
+
+        const { data, error: insertSubError } = await supabase
+            .from("subscriptions")
+            .insert({
+                user_id: userId,
+                plan,
+                status: "active",
+                current_period_start: periodStartIso,
+                current_period_end: periodEndIso,
+                billing_cycle: cycle,
+            })
+            .select("id")
+            .single();
+        if (insertSubError) throw insertSubError;
+        insertedSubscription = data;
+    }
+
+    // Retire any stale duplicate active row after a successful in-place renewal/upgrade.
+    if (currentSubscriptionId && insertedSubscription?.id) {
+        const { error: staleSubsError } = await supabase
+            .from("subscriptions")
+            .update({ status: "canceled", canceled_at: nowIso, cancel_at_period_end: false })
+            .eq("user_id", userId)
+            .eq("status", "active")
+            .neq("id", insertedSubscription.id);
+        if (staleSubsError) throw staleSubsError;
+    }
 
     // Calculer les fonctionnalités premium selon le plan
     const premiumFeatures = computePremiumFeatures(normalizedPlan);
@@ -2811,6 +3308,10 @@ async function activateSubscription({
             plan,
             plan_status: "active",
             plan_ends_at: periodEndIso,
+            subscription_grace_until: null,
+            scheduled_plan: null,
+            scheduled_plan_billing_cycle: null,
+            scheduled_plan_at: null,
             badge: badgeToApply,
             is_monetized: isMonetized,
             ...premiumFeatures,
@@ -2972,7 +3473,9 @@ function isPlanActiveForUser(user) {
     if (!planEnd) return true;
     const endMs = Date.parse(planEnd);
     if (!Number.isFinite(endMs)) return true;
-    return endMs > Date.now();
+    const graceUntil = user.subscription_grace_until || user.subscriptionGraceUntil || null;
+    const graceMs = graceUntil ? Date.parse(graceUntil) : NaN;
+    return Math.max(endMs, Number.isFinite(graceMs) ? graceMs : 0) > Date.now();
 }
 
 function isGiftedProUser(user) {
@@ -3043,6 +3546,7 @@ async function createNotificationRecord({
     link,
     actorId,
     metadata,
+    dedupeKey,
 }) {
     if (!userId || !type || !message) return null;
 
@@ -3056,6 +3560,7 @@ async function createNotificationRecord({
 
     if (actorId) payload.actor_id = actorId;
     if (metadata && typeof metadata === "object") payload.metadata = metadata;
+    if (dedupeKey) payload.dedupe_key = dedupeKey;
 
     try {
         let query = supabase
@@ -3080,6 +3585,7 @@ async function createNotificationRecord({
                 .single());
         }
 
+        if (error?.code === "23505" && dedupeKey) return null;
         if (error) throw error;
         return data || null;
     } catch (error) {
@@ -3100,15 +3606,7 @@ async function createUniqueSubscriptionNotification({
 }) {
     if (!userId || !type || !message) return false;
 
-    const { data: existing, error: lookupError } = await supabase
-        .from("notifications")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("type", type)
-        .eq("message", message)
-        .limit(1);
-    if (lookupError) throw lookupError;
-    if (existing?.length) return false;
+    const expiryBucket = planEndsAt ? new Date(planEndsAt).getTime() : "none";
 
     const notification = await createNotificationRecord({
         userId,
@@ -3116,8 +3614,9 @@ async function createUniqueSubscriptionNotification({
         message,
         link,
         metadata: { plan_ends_at: planEndsAt },
+        dedupeKey: `${type}:${expiryBucket}`,
     });
-    return Boolean(notification);
+    return notification || false;
 }
 
 async function notifySubscriptionActivation({
@@ -3146,48 +3645,80 @@ async function notifySubscriptionActivation({
 
 async function notifySubscriptionExpiryReminder(user, daysRemaining) {
     const expiryLabel = new Date(user.plan_ends_at).toLocaleDateString("fr-FR");
+    const alreadyExpired = Date.parse(user.plan_ends_at) <= Date.now();
     const message =
         daysRemaining === 0
-            ? `Votre abonnement ${String(user.plan || "").toUpperCase()} et votre badge expirent aujourd'hui (${expiryLabel}). Renouvelez votre abonnement pour conserver vos avantages.`
-            : `Votre abonnement ${String(user.plan || "").toUpperCase()} et votre badge expirent dans ${daysRemaining} jours (${expiryLabel}). Renouvelez votre abonnement pour conserver vos avantages.`;
+            ? alreadyExpired
+                ? `Votre abonnement ${String(user.plan || "").toUpperCase()} a expiré le ${expiryLabel}. Renouvelez votre abonnement pour réactiver vos avantages.`
+                : `Votre abonnement ${String(user.plan || "").toUpperCase()} et votre badge expirent aujourd'hui (${expiryLabel}). Renouvelez votre abonnement pour conserver vos avantages.`
+            : `Votre abonnement ${String(user.plan || "").toUpperCase()} et votre badge expirent dans ${daysRemaining} jour${daysRemaining > 1 ? "s" : ""} (${expiryLabel}). Renouvelez votre abonnement pour conserver vos avantages.`;
 
-    return createUniqueSubscriptionNotification({
+    const notification = await createUniqueSubscriptionNotification({
         userId: user.id,
         type: `subscription_expiry_${daysRemaining}d`,
         message,
         planEndsAt: user.plan_ends_at,
         link: "subscription-plans.html",
     });
+    if (!notification) return false;
+
+    await sendPushToUser(user.id, buildNotificationPushPayload(notification));
+
+    const email = await resolveReminderEmailAddress(user.id);
+    if (email) {
+        const expiryHeadline = daysRemaining === 0
+            ? alreadyExpired ? "Votre abonnement est arrivé à échéance" : "Votre période se termine aujourd'hui"
+            : `Votre abonnement expire dans ${daysRemaining} jour${daysRemaining > 1 ? "s" : ""}`;
+        const reminder = buildReminderEmailLayout({
+            eyebrow: "Votre abonnement XERA1",
+            greeting: "Bonjour,",
+            headline: expiryHeadline,
+            bodyLines: [
+                alreadyExpired
+                    ? `Votre plan ${String(user.plan || "").toUpperCase()} est arrivé à échéance le ${expiryLabel}.`
+                    : `Votre plan ${String(user.plan || "").toUpperCase()} arrive à échéance le ${expiryLabel}.`,
+                "Renouvelez manuellement pour conserver votre badge et vos avantages. Votre paiement prolonge la période en cours sans supprimer les jours déjà payés.",
+            ],
+            ctaLabel: "Gérer mon abonnement",
+            ctaUrl: `${PRIMARY_ORIGIN.replace(/\/$/, "")}/subscription-plans.html`,
+        });
+        await sendReminderEmail({
+            to: email,
+            transactional: true,
+            subject: daysRemaining === 0
+                ? alreadyExpired ? "Votre abonnement XERA1 est arrivé à échéance" : "Votre abonnement XERA1 arrive à échéance aujourd'hui"
+                : `Votre abonnement XERA1 expire dans ${daysRemaining} jour${daysRemaining > 1 ? "s" : ""}`,
+            html: reminder.html,
+            text: message,
+        });
+    }
+    return true;
 }
 
 async function notifyUpcomingSubscriptionExpiries() {
     const now = Date.now();
-    const windowMs = Math.max(SUBSCRIPTION_SWEEP_MS || 0, 10 * 60 * 1000);
     const { data: users, error } = await supabase
         .from("users")
-        .select("id, plan, plan_status, plan_ends_at")
+        .select("id, plan, plan_status, plan_ends_at, subscription_grace_until")
         .eq("plan_status", "active")
         .not("plan_ends_at", "is", null);
     if (error) throw error;
 
     let sentCount = 0;
     for (const user of users || []) {
+        if (Date.parse(user.subscription_grace_until || "") > now) continue;
         if (!isValidPlanId(user.plan) || user.plan === "page_verification") {
             continue;
         }
         const remainingMs = new Date(user.plan_ends_at).getTime() - now;
-        for (const daysRemaining of [7, 3, 0]) {
-            const targetMs = daysRemaining * 24 * 60 * 60 * 1000;
-            if (
-                remainingMs >= targetMs - windowMs &&
-                remainingMs <= targetMs + windowMs
-            ) {
-                if (
-                    await notifySubscriptionExpiryReminder(user, daysRemaining)
-                ) {
-                    sentCount++;
-                }
-            }
+        const daysRemaining = remainingMs > 0
+            ? Math.ceil(remainingMs / DAY_MS)
+            : remainingMs >= -DAY_MS ? 0 : null;
+        if (![7, 3, 1, 0].includes(daysRemaining)) continue;
+        try {
+            if (await notifySubscriptionExpiryReminder(user, daysRemaining)) sentCount++;
+        } catch (reminderError) {
+            console.warn("Subscription expiry reminder warning:", reminderError?.message || reminderError);
         }
     }
     return sentCount;
@@ -3221,6 +3752,7 @@ function buildNotificationPushPayload(notification) {
         subscription_activated: "Abonnement confirmé",
         subscription_expiry_7d: "Abonnement bientôt expiré",
         subscription_expiry_3d: "Abonnement bientôt expiré",
+        subscription_expiry_1d: "Abonnement bientôt expiré",
         subscription_expiry_0d: "Abonnement expiré aujourd'hui",
     };
 
@@ -4740,6 +5272,8 @@ const paymentOrchestrator = createPaymentOrchestrator({
     activateSubscription,
     confirmSupportPayment,
     createPendingSubscriptionPayment,
+    quoteSubscriptionPayment,
+    clearSubscriptionPaymentGrace,
     createPendingSupportPayment,
     computeSubscriptionAmount,
     computeSupportCheckoutAmount,
@@ -4763,6 +5297,8 @@ registerPaymentRoutes(app, {
     computeSubscriptionAmount,
     computeSupportCheckoutAmount,
     createPendingSubscriptionPayment,
+    quoteSubscriptionPayment,
+    clearSubscriptionPaymentGrace,
     createPendingSupportPayment,
     activateSubscription,
     confirmSupportPayment,
@@ -7281,6 +7817,179 @@ app.get("/api/app/discover/users", async (req, res) => {
     }
 });
 
+app.post("/api/app/location/reverse", async (req, res) => {
+    try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res.status(authResult.error.status).json({
+                success: false,
+                error: authResult.error.message,
+            });
+        }
+
+        const location = await reverseGeocodeProfileLocation({
+            userId: authResult.user.id,
+            latitude: req.body?.latitude,
+            longitude: req.body?.longitude,
+        });
+        return res.json({ success: true, data: location });
+    } catch (error) {
+        const status = Number(error?.status) || 502;
+        if (status >= 500) {
+            console.warn("Profile location lookup unavailable:", error?.message || error);
+        }
+        return res.status(status).json({
+            success: false,
+            code: String(error?.code || "LOCATION_LOOKUP_UNAVAILABLE"),
+            error: error?.status ? error.message : "Impossible de proposer une localisation pour le moment. Vous pouvez saisir votre ville et votre province manuellement.",
+        });
+    }
+});
+
+app.post("/api/app/subscriptions/quote", async (req, res) => {
+    try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res.status(authResult.error.status).json({
+                success: false,
+                error: authResult.error.message,
+            });
+        }
+
+        const quote = await quoteSubscriptionPayment({
+            userId: authResult.user.id,
+            plan: req.body?.plan,
+            billingCycle: req.body?.billing_cycle,
+            currency: req.body?.currency || "USD",
+        });
+        if (!quote.ok) {
+            return res.status(400).json({
+                success: false,
+                code: quote.code,
+                error: quote.message,
+            });
+        }
+        return res.json({ success: true, data: quote });
+    } catch (error) {
+        console.error("Subscription quote error:", error);
+        return res.status(500).json({
+            success: false,
+            code: String(error?.code || "UNKNOWN"),
+            error: error?.message || "Impossible de calculer ce changement d'abonnement.",
+        });
+    }
+});
+
+app.post("/api/app/subscriptions/schedule-change", async (req, res) => {
+    try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res.status(authResult.error.status).json({
+                success: false,
+                error: authResult.error.message,
+            });
+        }
+
+        const userId = authResult.user.id;
+        const targetPlan = String(req.body?.plan || "").trim().toLowerCase();
+        const targetCycle = normalizeBillingCycle(req.body?.billing_cycle);
+        const targetRank = SUBSCRIPTION_PLAN_RANK[targetPlan];
+        if (!Number.isFinite(targetRank)) {
+            return res.status(400).json({ success: false, code: "INVALID_PLAN", error: "Plan cible invalide." });
+        }
+
+        const { data: currentUser, error: currentError } = await supabase
+            .from("users")
+            .select("id, plan, plan_status, plan_ends_at, subscription_grace_until")
+            .eq("id", userId)
+            .maybeSingle();
+        if (currentError) throw currentError;
+        if (!currentUser || !isPlanActiveForUser(currentUser) || !currentUser.plan_ends_at) {
+            return res.status(409).json({ success: false, code: "NO_ACTIVE_SUBSCRIPTION", error: "Aucun abonnement actif ne peut être modifié." });
+        }
+        if (Date.parse(currentUser.plan_ends_at) <= Date.now()) {
+            return res.status(409).json({ success: false, code: "SUBSCRIPTION_EXPIRED", error: "La période payée est terminée. Vous pouvez choisir une formule et confirmer un paiement pour réactiver votre accès." });
+        }
+        if (Date.parse(currentUser.subscription_grace_until || "") > Date.now()) {
+            return res.status(409).json({ success: false, code: "RENEWAL_PENDING", error: "Un paiement d'abonnement est déjà en cours de confirmation. Attendez son résultat avant de programmer un changement." });
+        }
+
+        const currentPlan = String(currentUser.plan || "").trim().toLowerCase();
+        const currentRank = SUBSCRIPTION_PLAN_RANK[currentPlan];
+        if (!Number.isFinite(currentRank) || targetRank >= currentRank) {
+            return res.status(400).json({ success: false, code: "NOT_A_DOWNGRADE", error: "Seul le passage à un plan inférieur peut être programmé." });
+        }
+
+        const { data: updatedUser, error: updateError } = await supabase
+            .from("users")
+            .update({
+                scheduled_plan: targetPlan,
+                scheduled_plan_billing_cycle: targetCycle,
+                scheduled_plan_at: currentUser.plan_ends_at,
+                updated_at: new Date().toISOString(),
+            })
+            .eq("id", userId)
+            .eq("plan", currentUser.plan)
+            .eq("plan_status", "active")
+            .eq("plan_ends_at", currentUser.plan_ends_at)
+            .select("scheduled_plan, scheduled_plan_billing_cycle, scheduled_plan_at")
+            .maybeSingle();
+        if (updateError) throw updateError;
+        if (!updatedUser) {
+            return res.status(409).json({ success: false, code: "SUBSCRIPTION_CHANGED", error: "Votre abonnement vient de changer. Rechargez la page et réessayez." });
+        }
+
+        invalidateUserAppCaches(userId);
+        return res.json({
+            success: true,
+            data: {
+                plan: updatedUser.scheduled_plan,
+                billingCycle: normalizeBillingCycle(updatedUser.scheduled_plan_billing_cycle),
+                effectiveAt: updatedUser.scheduled_plan_at,
+            },
+        });
+    } catch (error) {
+        console.error("Schedule subscription change error:", error);
+        return res.status(500).json({
+            success: false,
+            code: String(error?.code || "UNKNOWN"),
+            error: error?.message || "Impossible de programmer ce changement.",
+        });
+    }
+});
+
+app.delete("/api/app/subscriptions/schedule-change", async (req, res) => {
+    try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res.status(authResult.error.status).json({
+                success: false,
+                error: authResult.error.message,
+            });
+        }
+        const userId = authResult.user.id;
+        const { error } = await supabase
+            .from("users")
+            .update({
+                scheduled_plan: null,
+                scheduled_plan_billing_cycle: null,
+                scheduled_plan_at: null,
+                updated_at: new Date().toISOString(),
+            })
+            .eq("id", userId);
+        if (error) throw error;
+        invalidateUserAppCaches(userId);
+        return res.json({ success: true, data: { scheduledChange: null } });
+    } catch (error) {
+        console.error("Cancel scheduled subscription change error:", error);
+        return res.status(500).json({
+            success: false,
+            code: String(error?.code || "UNKNOWN"),
+            error: error?.message || "Impossible d'annuler ce changement.",
+        });
+    }
+});
+
 app.get("/api/app/subscriptions/me", async (req, res) => {
     try {
         const authResult = await authenticateRequest(req);
@@ -7310,7 +8019,13 @@ app.get("/api/app/subscriptions/me", async (req, res) => {
 
         return res.json({
             success: true,
-            data: stateResult.data,
+            data: {
+                ...stateResult.data,
+                user: {
+                    ...stateResult.data.user,
+                    subscription_grace_until: stateResult.data.graceUntil,
+                },
+            },
         });
     } catch (error) {
         console.error("App subscription state error:", error);

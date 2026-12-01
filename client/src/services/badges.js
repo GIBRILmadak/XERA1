@@ -63,7 +63,9 @@ export function isPlanActive(user) {
   if (String(user.plan_status || '').trim().toLowerCase() !== 'active') return false;
   if (!user.plan_ends_at) return true;
   const end = Date.parse(user.plan_ends_at);
-  return !Number.isFinite(end) || end > Date.now();
+  if (!Number.isFinite(end)) return true;
+  const grace = Date.parse(user.subscription_grace_until || user.subscriptionGraceUntil || '');
+  return Math.max(end, Number.isFinite(grace) ? grace : 0) > Date.now();
 }
 
 const PLAN_NAMES = { standard: 'Standard', medium: 'Medium', pro: 'Pro' };
@@ -158,4 +160,4 @@ export function contributorBadge(contentCount, followers) {
 }
 
 /** Colonnes utilisateur nécessaires au calcul des badges, pour les jointures. */
-export const USER_BADGE_COLUMNS = 'id, name, avatar, badge, account_type, account_subtype, plan, plan_status, plan_ends_at, is_monetized, followers_count';
+export const USER_BADGE_COLUMNS = 'id, name, avatar, badge, account_type, account_subtype, plan, plan_status, plan_ends_at, subscription_grace_until, is_monetized, followers_count';

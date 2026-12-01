@@ -35,14 +35,14 @@ export async function openSupport({ creatorId, creatorName, onSuccess }) {
 }
 
 /** Abonnement (Standard, Medium, Pro, Vérification Page Pro, Elite) : même payload que l'ancienne page. */
-export async function openSubscription({ planId, planName, billingCycle, userId, discountCode, pageId, onSuccess }) {
+export async function openSubscription({ planId, planName, billingCycle, userId, discountCode, pageId, amountLabel, onPending, onFailure, onSuccess }) {
   await loadModule();
   if (!window.XeraMobileMoney?.openCheckout) throw new Error('Module de paiement indisponible.');
   const accessToken = await getAccessToken();
   window.XeraMobileMoney.openCheckout({
     type: 'subscription',
     title: `Abonnement ${planName}`,
-    amountLabel: billingCycle === 'annual' ? 'Facturation annuelle (2 mois offerts)' : 'Facturation mensuelle',
+    amountLabel: amountLabel || (billingCycle === 'annual' ? 'Facturation annuelle (2 mois offerts)' : 'Facturation mensuelle'),
     payload: {
       plan: planId,
       billing_cycle: billingCycle,
@@ -51,6 +51,8 @@ export async function openSubscription({ planId, planName, billingCycle, userId,
       page_id: pageId || undefined,
     },
     accessToken,
+    onPending,
+    onFailure,
     onSuccess,
   });
 }

@@ -303,7 +303,17 @@ export async function uploadMedia(userId, rawFile, folder = 'content', { onProgr
 
 export async function fetchUser(id) {
   if (DEMO) return demoUsers.find((u) => u.id === id || u.username === id) || null;
-  return unwrap(await supabase.from('users').select('*').eq('id', id).maybeSingle());
+  const profile = unwrap(await supabase.from('users').select('*').eq('id', id).maybeSingle());
+  if (!profile) return null;
+  const location = unwrap(
+    await supabase.from('profile_locations').select('city, province, visible').eq('user_id', profile.id).maybeSingle(),
+  );
+  return {
+    ...profile,
+    location_city: location?.city || '',
+    location_province: location?.province || '',
+    location_visible: location?.visible === true,
+  };
 }
 
 export async function fetchUserContent(userId) {
@@ -358,9 +368,31 @@ export async function setFollow(followerId, followingId, on) {
 
 export async function updateProfile(userId, fields) {
   if (DEMO) return { ...demoMe, ...fields };
-  return unwrap(
-    await supabase.from('users').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', userId).select().single(),
+  const { location_city, location_province, location_visible, ...profileFields } = fields;
+  const profile = unwrap(
+    await supabase.from('users').update({ ...profileFields, updated_at: new Date().toISOString() }).eq('id', userId).select().single(),
   );
+  if (location_city !== undefined || location_province !== undefined || location_visible !== undefined) {
+    unwrap(
+      await supabase.from('profile_locations').upsert(
+        {
+          user_id: userId,
+          city: location_city || null,
+          province: location_province || null,
+          visible: location_visible === true,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' },
+      ),
+    );
+    return {
+      ...profile,
+      location_city: location_city || '',
+      location_province: location_province || '',
+      location_visible: location_visible === true,
+    };
+  }
+  return profile;
 }
 
 /** Chiffres publics de la plateforme pour la page d'accueil. */

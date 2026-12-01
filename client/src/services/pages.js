@@ -252,15 +252,71 @@ export function scoreUserAgainstPage(user, page) {
   return { score: Math.min(100, Math.round((matched.length / need.length) * 84 + completeness)), matched, missing };
 }
 
-export async function recommendedProfiles(page, excludeIds = []) {
-  if (!needTokens(page).length) return [];
-  if (DEMO) return [{ id: 'u1', name: 'Amani Kahindo', avatar: 'https://i.pravatar.cc/160?img=47', title: 'Développeuse mobile React', bio: 'Design mobile et Figma', matchScore: 88 }];
-  const { data } = await supabase.from('users').select(`${USER_BADGE_COLUMNS}, title, bio, updated_at`).neq('id', page.owner_id).not('is_bot', 'is', true).order('updated_at', { ascending: false }).limit(200);
+export async function recommendedProfiles(page, excludeIds = [], locationFilter = {}) {
+  const hasNeeds = needTokens(page).length > 0;
+  const hasRegionFilter = Boolean(String(locationFilter.province || '').trim() || String(locationFilter.city || '').trim());
+  if (!hasNeeds && !hasRegionFilter) return [];
+  if (DEMO) {
+    const demoProfile = { id: 'u1', name: 'Amani Kahindo', avatar: 'https://i.pravatar.cc/160?img=47', title: 'Développeuse mobile React', bio: 'Design mobile et Figma', location_city: 'Goma', location_province: 'Nord-Kivu', location_visible: true, matchScore: 88 };
+    const provinceMatches = !locationFilter.province || demoProfile.location_province.toLowerCase() === locationFilter.province.trim().toLowerCase();
+    const cityMatches = !locationFilter.city || demoProfile.location_city.toLowerCase() === locationFilter.city.trim().toLowerCase();
+    return provinceMatches && cityMatches ? [demoProfile] : [];
+  }
+  const province = String(locationFilter.province || '').trim().replace(/[%_]/g, '').slice(0, 80);
+  const city = String(locationFilter.city || '').trim().replace(/[%_]/g, '').slice(0, 80);
+  let locationsByUser = new Map();
+  let candidateIds = null;
+
+  if (province || city) {
+    let locationQuery = supabase
+      .from('profile_locations')
+      .select('user_id, city, province')
+      .eq('visible', true)
+      .order('updated_at', { ascending: false });
+    if (province) locationQuery = locationQuery.ilike('province', province);
+    if (city) locationQuery = locationQuery.ilike('city', city);
+    const { data: locations, error: locationError } = await locationQuery.limit(200);
+    if (locationError) throw new Error(locationError.message);
+    locationsByUser = new Map((locations || []).map((location) => [location.user_id, location]));
+    candidateIds = [...locationsByUser.keys()];
+    if (candidateIds.length === 0) return [];
+  }
+
+  let query = supabase
+    .from('users')
+    .select(`${USER_BADGE_COLUMNS}, title, bio, updated_at`)
+    .neq('id', page.owner_id)
+    .not('is_bot', 'is', true)
+    .order('updated_at', { ascending: false })
+    .limit(200);
+  if (candidateIds) query = query.in('id', candidateIds);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  if (!candidateIds && data?.length) {
+    const { data: locations, error: locationError } = await supabase
+      .from('profile_locations')
+      .select('user_id, city, province')
+      .eq('visible', true)
+      .in('user_id', data.map((user) => user.id));
+    if (locationError) throw new Error(locationError.message);
+    locationsByUser = new Map((locations || []).map((location) => [location.user_id, location]));
+  }
+
   const skip = new Set(excludeIds);
   return (data || [])
     .filter((u) => !skip.has(u.id))
-    .map((u) => ({ ...u, matchScore: scoreUserAgainstPage(u, page).score }))
-    .filter((u) => u.matchScore > 16)
+    .map((u) => {
+      const location = locationsByUser.get(u.id);
+      return {
+        ...u,
+        location_city: location?.city || '',
+        location_province: location?.province || '',
+        location_visible: Boolean(location),
+        matchScore: hasNeeds ? scoreUserAgainstPage(u, page).score : 0,
+      };
+    })
+    .filter((u) => !hasNeeds || u.matchScore > 16)
     .sort((a, b) => b.matchScore - a.matchScore)
     .slice(0, 8);
 }

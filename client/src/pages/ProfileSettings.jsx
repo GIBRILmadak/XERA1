@@ -10,6 +10,7 @@ import { Avatar, Button, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { supabase } from '../services/supabase';
+import { apiFetch } from '../services/api';
 import { updateProfile } from '../services/data';
 import { setBlocked } from '../services/dm';
 import { USER_BADGE_COLUMNS } from '../services/badges';
@@ -18,6 +19,7 @@ import { PROFILE_THEMES, SOCIALS, normalizePrefs } from '../lib/profilePrefs';
 
 const SECTIONS = [
   ['identity', 'badge', 'Identité'],
+  ['location', 'location_on', 'Localisation'],
   ['role', 'work', 'Type de compte'],
   ['socials', 'link', 'Réseaux'],
   ['appearance', 'palette', 'Apparence'],
@@ -64,6 +66,7 @@ export default function ProfileSettings() {
   const [tab, setTab] = useState('identity');
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [locationBusy, setLocationBusy] = useState(false);
   const [blocked, setBlockedList] = useState(null);
   const [vreq, setVreq] = useState(null);
   const [lang, setLang] = useState(() => {
@@ -73,6 +76,7 @@ export default function ProfileSettings() {
       return 'fr';
     }
   });
+  const userId = user?.id;
 
   useEffect(() => {
     if (!user) return;
@@ -80,6 +84,9 @@ export default function ProfileSettings() {
       name: user.name || '',
       title: user.title || '',
       bio: user.bio || '',
+      location_city: user.location_city || '',
+      location_province: user.location_province || '',
+      location_visible: user.location_visible === true,
       avatar: user.avatar ? { url: user.avatar } : null,
       banner: user.banner ? { url: user.banner } : null,
       account_subtype: ['recruiter', 'investor'].includes(String(user.account_subtype || '').toLowerCase()) ? String(user.account_subtype).toLowerCase() : 'fan',
@@ -89,6 +96,28 @@ export default function ProfileSettings() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!userId || DEMO) return undefined;
+    let active = true;
+    supabase
+      .from('profile_locations')
+      .select('city, province, visible')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data) return;
+        setF((current) => current ? {
+          ...current,
+          location_city: data.city || '',
+          location_province: data.province || '',
+          location_visible: data.visible === true,
+        } : current);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (tab === 'blocked' && blocked === null && !DEMO) {
@@ -108,6 +137,10 @@ export default function ProfileSettings() {
 
   async function save() {
     if (!f.name.trim()) return toast('error', 'Nom requis');
+    if (f.location_visible && !f.location_city.trim() && !f.location_province.trim()) {
+      setTab('location');
+      return toast('error', 'Localisation manquante', 'Ajoutez une ville ou une province avant de l’afficher.');
+    }
     setBusy(true);
     try {
       const socials = Object.fromEntries(Object.entries(f.social_links).map(([k, v]) => [k, String(v || '').trim()]).filter(([, v]) => v));
@@ -115,6 +148,9 @@ export default function ProfileSettings() {
         name: f.name.trim(),
         title: f.title.trim() || null,
         bio: f.bio.trim() || null,
+        location_city: f.location_city.trim() || null,
+        location_province: f.location_province.trim() || null,
+        location_visible: f.location_visible,
         avatar: f.avatar?.url || null,
         banner: f.banner?.url || null,
         account_subtype: f.account_subtype,
@@ -133,6 +169,50 @@ export default function ProfileSettings() {
       toast('error', 'Enregistrement impossible', e.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function suggestCurrentLocation() {
+    if (DEMO) return toast('info', 'Saisie manuelle', 'La suggestion automatique est disponible sur un compte connecté.');
+    if (!navigator.geolocation) return toast('error', 'Géolocalisation indisponible', 'Saisissez votre ville et votre province manuellement.');
+    setLocationBusy(true);
+    try {
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          maximumAge: 300000,
+          timeout: 12000,
+        });
+      });
+      const response = await apiFetch('/api/app/location/reverse', {
+        method: 'POST',
+        body: {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        },
+      });
+      const suggestion = response.data || {};
+      if (!suggestion.city && !suggestion.province) {
+        throw new Error('Aucune ville ou province trouvée. Vous pouvez saisir votre zone manuellement.');
+      }
+      setF((current) => ({
+        ...current,
+        location_city: suggestion.city || current.location_city,
+        location_province: suggestion.province || current.location_province,
+      }));
+      toast('success', 'Zone suggérée', 'Vérifiez la ville et la province, puis enregistrez votre profil.');
+    } catch (error) {
+      const code = error?.code ?? error?.body?.code;
+      const message = code === 1
+        ? 'Autorisez la localisation dans votre navigateur, ou saisissez votre zone manuellement.'
+        : code === 2
+          ? 'Votre position est indisponible. Vous pouvez saisir votre zone manuellement.'
+          : code === 3
+            ? 'La demande de position a expiré. Réessayez ou saisissez votre zone manuellement.'
+            : error?.message || 'Impossible de suggérer votre zone pour le moment.';
+      toast('error', 'Localisation non récupérée', message);
+    } finally {
+      setLocationBusy(false);
     }
   }
 
@@ -175,6 +255,9 @@ export default function ProfileSettings() {
                   <Avatar user={{ name: f.name, avatar: f.avatar?.url }} size={72} />
                   <strong>{f.name || 'Votre nom'}</strong>
                   <span className="muted">{f.title || 'Votre titre'}</span>
+                  {f.location_visible && (f.location_city || f.location_province) && (
+                    <span className="muted"><Icon name="location_on" size={15} /> {[f.location_city, f.location_province].filter(Boolean).join(', ')}</span>
+                  )}
                 </div>
                 <div className="ps-two">
                   <div className="field"><span className="field-label">Photo de profil</span><MediaPicker value={f.avatar} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" /></div>
@@ -185,6 +268,50 @@ export default function ProfileSettings() {
                 <div className="field"><label htmlFor="ps-title">Titre / rôle</label><input id="ps-title" className="input" value={f.title} maxLength={80} placeholder="Ex. Développeuse mobile · Goma" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
                 <div className="field"><label htmlFor="ps-bio">Bio</label><textarea id="ps-bio" className="textarea" value={f.bio} maxLength={400} onChange={(e) => setF({ ...f, bio: e.target.value })} /><span className="hint">{f.bio.length}/400</span></div>
               </>
+            )}
+
+            {tab === 'location' && (
+              <div className="stack">
+                <div>
+                  <span className="field-label">Votre zone professionnelle</span>
+                  <p className="muted" style={{ marginTop: 6, fontSize: 13 }}>
+                    Ajoutez une ville et une province, par exemple Goma · Nord-Kivu. Les Pages Pro peuvent vous trouver dans cette zone si vous activez l’affichage.
+                  </p>
+                </div>
+                <div className="ps-two">
+                  <div className="field">
+                    <label htmlFor="location-city">Ville</label>
+                    <input id="location-city" className="input" value={f.location_city} maxLength={80} placeholder="Ex. Goma" onChange={(e) => setF({ ...f, location_city: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="location-province">Province / région</label>
+                    <input id="location-province" className="input" value={f.location_province} maxLength={80} placeholder="Ex. Nord-Kivu" onChange={(e) => setF({ ...f, location_province: e.target.value })} />
+                  </div>
+                </div>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  <Button icon="my_location" loading={locationBusy} onClick={suggestCurrentLocation}>Utiliser ma position pour suggérer ma zone</Button>
+                  {(f.location_city || f.location_province) && (
+                    <Button variant="ghost" icon="delete" disabled={locationBusy} onClick={() => setF({ ...f, location_city: '', location_province: '', location_visible: false })}>Effacer</Button>
+                  )}
+                </div>
+                <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
+                  Après votre accord dans le navigateur, une position approximative est envoyée à OpenStreetMap pour suggérer votre zone. Les coordonnées GPS ne sont pas conservées.
+                </p>
+                <Toggle
+                  label="Afficher ma ville et ma province sur mon profil"
+                  hint="Cette option contrôle aussi votre présence dans les recherches régionales des Pages Pro. Vos coordonnées GPS ne sont jamais enregistrées."
+                  value={f.location_visible}
+                  onChange={(value) => {
+                    if (value && !f.location_city.trim() && !f.location_province.trim()) {
+                      return toast('info', 'Ajoutez votre zone', 'Saisissez une ville ou une province avant de l’afficher.');
+                    }
+                    setF({ ...f, location_visible: value });
+                  }}
+                />
+                <p className="muted" style={{ fontSize: 12 }}>
+                  Les suggestions de zone utilisent OpenStreetMap. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>© OpenStreetMap contributors</a>.
+                </p>
+              </div>
             )}
 
             {tab === 'role' && (

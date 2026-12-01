@@ -312,6 +312,9 @@ export default function ProPage() {
   const [tab, setTab] = useState('posts');
   const [sheet, setSheet] = useState('');
   const [recos, setRecos] = useState([]);
+  const [recosLoading, setRecosLoading] = useState(false);
+  const [regionDraft, setRegionDraft] = useState({ province: '', city: '' });
+  const [regionFilter, setRegionFilter] = useState({ province: '', city: '' });
   const [leads, setLeads] = useState([]);
 
   useEffect(() => {
@@ -339,9 +342,25 @@ export default function ProPage() {
 
   useEffect(() => {
     if (!isOwner || !page) return;
-    if (entitled) recommendedProfiles(page, team.map((t) => t.user_id)).then(setRecos);
+    let alive = true;
+    if (entitled) {
+      setRecosLoading(true);
+      recommendedProfiles(page, team.map((t) => t.user_id), regionFilter)
+        .then((profiles) => {
+          if (alive) setRecos(profiles);
+        })
+        .finally(() => {
+          if (alive) setRecosLoading(false);
+        });
+    } else {
+      setRecos([]);
+      setRecosLoading(false);
+    }
     pageLeads(page.id).then(setLeads);
-  }, [isOwner, page, entitled, team]);
+    return () => {
+      alive = false;
+    };
+  }, [isOwner, page, entitled, team, regionFilter]);
 
   async function toggleFollow() {
     if (!user) return navigate(`/connexion?redirect=${encodeURIComponent(`/page/${slug}`)}`);
@@ -505,21 +524,91 @@ export default function ProPage() {
                   <p className="muted">
                     Disponible pour les pages vérifiées ou avec un abonnement actif. <Link to="/abonnements" style={{ textDecoration: 'underline' }}>Vérifier la page</Link>
                   </p>
-                ) : recos.length === 0 ? (
-                  <p className="muted">Ajoutez des compétences recherchées dans les paramètres pour recevoir des recommandations.</p>
                 ) : (
-                  <div className="list">
-                    {recos.map((u) => (
-                      <Link key={u.id} to={`/u/${u.id}`} className="list-item">
-                        <Avatar user={u} size={38} />
-                        <span className="grow">
-                          <UserName user={u} className="title" />
-                          <span className="sub" style={{ display: 'block' }}>{u.title || 'Membre XERA1'}</span>
-                        </span>
-                        <Badge tone="success">{u.matchScore} %</Badge>
-                      </Link>
-                    ))}
-                  </div>
+                  <>
+                    <form
+                      className="stack"
+                      style={{ gap: 10, marginBottom: 14 }}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        setRegionFilter({
+                          province: regionDraft.province.trim(),
+                          city: regionDraft.city.trim(),
+                        });
+                      }}
+                    >
+                      <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                        Affinez les profils recommandés par ville ou province. Seuls les membres qui choisissent d’afficher leur zone apparaissent dans ces résultats régionaux.
+                      </p>
+                      <div className="ps-two">
+                        <div className="field">
+                          <label htmlFor="pro-region-province">Province / région</label>
+                          <input
+                            id="pro-region-province"
+                            className="input"
+                            value={regionDraft.province}
+                            maxLength={80}
+                            placeholder="Ex. Nord-Kivu"
+                            onChange={(event) => setRegionDraft((current) => ({ ...current, province: event.target.value }))}
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="pro-region-city">Ville</label>
+                          <input
+                            id="pro-region-city"
+                            className="input"
+                            value={regionDraft.city}
+                            maxLength={80}
+                            placeholder="Ex. Goma"
+                            onChange={(event) => setRegionDraft((current) => ({ ...current, city: event.target.value }))}
+                          />
+                        </div>
+                      </div>
+                      <div className="row" style={{ flexWrap: 'wrap' }}>
+                        <Button type="submit" variant="primary" icon="search">Rechercher dans cette zone</Button>
+                        {(regionFilter.province || regionFilter.city || regionDraft.province || regionDraft.city) && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            icon="restart_alt"
+                            onClick={() => {
+                              setRegionDraft({ province: '', city: '' });
+                              setRegionFilter({ province: '', city: '' });
+                            }}
+                          >
+                            Toutes les régions
+                          </Button>
+                        )}
+                      </div>
+                    </form>
+                    {recosLoading ? (
+                      <p className="muted" role="status">Recherche des profils correspondants…</p>
+                    ) : recos.length === 0 ? (
+                      <p className="muted">
+                        {regionFilter.province || regionFilter.city
+                          ? 'Aucun profil correspondant à cette zone pour le moment. Essayez une autre ville ou province.'
+                          : 'Ajoutez des compétences recherchées dans les paramètres pour recevoir des recommandations.'}
+                      </p>
+                    ) : (
+                      <div className="list">
+                        {recos.map((u) => (
+                          <Link key={u.id} to={`/u/${u.id}`} className="list-item">
+                            <Avatar user={u} size={38} />
+                            <span className="grow">
+                              <UserName user={u} className="title" />
+                              <span className="sub" style={{ display: 'block' }}>{u.title || 'Membre XERA1'}</span>
+                              {u.location_visible && (u.location_city || u.location_province) && (
+                                <span className="sub" style={{ display: 'block' }}>
+                                  <Icon name="location_on" size={14} /> {[u.location_city, u.location_province].filter(Boolean).join(', ')}
+                                </span>
+                              )}
+                            </span>
+                            {u.matchScore > 0 ? <Badge tone="success">{u.matchScore} %</Badge> : <Badge tone="violet">Dans la zone</Badge>}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
               </section>
               <section className="card card--pad">

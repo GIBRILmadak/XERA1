@@ -139,6 +139,17 @@ async function finalizePayment({
       effectsApplied = true;
     }
   } else if (status === 'failed') {
+    if (tx.type === 'subscription' && typeof deps.clearSubscriptionPaymentGrace === 'function') {
+      try {
+        await deps.clearSubscriptionPaymentGrace({
+          userId: tx.to_user_id || tx.from_user_id,
+          transactionId: tx.id,
+          graceUntil: tx.metadata?.subscription_quote?.graceUntil || null,
+        });
+      } catch (graceError) {
+        deps.logger?.warn?.(`[Orchestrator] Subscription grace cleanup failed: ${graceError.message}`);
+      }
+    }
     if (claimed && reason) {
       const { data: latestRow } = await supabase
         .from('transactions')
@@ -409,7 +420,7 @@ async function startPayment({
   const tenMinAgo = new Date(nowMs - 10 * 60 * 1000).toISOString();
 
   // 4. Contrôles en base AVANT de créer la transaction
-  // a) Anti double-clic (90s) — réutilisé seulement si phone_hash ET montant/devise identiques
+  // a) Anti double-clic (90s) — réutilisé seulement si téléphone, plan et devise identiques
   if (type === 'subscription') {
     const plan = String(details.plan || '').toLowerCase();
     const { data: recentPendingSub } = await supabase
@@ -435,7 +446,10 @@ async function startPayment({
         transactionId: recentPendingSub.id,
         reference,
         providerTransactionId: recentPendingSub.metadata?.provider_transaction_id || null,
-        message: 'Demande de paiement déjà envoyée. Veuillez valider le message PIN sur votre téléphone.',
+        graceUntil: recentPendingSub.metadata?.subscription_quote?.graceUntil || null,
+        message: recentPendingSub.metadata?.plan === plan
+          ? 'Votre demande de paiement est toujours en cours. Vérifiez votre téléphone ou patientez pendant sa confirmation.'
+          : 'Un autre paiement d’abonnement est déjà en cours. Patientez jusqu’à sa confirmation avant de choisir un autre plan.',
       };
     }
   } else if (type === 'support') {
@@ -518,17 +532,48 @@ async function startPayment({
   let checkoutAmount = null;
   let checkoutCurrency = requestedCurrency;
   let pendingTx = null;
+  let subscriptionQuote = null;
 
   // 5. Validation métier selon le type et création de la transaction pending
   if (type === 'subscription') {
     const plan = String(details.plan || '').toLowerCase();
     const billingCycle = String(details.billing_cycle || 'monthly').toLowerCase() === 'annual' ? 'annual' : 'monthly';
 
-    if (typeof deps.computeSubscriptionAmount !== 'function') {
-      throw new Error('[Orchestrator] computeSubscriptionAmount non fourni.');
+    if (typeof deps.quoteSubscriptionPayment === 'function') {
+      subscriptionQuote = await deps.quoteSubscriptionPayment({
+        userId,
+        plan,
+        billingCycle,
+        currency: checkoutCurrency,
+      });
+      if (!subscriptionQuote || subscriptionQuote.ok === false) {
+        return {
+          ok: false,
+          uncertain: false,
+          code: subscriptionQuote?.code || 'INVALID_PLAN',
+          message: subscriptionQuote?.message || 'Impossible de calculer le montant de l’abonnement.',
+        };
+      }
+      if (subscriptionQuote.action === 'scheduled_downgrade') {
+        return {
+          ok: false,
+          uncertain: false,
+          code: 'SCHEDULE_CHANGE_REQUIRED',
+          message: 'Un déclassement se programme depuis la gestion de votre abonnement.',
+        };
+      }
+      checkoutAmount = Number(subscriptionQuote.amount);
+    } else {
+      if (typeof deps.computeSubscriptionAmount !== 'function') {
+        throw new Error('[Orchestrator] computeSubscriptionAmount non fourni.');
+      }
+      checkoutAmount = await deps.computeSubscriptionAmount(plan, billingCycle, checkoutCurrency);
+      subscriptionQuote = {
+        action: 'new',
+        amount: checkoutAmount,
+        currency: checkoutCurrency,
+      };
     }
-
-    checkoutAmount = deps.computeSubscriptionAmount(plan, billingCycle, checkoutCurrency);
     if (!checkoutAmount) {
       return {
         ok: false,
@@ -551,6 +596,7 @@ async function startPayment({
       method: 'mobile_money',
       provider: details.provider,
       paymentProvider: 'maishapay',
+      subscriptionQuote,
     });
 
   } else if (type === 'support') {
@@ -670,6 +716,7 @@ async function startPayment({
       transactionId,
       reference,
       providerTransactionId: initResult.providerTransactionId || null,
+      graceUntil: subscriptionQuote?.graceUntil || null,
       message: 'Demande de paiement envoyée. Veuillez valider le message PIN sur votre téléphone.',
     };
   }
@@ -692,6 +739,7 @@ async function startPayment({
       uncertain: true,
       transactionId,
       reference,
+      graceUntil: subscriptionQuote?.graceUntil || null,
       code: initResult.code,
       message: initResult.message || 'La demande est en cours de traitement. Vérifiez votre téléphone.',
     };

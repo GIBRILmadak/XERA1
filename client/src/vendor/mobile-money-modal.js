@@ -850,6 +850,13 @@
         } else if (data.status === "failed") {
           clearInterval(pollIntervalId);
           clearInterval(countdownIntervalId);
+          if (typeof options.onFailure === "function") {
+            try {
+              options.onFailure(data);
+            } catch (callbackError) {
+              console.warn("[MobileMoney] Failure callback failed:", callbackError?.message || callbackError);
+            }
+          }
           const failedMsg = document.getElementById("xera-mm-failed-msg");
           if (failedMsg && data.message) failedMsg.textContent = data.message;
           showStep("failed");
@@ -952,6 +959,13 @@
         const data = await res.json();
 
         if (res.status === 200 || res.status === 202) {
+          if (typeof options.onPending === "function") {
+            try {
+              options.onPending(data);
+            } catch (callbackError) {
+              console.warn("[MobileMoney] Pending callback failed:", callbackError?.message || callbackError);
+            }
+          }
           startWaitingTimer(data.transactionId);
         } else {
           submitBtn.disabled = false;

@@ -452,6 +452,17 @@
 .profile-name .headline {
   color: var(--text-2);
 }
+.profile-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.profile-location .icon {
+  color: #a78bfa;
+}
 .profile-bio {
   margin-top: 10px;
   color: var(--text-2);
@@ -1290,6 +1301,388 @@ video.dm-media {
   color: var(--text-2);
   max-width: 480px;
 }
+.subscription-card,
+.subscription-confirm,
+.subscription-quote {
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 20px;
+  padding: clamp(18px, 3vw, 26px);
+  border: 1px solid rgba(167, 139, 250, 0.25);
+  border-radius: var(--r-lg);
+  background:
+    radial-gradient(ellipse at 91% 0%, rgba(139, 92, 246, 0.15), transparent 42%),
+    linear-gradient(130deg, rgba(28, 24, 39, 0.96), rgba(14, 14, 16, 0.98) 62%);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.17);
+  animation: subscription-enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.subscription-card::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(180deg, #c4b5fd, #7c3aed 68%, transparent);
+  content: '';
+}
+.subscription-card.is-near-expiry {
+  border-color: rgba(251, 191, 36, 0.34);
+}
+.subscription-card.is-near-expiry::before {
+  background: linear-gradient(180deg, #fcd34d, #f59e0b 68%, transparent);
+}
+.subscription-card__topline,
+.subscription-card__content,
+.subscription-card__footer,
+.subscription-schedule,
+.subscription-resume__content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.subscription-card__topline {
+  margin-bottom: 20px;
+}
+.subscription-card__eyebrow,
+.subscription-status,
+.subscription-manual-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.subscription-card__eyebrow {
+  color: #c4b5fd;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.subscription-status {
+  padding: 6px 10px;
+  border: 1px solid rgba(74, 222, 128, 0.25);
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.09);
+  color: #86efac;
+  font-size: 11px;
+  font-weight: 700;
+}
+.subscription-status.is-pending {
+  border-color: rgba(251, 191, 36, 0.28);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fcd34d;
+}
+.subscription-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 12px currentColor;
+}
+.subscription-card__content {
+  align-items: flex-end;
+}
+.subscription-card__copy {
+  min-width: 0;
+}
+.subscription-card__kicker,
+.subscription-card__date-label {
+  margin: 0 0 5px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.subscription-card__copy h2,
+.subscription-resume__content h2,
+.subscription-confirm__copy h2 {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-heading);
+  font-size: clamp(24px, 4vw, 32px);
+  letter-spacing: -0.035em;
+}
+.subscription-card__description,
+.subscription-confirm__copy > p:last-child {
+  max-width: 620px;
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.subscription-card__renewal {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 3px;
+  text-align: right;
+}
+.subscription-card__renewal strong {
+  color: var(--text);
+  font-size: 15px;
+}
+.subscription-card__days {
+  color: #c4b5fd;
+  font-size: 12px;
+  font-weight: 650;
+}
+.subscription-progress {
+  height: 5px;
+  margin: 19px 0 16px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.09);
+}
+.subscription-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8b5cf6, #c4b5fd);
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.45);
+  transition: width 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.is-near-expiry .subscription-progress > span {
+  background: linear-gradient(90deg, #d97706, #fcd34d);
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.35);
+}
+.subscription-card__footer {
+  align-items: center;
+}
+.subscription-manual-note {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.subscription-manual-note .icon {
+  color: #c4b5fd;
+}
+.subscription-schedule {
+  justify-content: flex-start;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid rgba(196, 181, 253, 0.18);
+  border-radius: var(--r-md);
+  background: rgba(10, 10, 12, 0.42);
+}
+.subscription-schedule__icon,
+.subscription-confirm__icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(139, 92, 246, 0.14);
+  color: #c4b5fd;
+}
+.subscription-schedule__copy {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.subscription-schedule__copy strong {
+  color: var(--text);
+  font-size: 12px;
+}
+.subscription-schedule__copy span {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.subscription-card--resume {
+  border-color: rgba(196, 181, 253, 0.32);
+}
+.subscription-resume__content {
+  align-items: flex-end;
+}
+.subscription-state-error {
+  margin-bottom: 16px;
+}
+.subscription-confirm {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  border-color: rgba(196, 181, 253, 0.32);
+  animation-duration: 300ms;
+}
+.subscription-confirm__icon {
+  width: 44px;
+  height: 44px;
+}
+.subscription-confirm__copy h2 {
+  font-size: 20px;
+}
+.subscription-confirm__copy > p:last-child {
+  margin-top: 5px;
+  font-size: 12.5px;
+}
+.subscription-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.subscription-quote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: -2px 0 20px;
+  border-color: rgba(196, 181, 253, 0.32);
+  animation-duration: 300ms;
+}
+.subscription-quote__copy {
+  min-width: 0;
+}
+.subscription-quote__copy h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.subscription-quote__copy > p:not(.subscription-card__kicker) {
+  margin: 7px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.subscription-quote__fineprint {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.subscription-quote__actions {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: end;
+  gap: 12px;
+}
+.subscription-quote__actions > strong {
+  color: var(--text);
+  font-size: 23px;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+.subscription-quote__actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.subscription-card--loading {
+  display: grid;
+  gap: 13px;
+  min-height: 140px;
+  align-content: center;
+}
+.subscription-card--loading span {
+  display: block;
+  width: min(55%, 330px);
+  height: 10px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(196,181,253,.16), rgba(255,255,255,.04));
+  background-size: 200% 100%;
+  animation: subscription-shimmer 1.4s ease-in-out infinite;
+}
+.subscription-card--loading span:nth-child(2) { width: min(35%, 210px); }
+.subscription-card--loading span:nth-child(3) { width: min(75%, 460px); }
+@keyframes subscription-enter {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes subscription-shimmer {
+  to { background-position: -200% 0; }
+}
+@media (max-width: 760px) {
+  .subscription-card__content,
+  .subscription-card__footer,
+  .subscription-resume__content {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .subscription-card__renewal {
+    text-align: left;
+  }
+  .subscription-card__footer > .btn,
+  .subscription-resume__content > .btn {
+    width: 100%;
+  }
+  .subscription-schedule {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .subscription-schedule__copy {
+    flex-basis: calc(100% - 54px);
+  }
+  .subscription-schedule > .btn {
+    margin-left: 52px;
+  }
+  .subscription-confirm {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .subscription-confirm__actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+  .subscription-confirm__actions > .btn {
+    flex: 1;
+  }
+  .subscription-quote {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .subscription-quote__actions {
+    align-items: stretch;
+    justify-items: stretch;
+  }
+  .subscription-quote__actions > strong {
+    align-self: flex-start;
+  }
+  .subscription-quote__actions > div {
+    justify-content: stretch;
+  }
+  .subscription-quote__actions > div > .btn {
+    flex: 1;
+  }
+}
+@media (max-width: 440px) {
+  .subscription-card__topline {
+    align-items: flex-start;
+  }
+  .subscription-schedule {
+    gap: 10px;
+    padding: 12px;
+  }
+  .subscription-schedule > .btn {
+    margin-left: 46px;
+  }
+  .subscription-confirm {
+    grid-template-columns: 1fr;
+  }
+  .subscription-confirm__icon {
+    display: none;
+  }
+  .subscription-confirm__actions,
+  .subscription-quote__actions > div {
+    flex-direction: column;
+  }
+  .subscription-confirm__actions > .btn,
+  .subscription-quote__actions > div > .btn {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .subscription-card,
+  .subscription-confirm,
+  .subscription-quote,
+  .subscription-card--loading span {
+    animation: none;
+  }
+  .subscription-progress > span {
+    transition: none;
+  }
+}
 .plans-trust {
   display: flex;
   flex-wrap: wrap;
@@ -1355,6 +1748,13 @@ video.dm-media {
 .plan-card:hover {
   border-color: var(--border-strong);
   transform: translateY(-2px);
+}
+.plan-card .btn:focus-visible,
+.subscription-card button:focus-visible,
+.subscription-confirm button:focus-visible,
+.subscription-quote button:focus-visible {
+  outline: 2px solid #c4b5fd;
+  outline-offset: 3px;
 }
 .plan-card.is-featured {
   border-color: var(--text-2);
