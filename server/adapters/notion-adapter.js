@@ -7,7 +7,9 @@ const {
 } = require("./adapter-utils");
 
 async function fetchData(accessToken) {
-    if (!accessToken) return [];
+    if (!accessToken) {
+        throw new Error("Notion access token is required.");
+    }
 
     // Récupérer les pages récemment éditées
     const response = await fetch("https://api.notion.com/v1/search", {
@@ -26,7 +28,9 @@ async function fetchData(accessToken) {
         }),
     });
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+        throw new Error(`Notion search request failed (${response.status}).`);
+    }
 
     const data = await response.json();
     return Array.isArray(data.results) ? data.results : [];

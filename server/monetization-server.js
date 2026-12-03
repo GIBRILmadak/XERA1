@@ -28,6 +28,10 @@ const {
 } = require("./recommendation-engine");
 const { registerPaymentRoutes } = require("./payment/routes");
 const { createPaymentOrchestrator } = require("./payment/orchestrator");
+const {
+    canViewContributionCalendar,
+    fetchGitHubContributionCalendar,
+} = require("./github-contributions");
 
 dotenv.config();
 
@@ -316,6 +320,8 @@ const APP_DISCOVER_CACHE_TTL_MS = Math.max(
     parseInt(process.env.APP_DISCOVER_CACHE_TTL_MS || "20000", 10) || 20000,
 );
 const APP_QUERY_CACHE = new Map();
+const GITHUB_CALENDAR_CACHE = new Map();
+const GITHUB_CALENDAR_CACHE_TTL_MS = 15 * 60 * 1000;
 const LOCATION_GEOCODE_CACHE = new Map();
 const LOCATION_GEOCODE_USER_COOLDOWN = new Map();
 let locationGeocodeQueue = Promise.resolve();
@@ -1241,14 +1247,15 @@ async function reverseGeocodeProfileLocation({ userId, latitude, longitude }) {
         const province = String(
             address.province || address.state || address.region || address.state_district || "",
         ).trim().slice(0, 80);
-        if (!city && !province) {
-            const error = new Error("Aucune ville ou province n’a été trouvée à cet endroit. Vous pouvez saisir votre zone manuellement.");
+        const country = String(address.country || "").trim().slice(0, 80);
+        if (!city && !province && !country) {
+            const error = new Error("Aucun pays, ville ou province n’a été trouvé à cet endroit. Vous pouvez saisir votre zone manuellement.");
             error.status = 404;
             error.code = "LOCATION_NOT_FOUND";
             throw error;
         }
 
-        const value = { city, province };
+        const value = { city, province, country };
         LOCATION_GEOCODE_CACHE.set(cacheKey, {
             value,
             expiresAt: Date.now() + 6 * 60 * 60 * 1000,
@@ -7720,6 +7727,138 @@ app.get("/api/work-items/:userId", async (req, res) => {
     } catch (err) {
         console.error("Error fetching work items:", err);
         res.status(500).json({ error: "Failed to fetch work items" });
+    }
+});
+
+app.get("/api/app/github/contributions/:userId", async (req, res) => {
+    try {
+        const userId = String(req.params.userId || "").trim();
+        if (
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                userId,
+            )
+        ) {
+            return res.status(400).json({ error: "Identifiant de profil invalide." });
+        }
+
+        const hasAuthorization = Boolean(req.headers.authorization);
+        const authResult = hasAuthorization
+            ? await authenticateRequest(req)
+            : { error: { status: 401 } };
+        if (hasAuthorization && authResult.error) {
+            return res.status(authResult.error.status).json({
+                error: authResult.error.message,
+            });
+        }
+        const isOwner =
+            !authResult.error &&
+            authResult.user.id.toLowerCase() === userId.toLowerCase();
+
+        const { data: profile, error: profileError } = await supabase
+            .from("users")
+            .select("profile_preferences")
+            .eq("id", userId)
+            .maybeSingle();
+        if (profileError) throw profileError;
+        if (!profile) return res.status(404).json({ error: "Profil introuvable." });
+
+        const preferences = profile.profile_preferences || {};
+        const privacy = preferences.privacy || {};
+        let isFollower = false;
+        if (
+            !isOwner &&
+            privacy.visibility === "followers" &&
+            !authResult.error
+        ) {
+            const { count, error: followError } = await supabase
+                .from("followers")
+                .select("follower_id", { count: "exact", head: true })
+                .eq("follower_id", authResult.user.id)
+                .eq("following_id", userId);
+            if (followError) throw followError;
+            isFollower = count > 0;
+        }
+        if (
+            !canViewContributionCalendar({
+                isOwner,
+                visibility: privacy.visibility || "public",
+                graphVisible: privacy.githubGraphVisible !== false,
+                showActivity: privacy.showActivity !== false,
+                isFollower,
+            })
+        ) {
+            return res.json({ visible: false });
+        }
+
+        const { data: connection, error: connectionError } = await supabase
+            .from("user_oauth_tokens")
+            .select("status")
+            .eq("user_id", userId)
+            .eq("tool", "github")
+            .maybeSingle();
+        if (connectionError) throw connectionError;
+        if (connection?.status !== "active") {
+            return res.json({ connected: false });
+        }
+
+        const cached = GITHUB_CALENDAR_CACHE.get(userId);
+        if (cached && cached.expiresAt > Date.now()) {
+            return res.json({ connected: true, data: cached.data, cached: true });
+        }
+
+        const { data: snapshot, error: snapshotError } = await supabase
+            .from("github_contribution_calendars")
+            .select("data, updated_at")
+            .eq("user_id", userId)
+            .maybeSingle();
+        if (snapshotError) throw snapshotError;
+        const snapshotIsFresh =
+            snapshot?.updated_at &&
+            Date.now() - new Date(snapshot.updated_at).getTime() <
+                GITHUB_CALENDAR_CACHE_TTL_MS;
+        if (snapshot?.data && (snapshotIsFresh || !isOwner)) {
+            GITHUB_CALENDAR_CACHE.set(userId, {
+                data: snapshot.data,
+                expiresAt: Date.now() + GITHUB_CALENDAR_CACHE_TTL_MS,
+            });
+            return res.json({
+                connected: true,
+                data: snapshot.data,
+                cached: true,
+            });
+        }
+        if (!isOwner) {
+            return res.json({ connected: true, data: null });
+        }
+
+        const { getValidAccessToken } = require("./oauth-token-manager");
+        const accessToken = await getValidAccessToken(userId, "github");
+        const data = await fetchGitHubContributionCalendar(accessToken);
+        const { error: saveError } = await supabase
+            .from("github_contribution_calendars")
+            .upsert(
+                {
+                    user_id: userId,
+                    data,
+                    updated_at: new Date().toISOString(),
+                },
+                { onConflict: "user_id" },
+            );
+        if (saveError) throw saveError;
+        GITHUB_CALENDAR_CACHE.set(userId, {
+            data,
+            expiresAt: Date.now() + GITHUB_CALENDAR_CACHE_TTL_MS,
+        });
+        if (GITHUB_CALENDAR_CACHE.size > 500) {
+            const oldestKey = GITHUB_CALENDAR_CACHE.keys().next().value;
+            if (oldestKey) GITHUB_CALENDAR_CACHE.delete(oldestKey);
+        }
+        return res.json({ connected: true, data, cached: false });
+    } catch (error) {
+        console.error("GitHub contribution calendar error:", error?.message || error);
+        return res.status(502).json({
+            error: "Impossible de charger le calendrier de contributions GitHub.",
+        });
     }
 });
 

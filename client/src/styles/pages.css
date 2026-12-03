@@ -481,6 +481,130 @@
   font-size: 16px;
   margin-right: 4px;
 }
+.github-calendar {
+  --github-cell-size: 10px;
+  margin-top: 16px;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  color: var(--text);
+}
+.github-calendar--solid {
+  background: var(--surface-2);
+}
+.github-calendar--minimal {
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0;
+}
+.github-calendar--rounded .github-calendar-day,
+.github-calendar--rounded .github-calendar-legend span {
+  border-radius: 50%;
+}
+.github-calendar--compact {
+  --github-cell-size: 7px;
+}
+.github-calendar-heading,
+.github-calendar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.github-calendar-heading > div {
+  display: grid;
+  gap: 3px;
+}
+.github-calendar-heading > a {
+  display: inline-flex;
+  color: var(--github-accent);
+}
+.github-calendar-scroll {
+  overflow-x: auto;
+  margin-top: 14px;
+  padding-bottom: 4px;
+}
+.github-calendar-months,
+.github-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--github-week-count), var(--github-cell-size));
+  gap: 3px;
+  min-width: max-content;
+}
+.github-calendar-months {
+  align-items: end;
+  min-height: 18px;
+  margin-bottom: 5px;
+  color: var(--text-3);
+  font-size: 10px;
+}
+.github-calendar-week {
+  display: grid;
+  grid-template-rows: repeat(7, var(--github-cell-size));
+  gap: 3px;
+}
+.github-calendar-day,
+.github-calendar-legend span {
+  width: var(--github-cell-size);
+  height: var(--github-cell-size);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--github-accent) 8%, var(--surface-3));
+}
+.github-calendar-day.level-1,
+.github-calendar-legend .level-1 {
+  background: color-mix(in srgb, var(--github-accent) 32%, var(--surface-3));
+}
+.github-calendar-day.level-2,
+.github-calendar-legend .level-2 {
+  background: color-mix(in srgb, var(--github-accent) 58%, var(--surface-3));
+}
+.github-calendar-day.level-3,
+.github-calendar-legend .level-3 {
+  background: color-mix(in srgb, var(--github-secondary) 76%, var(--surface-3));
+}
+.github-calendar-day.level-4,
+.github-calendar-legend .level-4 {
+  background: var(--github-secondary);
+}
+.github-calendar-footer {
+  margin-top: 10px;
+  font-size: 11px;
+}
+.github-calendar-legend {
+  display: inline-flex;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+.github-calendar-loading {
+  height: 92px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.ps-connection-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.ps-connection-card p {
+  margin: 0;
+}
+.ps-external-connections {
+ display: grid;
+ gap: 10px;
+}
+.ps-connection-avatar {
+ width: 32px;
+ height: 32px;
+ border-radius: 50%;
+ object-fit: cover;
+}
 .profile-badges {
   display: flex;
   flex-wrap: wrap;

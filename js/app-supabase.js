@@ -3425,7 +3425,6 @@ async function refreshOAuthConnectionStatuses(container) {
     );
     const defaultStatuses = {
         github: "Statut : non connecté",
-        figma: "Statut : non connecté",
         notion: "Statut : non connecté",
         "google-cloud": "Statut : non connecté",
     };
@@ -16825,16 +16824,12 @@ ${
                 Connectez vos outils de travail
             </div>
             <h3 style="margin:0 0 0.45rem; font-size:1.1rem;">Votre flux de documentation se met à jour automatiquement</h3>
-            <p style="margin:0; color: var(--text-secondary); line-height:1.55;">Reliez GitHub, Figma, Notion et Google Cloud pour transformer votre activité réelle en mises à jour XERA sans effort.</p>
+            <p style="margin:0; color: var(--text-secondary); line-height:1.55;">Reliez GitHub, Notion et Google Cloud pour transformer votre activité réelle en mises à jour XERA sans effort.</p>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; justify-content:flex-end;">
             <button type="button" class="btn btn-secondary" onclick="startOAuthConnection('github')" style="padding:0.6rem 0.9rem; border-radius:999px; display:flex; align-items:center; gap:0.45rem;">
                 <img src="icons/github.svg" alt="" style="width:16px;height:16px;">
                 GitHub
-            </button>
-            <button type="button" class="btn btn-secondary" onclick="startOAuthConnection('figma')" style="padding:0.6rem 0.9rem; border-radius:999px; display:flex; align-items:center; gap:0.45rem;">
-                <img src="icons/figma.svg" alt="" style="width:16px;height:16px;">
-                Figma
             </button>
             <button type="button" class="btn btn-secondary" onclick="startOAuthConnection('notion')" style="padding:0.6rem 0.9rem; border-radius:999px; display:flex; align-items:center; gap:0.45rem;">
                 <img src="icons/notion.svg" alt="" style="width:16px;height:16px;">

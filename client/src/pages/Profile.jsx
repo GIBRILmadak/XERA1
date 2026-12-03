@@ -16,6 +16,7 @@ import { userCertifications } from '../services/pages';
 import { SOCIALS, normalizePrefs, socialHref } from '../lib/profilePrefs';
 
 import SocialIcon from '../components/SocialIcon';
+import GitHubContributionGraph from '../components/GitHubContributionGraph';
 import {
   countUserContent,
   fetchFollowCounts,
@@ -258,10 +259,10 @@ export default function Profile() {
             <NameBadges user={profile} size={20} />
           </h1>
           {profile.title && <span className="headline">{profile.title}</span>}
-          {profile.location_visible === true && !hiddenForMe && (profile.location_city || profile.location_province) && (
+          {profile.location_visible === true && !hiddenForMe && (profile.location_city || profile.location_province || profile.location_country) && (
             <span className="profile-location">
               <Icon name="location_on" size={17} />
-              {[profile.location_city, profile.location_province].filter(Boolean).join(', ')}
+              {[profile.location_city, profile.location_province, profile.location_country].filter(Boolean).join(', ')}
             </span>
           )}
         </div>
@@ -309,6 +310,17 @@ export default function Profile() {
           <span><strong>{compact(counts.following)}</strong>abonnements</span>
           <span><strong>{wins}</strong>{wins > 1 ? 'avancées' : 'avancée'}</span>
         </div>
+        )}
+
+        {!hiddenForMe && prefs.privacy.showActivity && prefs.privacy.githubGraphVisible && (
+          <GitHubContributionGraph
+            userId={id}
+            isOwner={isMe}
+            accent={prefs.appearance.accent}
+            secondary={prefs.appearance.secondary}
+            panelStyle={prefs.appearance.panelStyle}
+            graphStyle={prefs.appearance.githubGraphStyle}
+          />
         )}
 
         {isMe && (

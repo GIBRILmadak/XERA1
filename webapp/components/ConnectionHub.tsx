@@ -5,7 +5,6 @@ import { View, Text, TouchableOpacity, StyleSheet, Image } from "react-native";
 // La logique de filtrage est assurée par le composant parent ou par le hook d'auth.
 const TOOLS = [
     { id: "github", name: "GitHub", icon: require("../../icons/github.svg") },
-    { id: "figma", name: "Figma", icon: require("../../icons/figma.svg") },
     { id: "notion", name: "Notion", icon: require("../../icons/notion.svg") },
     {
         id: "google-cloud",

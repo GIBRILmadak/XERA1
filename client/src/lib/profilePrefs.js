@@ -43,6 +43,7 @@ export function normalizePrefs(raw = {}) {
       layout: pick(ap.layout, ['balanced', 'showcase', 'compact'], 'balanced'),
       bannerStyle: pick(ap.bannerStyle, ['cover', 'contain', 'soft'], 'cover'),
       panelStyle: pick(ap.panelStyle, ['glass', 'solid', 'minimal'], 'glass'),
+      githubGraphStyle: pick(ap.githubGraphStyle, ['square', 'rounded', 'compact'], 'square'),
     },
     privacy: {
       visibility: pick(pr.visibility, ['public', 'followers', 'private'], 'public'),
@@ -50,6 +51,7 @@ export function normalizePrefs(raw = {}) {
       showStats: pr.showStats !== false,
       showSocials: pr.showSocials !== false,
       showActivity: pr.showActivity !== false,
+      githubGraphVisible: pr.githubGraphVisible !== false,
       allowMessages: pick(pr.allowMessages, ['everyone', 'followers', 'none'], 'everyone'),
     },
   };

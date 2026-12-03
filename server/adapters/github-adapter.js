@@ -3,34 +3,62 @@ const crypto = require("crypto");
 const { firstNonEmpty, imageFields } = require("./adapter-utils");
 
 async function fetchData(accessToken) {
-    // 1. Récupérer le dépôt le plus récemment mis à jour
+    const apiHeaders = {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    };
+    const userResponse = await fetch("https://api.github.com/user", {
+        headers: apiHeaders,
+    });
+    if (!userResponse.ok) {
+        throw new Error(`GitHub user request failed (${userResponse.status}).`);
+    }
+    const user = await userResponse.json();
+    if (!user?.login) {
+        throw new Error("GitHub returned an invalid user.");
+    }
+
+    // 1. Search the user's public repositories, not private repositories sorted first.
     const reposResponse = await fetch(
-        "https://api.github.com/user/repos?sort=updated&per_page=1",
+        "https://api.github.com/user/repos?visibility=public&sort=updated&per_page=100",
         {
-            headers: { Authorization: `token ${accessToken}` },
+            headers: apiHeaders,
         },
     );
+    if (!reposResponse.ok) {
+        throw new Error(`GitHub repository request failed (${reposResponse.status}).`);
+    }
     const repos = await reposResponse.json();
 
-    if (!repos.length) return [];
+    if (!Array.isArray(repos)) {
+        throw new Error("GitHub returned an invalid repository list.");
+    }
 
-    const repo = repos[0];
+    const repo = repos.find((candidate) => candidate.private === false);
+    if (!repo) return [];
 
-    // 2. Récupérer le dernier commit
+    // 2. Find a recent commit authored by the connected user.
     const commitsResponse = await fetch(
-        `https://api.github.com/repos/${repo.owner.login}/${repo.name}/commits?per_page=1`,
+        `https://api.github.com/repos/${repo.owner.login}/${repo.name}/commits?author=${encodeURIComponent(user.login)}&per_page=1`,
         {
-            headers: { Authorization: `token ${accessToken}` },
+            headers: apiHeaders,
         },
     );
+    if (!commitsResponse.ok) {
+        throw new Error(`GitHub commit request failed (${commitsResponse.status}).`);
+    }
     const commits = await commitsResponse.json();
     const commit = commits[0];
     if (!commit) return [];
 
     // 3. Récupérer les détails du commit pour la liste des fichiers
     const commitDetailResponse = await fetch(commit.url, {
-        headers: { Authorization: `token ${accessToken}` },
+        headers: apiHeaders,
     });
+    if (!commitDetailResponse.ok) {
+        throw new Error(`GitHub commit detail request failed (${commitDetailResponse.status}).`);
+    }
     const commitDetail = await commitDetailResponse.json();
 
     let codeSnippet = "// Aucun code source modifié identifiable.";
@@ -44,9 +72,12 @@ async function fetchData(accessToken) {
         const contentResponse = await fetch(
             `https://api.github.com/repos/${repo.owner.login}/${repo.name}/contents/${codeFile.filename}?ref=${commit.sha}`,
             {
-                headers: { Authorization: `token ${accessToken}` },
+                headers: apiHeaders,
             },
         );
+        if (!contentResponse.ok) {
+            throw new Error(`GitHub source request failed (${contentResponse.status}).`);
+        }
         const contentData = await contentResponse.json();
         if (contentData.content) {
             const decoded = Buffer.from(contentData.content, "base64").toString(

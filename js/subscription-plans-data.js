@@ -68,6 +68,10 @@
                     iconClass: "fas fa-chart-line",
                     text: "Bonus de visibilité dans les recommandations des Pages Pro",
                 }),
+                Object.freeze({
+                    iconClass: "fas fa-chart-line",
+                    text: "Avatar et Banière animés (Gif)",
+                }),
             ]),
         }),
         medium: Object.freeze({
@@ -77,7 +81,7 @@
             features: Object.freeze([
                 Object.freeze({
                     iconClass: "fas fa-check",
-                    text: "Badge de vérification bleu",
+                    text: "tous les avantages Standard",
                 }),
                 Object.freeze({
                     iconClass: "fas fa-chart-line",

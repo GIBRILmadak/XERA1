@@ -254,25 +254,28 @@ export function scoreUserAgainstPage(user, page) {
 
 export async function recommendedProfiles(page, excludeIds = [], locationFilter = {}) {
   const hasNeeds = needTokens(page).length > 0;
-  const hasRegionFilter = Boolean(String(locationFilter.province || '').trim() || String(locationFilter.city || '').trim());
+  const hasRegionFilter = Boolean(String(locationFilter.country || '').trim() || String(locationFilter.province || '').trim() || String(locationFilter.city || '').trim());
   if (!hasNeeds && !hasRegionFilter) return [];
   if (DEMO) {
-    const demoProfile = { id: 'u1', name: 'Amani Kahindo', avatar: 'https://i.pravatar.cc/160?img=47', title: 'Développeuse mobile React', bio: 'Design mobile et Figma', location_city: 'Goma', location_province: 'Nord-Kivu', location_visible: true, matchScore: 88 };
+    const demoProfile = { id: 'u1', name: 'Amani Kahindo', avatar: 'https://i.pravatar.cc/160?img=47', title: 'Développeuse mobile React', bio: 'Design mobile et Figma', location_city: 'Goma', location_province: 'Nord-Kivu', location_country: 'République démocratique du Congo', location_visible: true, matchScore: 88 };
+    const countryMatches = !locationFilter.country || demoProfile.location_country.toLowerCase() === locationFilter.country.trim().toLowerCase();
     const provinceMatches = !locationFilter.province || demoProfile.location_province.toLowerCase() === locationFilter.province.trim().toLowerCase();
     const cityMatches = !locationFilter.city || demoProfile.location_city.toLowerCase() === locationFilter.city.trim().toLowerCase();
-    return provinceMatches && cityMatches ? [demoProfile] : [];
+    return countryMatches && provinceMatches && cityMatches ? [demoProfile] : [];
   }
+  const country = String(locationFilter.country || '').trim().replace(/[%_]/g, '').slice(0, 80);
   const province = String(locationFilter.province || '').trim().replace(/[%_]/g, '').slice(0, 80);
   const city = String(locationFilter.city || '').trim().replace(/[%_]/g, '').slice(0, 80);
   let locationsByUser = new Map();
   let candidateIds = null;
 
-  if (province || city) {
+  if (country || province || city) {
     let locationQuery = supabase
       .from('profile_locations')
-      .select('user_id, city, province')
+      .select('user_id, city, province, country')
       .eq('visible', true)
       .order('updated_at', { ascending: false });
+    if (country) locationQuery = locationQuery.ilike('country', country);
     if (province) locationQuery = locationQuery.ilike('province', province);
     if (city) locationQuery = locationQuery.ilike('city', city);
     const { data: locations, error: locationError } = await locationQuery.limit(200);
@@ -296,7 +299,7 @@ export async function recommendedProfiles(page, excludeIds = [], locationFilter 
   if (!candidateIds && data?.length) {
     const { data: locations, error: locationError } = await supabase
       .from('profile_locations')
-      .select('user_id, city, province')
+      .select('user_id, city, province, country')
       .eq('visible', true)
       .in('user_id', data.map((user) => user.id));
     if (locationError) throw new Error(locationError.message);
@@ -312,6 +315,7 @@ export async function recommendedProfiles(page, excludeIds = [], locationFilter 
         ...u,
         location_city: location?.city || '',
         location_province: location?.province || '',
+        location_country: location?.country || '',
         location_visible: Boolean(location),
         matchScore: hasNeeds ? scoreUserAgainstPage(u, page).score : 0,
       };

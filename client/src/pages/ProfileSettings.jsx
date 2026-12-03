@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Art from '../components/Illustrations';
@@ -35,6 +35,14 @@ const ROLES = [
   ['investor', 'Investisseur', 'Je repère des projets à financer.', 'trending_up'],
 ];
 
+const EXTERNAL_TOOLS = [
+  ['discord', 'Discord', 'Liez votre compte. XERA1 ne lit aucun message ni salon.'],
+  ['gitlab', 'GitLab', 'Seuls les commits de dépôts publics sont synchronisés.'],
+  ['linear', 'Linear', 'Les tâches qui vous sont assignées restent privées par défaut.'],
+  ['notion', 'Notion', 'Seules les pages accessibles à votre intégration sont synchronisées.'],
+  ['google-cloud', 'Google Cloud', 'Les métadonnées des projets accessibles sont synchronisées.'],
+];
+
 function Toggle({ label, hint, value, onChange }) {
   return (
     <button type="button" className="list-item" onClick={() => onChange(!value)} style={{ padding: '12px 4px' }}>
@@ -63,10 +71,16 @@ export default function ProfileSettings() {
   const { user, setUser, signOut } = useAuth();
   const { toast } = useUi();
   const navigate = useNavigate();
+  const location = useLocation();
   const [tab, setTab] = useState('identity');
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
+  const [githubConnected, setGithubConnected] = useState(null);
+  const [githubConnectBusy, setGithubConnectBusy] = useState(false);
+  const [githubStatusError, setGithubStatusError] = useState('');
+  const [externalConnections, setExternalConnections] = useState([]);
+  const [externalConnectBusy, setExternalConnectBusy] = useState('');
   const [blocked, setBlockedList] = useState(null);
   const [vreq, setVreq] = useState(null);
   const [lang, setLang] = useState(() => {
@@ -79,6 +93,34 @@ export default function ProfileSettings() {
   const userId = user?.id;
 
   useEffect(() => {
+    if (!userId || DEMO) return undefined;
+    let active = true;
+    apiFetch('/api/auth/status')
+      .then(({ connections }) => {
+        if (active) {
+          setExternalConnections(connections || []);
+          setGithubConnected((connections || []).some((connection) => connection.tool === 'github' && connection.status === 'active'));
+        }
+      })
+      .catch((error) => {
+        if (active) setGithubStatusError(error.message || 'État GitHub indisponible.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tool = params.get('tool');
+    const label = EXTERNAL_TOOLS.find(([id]) => id === tool)?.[1] || (tool === 'github' ? 'GitHub' : null);
+    if (params.get('connection') === 'success' && label) {
+      toast('success', `${label} connecté`, tool === 'github' ? 'Votre calendrier de contributions est prêt.' : 'Votre compte externe est relié.');
+      navigate('/reglages/profil', { replace: true });
+    }
+  }, [location.search, navigate, toast]);
+
+  useEffect(() => {
     if (!user) return;
     setF({
       name: user.name || '',
@@ -86,6 +128,7 @@ export default function ProfileSettings() {
       bio: user.bio || '',
       location_city: user.location_city || '',
       location_province: user.location_province || '',
+      location_country: user.location_country || '',
       location_visible: user.location_visible === true,
       avatar: user.avatar ? { url: user.avatar } : null,
       banner: user.banner ? { url: user.banner } : null,
@@ -102,7 +145,7 @@ export default function ProfileSettings() {
     let active = true;
     supabase
       .from('profile_locations')
-      .select('city, province, visible')
+      .select('city, province, country, visible')
       .eq('user_id', userId)
       .maybeSingle()
       .then(({ data }) => {
@@ -111,6 +154,7 @@ export default function ProfileSettings() {
           ...current,
           location_city: data.city || '',
           location_province: data.province || '',
+          location_country: data.country || '',
           location_visible: data.visible === true,
         } : current);
       });
@@ -135,11 +179,35 @@ export default function ProfileSettings() {
   const setPref = (group, key, value) => setF((x) => ({ ...x, prefs: { ...x.prefs, [group]: { ...x.prefs[group], [key]: value } } }));
   const theme = useMemo(() => PROFILE_THEMES[f?.prefs.appearance.theme] || PROFILE_THEMES.xera, [f?.prefs.appearance.theme]);
 
+  async function connectGitHub() {
+    setGithubConnectBusy(true);
+    try {
+      const { authUrl } = await apiFetch('/api/auth/github/start', { method: 'POST' });
+      if (!authUrl) throw new Error('URL de connexion GitHub manquante.');
+      window.location.assign(authUrl);
+    } catch (error) {
+      toast('error', 'Connexion GitHub impossible', error.message);
+      setGithubConnectBusy(false);
+    }
+  }
+
+  async function connectExternalTool(tool) {
+    setExternalConnectBusy(tool);
+    try {
+      const { authUrl } = await apiFetch(`/api/auth/${tool}/start`, { method: 'POST' });
+      if (!authUrl) throw new Error('URL de connexion manquante.');
+      window.location.assign(authUrl);
+    } catch (error) {
+      toast('error', 'Connexion impossible', error.message);
+      setExternalConnectBusy('');
+    }
+  }
+
   async function save() {
     if (!f.name.trim()) return toast('error', 'Nom requis');
-    if (f.location_visible && !f.location_city.trim() && !f.location_province.trim()) {
+    if (f.location_visible && !f.location_city.trim() && !f.location_province.trim() && !f.location_country.trim()) {
       setTab('location');
-      return toast('error', 'Localisation manquante', 'Ajoutez une ville ou une province avant de l’afficher.');
+      return toast('error', 'Localisation manquante', 'Ajoutez un pays, une ville ou une province avant de l’afficher.');
     }
     setBusy(true);
     try {
@@ -150,6 +218,7 @@ export default function ProfileSettings() {
         bio: f.bio.trim() || null,
         location_city: f.location_city.trim() || null,
         location_province: f.location_province.trim() || null,
+        location_country: f.location_country.trim() || null,
         location_visible: f.location_visible,
         avatar: f.avatar?.url || null,
         banner: f.banner?.url || null,
@@ -193,14 +262,15 @@ export default function ProfileSettings() {
       });
       const suggestion = response.data || {};
       if (!suggestion.city && !suggestion.province) {
-        throw new Error('Aucune ville ou province trouvée. Vous pouvez saisir votre zone manuellement.');
+        throw new Error('Aucun pays, ville ou province trouvé. Vous pouvez saisir votre zone manuellement.');
       }
       setF((current) => ({
         ...current,
         location_city: suggestion.city || current.location_city,
         location_province: suggestion.province || current.location_province,
+        location_country: suggestion.country || current.location_country,
       }));
-      toast('success', 'Zone suggérée', 'Vérifiez la ville et la province, puis enregistrez votre profil.');
+      toast('success', 'Zone suggérée', 'Vérifiez le pays, la ville et la province, puis enregistrez votre profil.');
     } catch (error) {
       const code = error?.code ?? error?.body?.code;
       const message = code === 1
@@ -255,8 +325,8 @@ export default function ProfileSettings() {
                   <Avatar user={{ name: f.name, avatar: f.avatar?.url }} size={72} />
                   <strong>{f.name || 'Votre nom'}</strong>
                   <span className="muted">{f.title || 'Votre titre'}</span>
-                  {f.location_visible && (f.location_city || f.location_province) && (
-                    <span className="muted"><Icon name="location_on" size={15} /> {[f.location_city, f.location_province].filter(Boolean).join(', ')}</span>
+                  {f.location_visible && (f.location_city || f.location_province || f.location_country) && (
+                    <span className="muted"><Icon name="location_on" size={15} /> {[f.location_city, f.location_province, f.location_country].filter(Boolean).join(', ')}</span>
                   )}
                 </div>
                 <div className="ps-two">
@@ -275,7 +345,7 @@ export default function ProfileSettings() {
                 <div>
                   <span className="field-label">Votre zone professionnelle</span>
                   <p className="muted" style={{ marginTop: 6, fontSize: 13 }}>
-                    Ajoutez une ville et une province, par exemple Goma · Nord-Kivu. Les Pages Pro peuvent vous trouver dans cette zone si vous activez l’affichage.
+                    Ajoutez votre pays, votre ville et votre province. Les Pages Pro peuvent vous trouver dans cette zone si vous activez l’affichage.
                   </p>
                 </div>
                 <div className="ps-two">
@@ -288,22 +358,26 @@ export default function ProfileSettings() {
                     <input id="location-province" className="input" value={f.location_province} maxLength={80} placeholder="Ex. Nord-Kivu" onChange={(e) => setF({ ...f, location_province: e.target.value })} />
                   </div>
                 </div>
+                <div className="field">
+                  <label htmlFor="location-country">Pays</label>
+                  <input id="location-country" className="input" value={f.location_country} maxLength={80} placeholder="Ex. République démocratique du Congo" onChange={(e) => setF({ ...f, location_country: e.target.value })} />
+                </div>
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   <Button icon="my_location" loading={locationBusy} onClick={suggestCurrentLocation}>Utiliser ma position pour suggérer ma zone</Button>
-                  {(f.location_city || f.location_province) && (
-                    <Button variant="ghost" icon="delete" disabled={locationBusy} onClick={() => setF({ ...f, location_city: '', location_province: '', location_visible: false })}>Effacer</Button>
+                  {(f.location_city || f.location_province || f.location_country) && (
+                    <Button variant="ghost" icon="delete" disabled={locationBusy} onClick={() => setF({ ...f, location_city: '', location_province: '', location_country: '', location_visible: false })}>Effacer</Button>
                   )}
                 </div>
                 <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
                   Après votre accord dans le navigateur, une position approximative est envoyée à OpenStreetMap pour suggérer votre zone. Les coordonnées GPS ne sont pas conservées.
                 </p>
                 <Toggle
-                  label="Afficher ma ville et ma province sur mon profil"
+                  label="Afficher mon pays, ma ville et ma province sur mon profil"
                   hint="Cette option contrôle aussi votre présence dans les recherches régionales des Pages Pro. Vos coordonnées GPS ne sont jamais enregistrées."
                   value={f.location_visible}
                   onChange={(value) => {
-                    if (value && !f.location_city.trim() && !f.location_province.trim()) {
-                      return toast('info', 'Ajoutez votre zone', 'Saisissez une ville ou une province avant de l’afficher.');
+                    if (value && !f.location_city.trim() && !f.location_province.trim() && !f.location_country.trim()) {
+                      return toast('info', 'Ajoutez votre zone', 'Saisissez un pays, une ville ou une province avant de l’afficher.');
                     }
                     setF({ ...f, location_visible: value });
                   }}
@@ -359,6 +433,57 @@ export default function ProfileSettings() {
                 <Choice value={a.bannerStyle} onChange={(v) => setPref('appearance', 'bannerStyle', v)} options={[['cover', 'Pleine'], ['contain', 'Entière'], ['soft', 'Douce']]} />
                 <span className="field-label">Cartes</span>
                 <Choice value={a.panelStyle} onChange={(v) => setPref('appearance', 'panelStyle', v)} options={[['glass', 'Verre'], ['solid', 'Pleines'], ['minimal', 'Minimal']]} />
+                <span className="field-label">Style du calendrier GitHub</span>
+                <Choice value={a.githubGraphStyle} onChange={(v) => setPref('appearance', 'githubGraphStyle', v)} options={[['square', 'Carrés'], ['rounded', 'Arrondis'], ['compact', 'Compact']]} />
+                <section className="ps-connection-card">
+                  <div className="row">
+                    <Icon name="code" />
+                    <strong className="grow">GitHub</strong>
+                    {githubConnected === true && <span className="badge badge--success">Connecté</span>}
+                  </div>
+                  <p className="muted">
+                    {DEMO
+                      ? 'La connexion GitHub est disponible hors mode démo.'
+                      : githubConnected === true
+                        ? 'Votre calendrier de contributions peut apparaître sur votre profil.'
+                        : githubStatusError || (githubConnected === false ? 'Reliez votre compte pour charger vos contributions.' : 'Vérification de la connexion…')}
+                  </p>
+                  {!DEMO && (
+                    <Button icon="link" loading={githubConnectBusy} onClick={connectGitHub}>
+                      {githubConnected ? 'Reconnecter GitHub' : 'Connecter GitHub'}
+                    </Button>
+                  )}
+                </section>
+                <div className="ps-external-connections">
+                  {EXTERNAL_TOOLS.map(([tool, label, description]) => {
+                    const connection = externalConnections.find((item) => item.tool === tool && item.status === 'active');
+                    const account = connection?.account_metadata || {};
+                    return (
+                      <section className="ps-connection-card" key={tool}>
+                        <div className="row">
+                          <strong className="grow">{label}</strong>
+                          {connection && <span className="badge badge--success">Connecté</span>}
+                        </div>
+                        <p className="muted">{description}</p>
+                        {tool === 'discord' && account.displayName && (
+                          <div className="row">
+                            {account.avatarUrl && <img className="ps-connection-avatar" src={account.avatarUrl} alt="" />}
+                            <span>{account.displayName}{account.username ? ` (@${account.username})` : ''}</span>
+                          </div>
+                        )}
+                        {!DEMO && (
+                          <Button
+                            icon="link"
+                            loading={externalConnectBusy === tool}
+                            onClick={() => connectExternalTool(tool)}
+                          >
+                            {connection ? 'Reconnecter' : 'Connecter'}
+                          </Button>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
                 <p className="muted" style={{ fontSize: 13 }}>Aperçu de vos couleurs : <span className="ps-swatch" style={{ background: theme ? a.accent : undefined }} /> <span className="ps-swatch" style={{ background: a.secondary }} /></p>
               </>
             )}
@@ -373,6 +498,12 @@ export default function ProfileSettings() {
                 <Toggle label="Afficher mes statistiques" value={p.showStats} onChange={(v) => setPref('privacy', 'showStats', v)} />
                 <Toggle label="Afficher mes réseaux sociaux" value={p.showSocials} onChange={(v) => setPref('privacy', 'showSocials', v)} />
                 <Toggle label="Afficher mon activité" value={p.showActivity} onChange={(v) => setPref('privacy', 'showActivity', v)} />
+                <Toggle
+                  label="Afficher mon calendrier de contributions GitHub"
+                  hint="Activé par défaut. Les volumes peuvent inclure l’activité privée GitHub, mais aucun dépôt ni code n’est affiché. Les personnes autorisées à voir votre profil peuvent le consulter."
+                  value={p.githubGraphVisible}
+                  onChange={(v) => setPref('privacy', 'githubGraphVisible', v)}
+                />
               </>
             )}
 

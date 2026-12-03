@@ -1072,6 +1072,10 @@ app.listen(PORT, () => {
 
     startNotificationPushRelay();
     startReminderScheduler();
+    const { startOAuthRefreshScheduler } = require("./oauth-token-manager");
+    const { startIngestionWorker } = require("./ingestion-queue");
+    startOAuthRefreshScheduler();
+    startIngestionWorker();
 });
 
 // Gestion graceful shutdown

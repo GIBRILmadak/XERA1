@@ -1,7 +1,9 @@
 const { imageFields } = require("./adapter-utils");
 
 async function fetchData(accessToken) {
-    if (!accessToken) return [];
+    if (!accessToken) {
+        throw new Error("Google Cloud access token is required.");
+    }
 
     // Récupérer les projets récents
     const response = await fetch(
@@ -14,7 +16,9 @@ async function fetchData(accessToken) {
         },
     );
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+        throw new Error(`Google Cloud projects request failed (${response.status}).`);
+    }
 
     const data = await response.json();
     return Array.isArray(data.projects) ? data.projects.slice(0, 3) : [];

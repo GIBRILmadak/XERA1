@@ -27,6 +27,7 @@ Captures des pages publiques de XERA1 sur ordinateur.
 - **Découvrir des builders et des projets** grâce à l’explorateur et à la recherche.
 - **Échanger et suivre l’activité** avec le fil, les abonnements, les messages et les notifications.
 - **Utiliser les espaces complémentaires** de XERA : pages professionnelles, statistiques, lives, abonnements et Challenge Fata.
+- **Relier GitHub** pour afficher sur son profil un calendrier annuel de contributions, personnalisé avec les couleurs et le style du profil.
 
 ## Technologies
 
@@ -93,6 +94,10 @@ Depuis la racine du dépôt, après installation des dépendances serveur :
 npm install
 npm run api
 ```
+
+Les intégrations disponibles sont GitHub, Notion, Google Cloud, Discord, GitLab et Linear. Configurez les variables `*_CLIENT_ID` et `*_CLIENT_SECRET` du fournisseur dans `.env`; enregistrez son callback `{OAUTH_CALLBACK_BASE_URL}/api/auth/<outil>/callback`. Discord ne lit que l’identité, GitLab ne synchronise que des dépôts publics et les mises à jour Linear restent privées par défaut. La synchronisation Figma est désactivée.
+
+Appliquez les migrations SQL dans l’ordre chronologique, notamment `sql/20261202220000_github_activity_visibility.sql` et `sql/20261203100000_external_oauth_account_metadata.sql`. Le calendrier GitHub public ne révèle que des volumes agrégés; le profil permet de le masquer.
 
 Certains écrans ou intégrations peuvent également nécessiter les migrations SQL correspondantes et la configuration de leurs fournisseurs externes.
 

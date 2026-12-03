@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const { getConfig } = require("./oauth-configs");
 const { resolveChallengeConfigOrRealDefault } = require("./fata-contract");
 const { encryptToken } = require("./oauth-token-manager");
+const { createOAuthTokenRequest } = require("./oauth-token-request");
 const { enqueueIngestion } = require("./ingestion-queue");
 const { createSupabaseServiceClient } = require("./supabase-service-client");
 const { getFataOidcClient } = require("./fata-oidc");
@@ -74,6 +75,11 @@ router.post("/:tool/start", async (req, res) => {
 
     if (!config) {
         return res.status(400).json({ error: "Outil non supporté" });
+    }
+    if (tool !== "fata" && (!config.clientId || !config.clientSecret)) {
+        return res.status(503).json({
+            error: `Configuration OAuth ${tool} indisponible côté serveur.`,
+        });
     }
 
     const token = getBearerToken(req);
@@ -215,9 +221,16 @@ router.post("/:tool/start", async (req, res) => {
             );
         } else {
             authorizationUrl = new URL(config.authUrl);
+            for (const [key, value] of Object.entries(
+                config.authorizeParams || {},
+            )) {
+                authorizationUrl.searchParams.set(key, value);
+            }
             authorizationUrl.searchParams.set("client_id", config.clientId);
             authorizationUrl.searchParams.set("redirect_uri", redirectUri);
-            authorizationUrl.searchParams.set("scope", config.scope);
+            if (config.scope) {
+                authorizationUrl.searchParams.set("scope", config.scope);
+            }
             authorizationUrl.searchParams.set("state", state);
             authorizationUrl.searchParams.set("response_type", "code");
             if (codeChallenge) {
@@ -260,7 +273,7 @@ router.get("/status", async (req, res) => {
 
         const { data, error: statusError } = await supabase
             .from("user_oauth_tokens")
-            .select("tool,status,expires_at,updated_at")
+            .select("tool,status,expires_at,updated_at,account_metadata")
             .eq("user_id", user.id);
 
         if (statusError) {
@@ -269,7 +282,11 @@ router.get("/status", async (req, res) => {
                 .json({ error: "Impossible de lire le statut de connexion" });
         }
 
-        return res.json({ connections: data || [] });
+        return res.json({
+            connections: (data || []).filter((connection) =>
+                Boolean(getConfig(connection.tool)),
+            ),
+        });
     } catch (error) {
         console.error("[OAuth] status error:", error);
         return res
@@ -441,27 +458,30 @@ router.get("/:tool/callback", async (req, res) => {
                 );
             }
         } else {
-            const tokenParams = new URLSearchParams({
-                client_id: config.clientId,
+            const tokenRequest = createOAuthTokenRequest(tool, {
                 code,
                 grant_type: "authorization_code",
                 redirect_uri: redirectUri,
             });
-            const tokenHeaders = {
-                "Content-Type": "application/x-www-form-urlencoded",
-                Accept: "application/json",
-            };
-            if (config.clientSecret) {
-                tokenParams.set("client_secret", config.clientSecret);
-            }
             if (storedState.code_verifier) {
-                tokenParams.append("code_verifier", storedState.code_verifier);
+                tokenRequest.body =
+                    config.tokenRequestFormat === "json"
+                        ? JSON.stringify({
+                              ...JSON.parse(tokenRequest.body),
+                              code_verifier: storedState.code_verifier,
+                          })
+                        : new URLSearchParams({
+                              ...Object.fromEntries(
+                                  new URLSearchParams(tokenRequest.body),
+                              ),
+                              code_verifier: storedState.code_verifier,
+                          }).toString();
             }
 
-            const tokenResponse = await fetch(config.tokenUrl, {
-                method: "POST",
-                headers: tokenHeaders,
-                body: tokenParams.toString(),
+            const tokenResponse = await fetch(tokenRequest.url, {
+                method: tokenRequest.method,
+                headers: tokenRequest.headers,
+                body: tokenRequest.body,
                 signal: AbortSignal.timeout(10000),
             });
 
@@ -585,7 +605,52 @@ router.get("/:tool/callback", async (req, res) => {
                 );
         }
 
+        let accountMetadata = {};
+        if (tool === "discord") {
+            const identityResponse = await fetch(
+                "https://discord.com/api/users/@me",
+                {
+                    headers: {
+                        Authorization: `Bearer ${tokenData.access_token}`,
+                        Accept: "application/json",
+                    },
+                    signal: AbortSignal.timeout(10000),
+                },
+            );
+            if (!identityResponse.ok) {
+                throw new Error(
+                    `Discord identity request failed (${identityResponse.status}).`,
+                );
+            }
+            const identity = await identityResponse.json();
+            if (!identity?.id || !identity?.username) {
+                throw new Error("Discord returned an invalid user identity.");
+            }
+            accountMetadata = {
+                providerUserId: identity.id,
+                username: identity.username,
+                displayName: identity.global_name || identity.username,
+                avatarUrl: identity.avatar
+                    ? `https://cdn.discordapp.com/avatars/${identity.id}/${identity.avatar}.png?size=128`
+                    : null,
+            };
+        }
+
         if (!isFata) {
+            const {
+                data: existingToken,
+                error: existingTokenError,
+            } = await supabase
+                .from("user_oauth_tokens")
+                .select("refresh_token_encrypted,account_metadata")
+                .eq("user_id", storedState.user_id)
+                .eq("tool", tool)
+                .maybeSingle();
+
+            if (existingTokenError) {
+                throw existingTokenError;
+            }
+
             const { error: tokenUpsertError } = await supabase
                 .from("user_oauth_tokens")
                 .upsert(
@@ -597,7 +662,11 @@ router.get("/:tool/callback", async (req, res) => {
                         ),
                         refresh_token_encrypted: tokenData.refresh_token
                             ? encryptToken(tokenData.refresh_token)
-                            : null,
+                            : existingToken?.refresh_token_encrypted || null,
+                        account_metadata:
+                            tool === "discord"
+                                ? accountMetadata
+                                : existingToken?.account_metadata || {},
                         expires_at: tokenData.expires_in
                             ? new Date(
                                   Date.now() +
@@ -629,7 +698,7 @@ router.get("/:tool/callback", async (req, res) => {
             console.warn("[OAuth] state cleanup warning:", clearStateError);
         }
 
-        if (!isFata) {
+        if (!isFata && tool !== "discord") {
             try {
                 await enqueueIngestion(storedState.user_id, tool, {
                     source: "oauth_connect",
@@ -652,9 +721,8 @@ router.get("/:tool/callback", async (req, res) => {
             );
         }
 
-        return res.redirect(
-            `${getSafeRedirectBase()}/profile?connection=success`,
-        );
+        const returnPath = `/reglages/profil?connection=success&tool=${encodeURIComponent(tool)}`;
+        return res.redirect(`${getSafeRedirectBase()}${returnPath}`);
     } catch (error) {
         console.error("[OAuth] callback error:", error);
         return sendOAuthError(500, "Erreur pendant le callback OAuth");

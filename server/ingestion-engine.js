@@ -1,16 +1,16 @@
 const { getValidAccessToken } = require("./oauth-token-manager");
 const { createSupabaseServiceClient } = require("./supabase-service-client");
+const logger = require("./logger");
 const supabase = createSupabaseServiceClient();
 
 // Adapteurs (implémentations spécifiques)
 const adapters = {
     github: require("./adapters/github-adapter"),
-    figma: require("./adapters/figma-adapter"),
+    gitlab: require("./adapters/gitlab-adapter"),
+    linear: require("./adapters/linear-adapter"),
     notion: require("./adapters/notion-adapter"),
     "google-cloud": require("./adapters/google-cloud-adapter"),
 };
-const defaultAdapter = require("./adapters/default-adapter");
-
 function aggregateWorkItems(items) {
     const summaryThreshold =
         Number(process.env.INGESTION_AGGREGATION_THRESHOLD) || 10;
@@ -91,7 +91,10 @@ async function runIngestion(userId, tool) {
     const accessToken = await getValidAccessToken(userId, tool);
 
     // 2. Exécuter l'adaptateur
-    const adapter = adapters[tool] || defaultAdapter;
+    const adapter = adapters[tool];
+    if (!adapter) {
+        throw new Error(`Aucun adaptateur d’ingestion n’est configuré pour ${tool}`);
+    }
 
     const rawData = await adapter.fetchData(accessToken);
     if (!Array.isArray(rawData)) {

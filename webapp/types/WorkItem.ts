@@ -1,4 +1,11 @@
-export type SourceType = "github" | "figma" | "notion" | "google-cloud";
+export type SourceType =
+    | "github"
+    | "figma"
+    | "notion"
+    | "google-cloud"
+    | "discord"
+    | "gitlab"
+    | "linear";
 
 export interface WorkItem {
     id: string; // UUID
@@ -10,7 +17,8 @@ export interface WorkItem {
         | "video"
         | "design_update"
         | "document_update"
-        | "project_update";
+        | "project_update"
+        | "task_update";
     timestamp: string; // ISO Date string
     title: string;
     description?: string;

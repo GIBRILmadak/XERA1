@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { runIngestion } = require("./ingestion-engine");
 const { createSupabaseServiceClient } = require("./supabase-service-client");
+const logger = require("./logger");
 
 const supabase = createSupabaseServiceClient();
 const MAX_ATTEMPTS = Number(process.env.INGESTION_JOB_MAX_ATTEMPTS) || 3;
@@ -54,32 +55,38 @@ async function processIngestionJobs(limit = 10) {
                 updated_at: new Date().toISOString(),
             })
             .eq("id", job.id)
-            .eq("status", job.status);
+            .eq("status", job.status)
+            .select("id");
 
-        if (updating.error) {
+        if (updating.error || !updating.data?.length) {
             console.warn(
                 "[Ingestion Queue] Impossible de verrouiller le job",
                 job.id,
-                updating.error,
+                updating.error || "Job déjà pris en charge",
             );
-            results.push({ id: job.id, ok: false, error: updating.error });
+            results.push({
+                id: job.id,
+                ok: false,
+                error: updating.error || "Job déjà pris en charge",
+            });
             continue;
         }
 
         try {
             await runIngestion(job.user_id, job.tool);
-            await supabase
+            const { error: completionError } = await supabase
                 .from("ingestion_jobs")
                 .update({
                     status: "completed",
                     updated_at: new Date().toISOString(),
                 })
                 .eq("id", job.id);
+            if (completionError) throw completionError;
             results.push({ id: job.id, ok: true });
         } catch (error) {
             const attempts = Number(job.attempts || 0) + 1;
             const nextStatus = attempts >= MAX_ATTEMPTS ? "failed" : "retry";
-            await supabase
+            const { error: failureUpdateError } = await supabase
                 .from("ingestion_jobs")
                 .update({
                     status: nextStatus,
@@ -88,6 +95,13 @@ async function processIngestionJobs(limit = 10) {
                     updated_at: new Date().toISOString(),
                 })
                 .eq("id", job.id);
+            if (failureUpdateError) {
+                console.error(
+                    "[Ingestion Queue] Impossible de persister l’échec du job",
+                    job.id,
+                    failureUpdateError,
+                );
+            }
             console.error(
                 `[Ingestion Queue] Job ${job.id} échoué (${nextStatus})`,
                 error?.message || error,

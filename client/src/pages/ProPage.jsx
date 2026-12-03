@@ -313,8 +313,8 @@ export default function ProPage() {
   const [sheet, setSheet] = useState('');
   const [recos, setRecos] = useState([]);
   const [recosLoading, setRecosLoading] = useState(false);
-  const [regionDraft, setRegionDraft] = useState({ province: '', city: '' });
-  const [regionFilter, setRegionFilter] = useState({ province: '', city: '' });
+  const [regionDraft, setRegionDraft] = useState({ country: '', province: '', city: '' });
+  const [regionFilter, setRegionFilter] = useState({ country: '', province: '', city: '' });
   const [leads, setLeads] = useState([]);
 
   useEffect(() => {
@@ -532,15 +532,27 @@ export default function ProPage() {
                       onSubmit={(event) => {
                         event.preventDefault();
                         setRegionFilter({
+                          country: regionDraft.country.trim(),
                           province: regionDraft.province.trim(),
                           city: regionDraft.city.trim(),
                         });
                       }}
                     >
                       <p className="muted" style={{ fontSize: 13, margin: 0 }}>
-                        Affinez les profils recommandés par ville ou province. Seuls les membres qui choisissent d’afficher leur zone apparaissent dans ces résultats régionaux.
+                        Affinez les profils recommandés par pays, ville ou province. Seuls les membres qui choisissent d’afficher leur zone apparaissent dans ces résultats régionaux.
                       </p>
                       <div className="ps-two">
+                        <div className="field">
+                          <label htmlFor="pro-region-country">Pays</label>
+                          <input
+                            id="pro-region-country"
+                            className="input"
+                            value={regionDraft.country}
+                            maxLength={80}
+                            placeholder="Ex. République démocratique du Congo"
+                            onChange={(event) => setRegionDraft((current) => ({ ...current, country: event.target.value }))}
+                          />
+                        </div>
                         <div className="field">
                           <label htmlFor="pro-region-province">Province / région</label>
                           <input
@@ -566,14 +578,14 @@ export default function ProPage() {
                       </div>
                       <div className="row" style={{ flexWrap: 'wrap' }}>
                         <Button type="submit" variant="primary" icon="search">Rechercher dans cette zone</Button>
-                        {(regionFilter.province || regionFilter.city || regionDraft.province || regionDraft.city) && (
+                        {(regionFilter.country || regionFilter.province || regionFilter.city || regionDraft.country || regionDraft.province || regionDraft.city) && (
                           <Button
                             type="button"
                             variant="ghost"
                             icon="restart_alt"
                             onClick={() => {
-                              setRegionDraft({ province: '', city: '' });
-                              setRegionFilter({ province: '', city: '' });
+                              setRegionDraft({ country: '', province: '', city: '' });
+                              setRegionFilter({ country: '', province: '', city: '' });
                             }}
                           >
                             Toutes les régions
@@ -585,8 +597,8 @@ export default function ProPage() {
                       <p className="muted" role="status">Recherche des profils correspondants…</p>
                     ) : recos.length === 0 ? (
                       <p className="muted">
-                        {regionFilter.province || regionFilter.city
-                          ? 'Aucun profil correspondant à cette zone pour le moment. Essayez une autre ville ou province.'
+                        {regionFilter.country || regionFilter.province || regionFilter.city
+                          ? 'Aucun profil correspondant à cette zone pour le moment. Essayez un autre pays, une autre ville ou province.'
                           : 'Ajoutez des compétences recherchées dans les paramètres pour recevoir des recommandations.'}
                       </p>
                     ) : (
@@ -597,9 +609,9 @@ export default function ProPage() {
                             <span className="grow">
                               <UserName user={u} className="title" />
                               <span className="sub" style={{ display: 'block' }}>{u.title || 'Membre XERA1'}</span>
-                              {u.location_visible && (u.location_city || u.location_province) && (
+                              {u.location_visible && (u.location_city || u.location_province || u.location_country) && (
                                 <span className="sub" style={{ display: 'block' }}>
-                                  <Icon name="location_on" size={14} /> {[u.location_city, u.location_province].filter(Boolean).join(', ')}
+                                  <Icon name="location_on" size={14} /> {[u.location_city, u.location_province, u.location_country].filter(Boolean).join(', ')}
                                 </span>
                               )}
                             </span>

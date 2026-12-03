@@ -1,5 +1,6 @@
 const crypto = require("crypto");
-const { OAUTH_CONFIGS } = require("./oauth-configs");
+const { getConfig } = require("./oauth-configs");
+const { createOAuthTokenRequest } = require("./oauth-token-request");
 const { createSupabaseServiceClient } = require("./supabase-service-client");
 
 const supabase = createSupabaseServiceClient();
@@ -67,7 +68,7 @@ function decryptToken(payload) {
 }
 
 async function refreshOAuthToken(userId, tool) {
-    const config = OAUTH_CONFIGS[tool];
+    const config = getConfig(tool);
     if (!config) {
         throw new Error(`Refresh non supporté pour ${tool}`);
     }
@@ -88,30 +89,26 @@ async function refreshOAuthToken(userId, tool) {
         throw new Error("Refresh token manquant");
     }
 
-    const response = await fetch(config.tokenUrl, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-        },
-        body: JSON.stringify({
-            client_id: config.clientId,
-            client_secret: config.clientSecret,
-            grant_type: "refresh_token",
-            refresh_token: refreshToken,
-        }),
+    const request = createOAuthTokenRequest(tool, {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+    });
+
+    const response = await fetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: request.body,
+        signal: AbortSignal.timeout(10000),
     });
 
     const data = await response.json();
-    if (!data || !data.access_token) {
+    if (!response.ok || !data?.access_token) {
         await supabase
             .from("user_oauth_tokens")
             .update({ status: "expired", updated_at: new Date().toISOString() })
             .eq("user_id", userId)
             .eq("tool", tool);
-        throw new Error(
-            `Échec de rafraîchissement du token OAuth pour ${tool}`,
-        );
+        throw new Error(`Échec de rafraîchissement du token OAuth pour ${tool} (${response.status})`);
     }
 
     const updates = {
@@ -124,9 +121,9 @@ async function refreshOAuthToken(userId, tool) {
         updated_at: new Date().toISOString(),
     };
 
-    if (data.refresh_token) {
-        updates.refresh_token_encrypted = encryptToken(data.refresh_token);
-    }
+    updates.refresh_token_encrypted = data.refresh_token
+        ? encryptToken(data.refresh_token)
+        : tokenRecord.refresh_token_encrypted;
 
     await supabase
         .from("user_oauth_tokens")
@@ -152,6 +149,11 @@ async function getValidAccessToken(userId, tool) {
     const expiresAt = tokenRecord.expires_at
         ? new Date(tokenRecord.expires_at).getTime()
         : 0;
+    if (!expiresAt) {
+        const accessToken = decryptToken(tokenRecord.access_token_encrypted);
+        if (!accessToken) throw new Error("Jeton OAuth invalide ou illisible");
+        return accessToken;
+    }
     if (Date.now() + 10 * 60 * 1000 >= expiresAt) {
         await refreshOAuthToken(userId, tool);
         const { data: refreshedRecord } = await supabase
@@ -161,10 +163,14 @@ async function getValidAccessToken(userId, tool) {
             .eq("tool", tool)
             .single();
 
-        return decryptToken(refreshedRecord.access_token_encrypted);
+        const accessToken = decryptToken(refreshedRecord.access_token_encrypted);
+        if (!accessToken) throw new Error("Jeton OAuth actualisé illisible");
+        return accessToken;
     }
 
-    return decryptToken(tokenRecord.access_token_encrypted);
+    const accessToken = decryptToken(tokenRecord.access_token_encrypted);
+    if (!accessToken) throw new Error("Jeton OAuth illisible");
+    return accessToken;
 }
 
 async function refreshTokensExpiringSoon(
@@ -186,6 +192,7 @@ async function refreshTokensExpiringSoon(
 
     const results = [];
     for (const token of tokens || []) {
+        if (!getConfig(token.tool)) continue;
         try {
             await refreshOAuthToken(token.user_id, token.tool);
             results.push({
