@@ -81,14 +81,22 @@ test('empty query loads trending GIFs and API failures remain explicit', async (
   assert.equal(requestUrl.pathname, '/v1/gifs/trending');
 
   await assert.rejects(
-    fetchGiphyGifs('hello', { apiKey: '', fetchImpl: async () => { throw new Error('unexpected request'); } }),
-    /VITE_GIPHY_API_KEY/,
-  );
-  await assert.rejects(
     fetchGiphyGifs('hello', {
       apiKey: 'public-test-key',
       fetchImpl: async () => ({ ok: false, status: 429 }),
     }),
     /temporairement limitée/,
   );
+});
+
+test('uses the public app key when no environment override is set', async () => {
+  let requestUrl;
+  await fetchGiphyGifs('hello', {
+    apiKey: undefined,
+    fetchImpl: async (url) => {
+      requestUrl = new URL(url);
+      return { ok: true, json: async () => ({ data: [] }) };
+    },
+  });
+  assert.ok(requestUrl.searchParams.get('api_key'));
 });

@@ -32,6 +32,36 @@ import Admin from './pages/Admin';
 import PostView from './pages/PostView';
 import Legal from './pages/Legal';
 import ProfileSettings from './pages/ProfileSettings';
+import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
+import { normalizePrefs } from './lib/profilePrefs';
+
+function AccountAmbientTheme() {
+  const { user } = useAuth();
+
+  useEffect(() => {
+    const eligible = canUseAdvancedProfileCustomization(user);
+    const prefs = normalizePrefs(user?.profile_preferences, { allowAdvanced: eligible });
+    const root = document.documentElement;
+
+    if (eligible && prefs.appearance.enabled) {
+      root.style.setProperty('--profile-ambient-primary', prefs.appearance.accent);
+      root.style.setProperty('--profile-ambient-secondary', prefs.appearance.secondary);
+      root.classList.add('has-profile-ambient');
+    } else {
+      root.style.removeProperty('--profile-ambient-primary');
+      root.style.removeProperty('--profile-ambient-secondary');
+      root.classList.remove('has-profile-ambient');
+    }
+
+    return () => {
+      root.style.removeProperty('--profile-ambient-primary');
+      root.style.removeProperty('--profile-ambient-secondary');
+      root.classList.remove('has-profile-ambient');
+    };
+  }, [user]);
+
+  return null;
+}
 
 function RequireAuth({ children }) {
   const { user, loading } = useAuth();
@@ -161,6 +191,7 @@ export default function App() {
     <UiProvider>
       <AuthProvider>
         <BrowserRouter>
+          <AccountAmbientTheme />
           <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />

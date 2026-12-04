@@ -5,6 +5,8 @@
  */
 :root {
   color-scheme: dark;
+  --profile-ambient-primary: transparent;
+  --profile-ambient-secondary: transparent;
 
   /* Surfaces (valeurs d'origine de style.css) */
   --bg: #050505;

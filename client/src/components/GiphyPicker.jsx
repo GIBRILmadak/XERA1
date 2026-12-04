@@ -7,6 +7,9 @@ export default function GiphyPicker({ targetLabel, onClose, onSelect }) {
   const [gifs, setGifs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const title = targetLabel === 'la photo de profil'
+    ? 'Choisir une photo de profil animée'
+    : 'Choisir une bannière animée';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,7 +45,7 @@ export default function GiphyPicker({ targetLabel, onClose, onSelect }) {
   }, [query]);
 
   return (
-    <Sheet open onClose={onClose} title={`Choisir un GIF pour ${targetLabel}`}>
+    <Sheet open onClose={onClose} title={title}>
       <div className="giphy-picker" aria-busy={loading}>
         <label className="field-label" htmlFor="giphy-search">Rechercher un GIF</label>
         <input
@@ -78,7 +81,6 @@ export default function GiphyPicker({ targetLabel, onClose, onSelect }) {
             ))}
           </div>
         )}
-        <p className="giphy-disclosure">Les GIF sont fournis par GIPHY. La recherche est transmise à GIPHY.</p>
       </div>
     </Sheet>
   );

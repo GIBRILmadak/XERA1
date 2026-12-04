@@ -77,7 +77,7 @@ Le mode démo est réservé au développement et ne remplace pas une configurati
 
 ### GIF de profil
 
-Les utilisateurs Medium, Pro ou Elite actifs peuvent choisir un GIF tendance ou rechercher sur GIPHY pour leur avatar et leur bannière. Pour activer cette recherche en local, demandez une clé API publique sur [GIPHY Developers](https://developers.giphy.com/), copiez `client/.env.example` vers `client/.env.local`, puis renseignez `VITE_GIPHY_API_KEY`. Redémarrez Vite après configuration. Cette clé est envoyée au navigateur et n’est pas un secret serveur. Les GIF importés sont limités à 8 Mo.
+Les utilisateurs Medium, Pro ou Elite actifs peuvent choisir un GIF tendance ou rechercher sur GIPHY pour leur avatar et leur bannière. L’application utilise une clé GIPHY publique côté navigateur ; elle est intégrée au bundle client et n’est pas un secret serveur. Une clé de développement peut la remplacer via `VITE_GIPHY_API_KEY` dans `client/.env.local`. Les GIF importés sont limités à 8 Mo.
 
 ### Construire et vérifier le client
 

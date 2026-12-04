@@ -16,9 +16,9 @@ import { apiFetch } from '../services/api';
 import { updateProfile } from '../services/data';
 import { setBlocked } from '../services/dm';
 import { USER_BADGE_COLUMNS } from '../services/badges';
-import { canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
+import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { DEMO } from '../services/demo';
-import { PROFILE_THEMES, SOCIALS, normalizePrefs } from '../lib/profilePrefs';
+import { PROFILE_THEMES, SOCIALS, normalizePrefs, safeProfileAccent } from '../lib/profilePrefs';
 import { defaultLocationVisibility, locationFieldsForSave } from '../lib/profileLocation';
 
 const SECTIONS = [
@@ -47,9 +47,9 @@ const EXTERNAL_TOOLS = [
   ['google-cloud', 'Google Cloud', 'Les métadonnées des projets accessibles sont synchronisées.'],
 ];
 
-function Toggle({ label, hint, value, onChange }) {
+function Toggle({ label, hint, value, onChange, disabled = false }) {
   return (
-    <button type="button" className="list-item" onClick={() => onChange(!value)} style={{ padding: '12px 4px' }}>
+    <button type="button" className="list-item" disabled={disabled} onClick={() => onChange(!value)} style={{ padding: '12px 4px' }}>
       <span className="grow">
         <span className="title" style={{ display: 'block', whiteSpace: 'normal' }}>{label}</span>
         {hint && <span className="sub" style={{ whiteSpace: 'normal' }}>{hint}</span>}
@@ -73,7 +73,7 @@ function Choice({ options, value, onChange }) {
 
 export default function ProfileSettings() {
   const { user, setUser, signOut } = useAuth();
-  const { toast } = useUi();
+  const { toast, theme: uiTheme } = useUi();
   const navigate = useNavigate();
   const location = useLocation();
   const [tab, setTab] = useState('identity');
@@ -98,6 +98,7 @@ export default function ProfileSettings() {
     }
   });
   const userId = user?.id;
+  const advancedCustomizationEnabled = canUseAdvancedProfileCustomization(user);
 
   useEffect(() => {
     if (!userId || DEMO) return undefined;
@@ -129,6 +130,11 @@ export default function ProfileSettings() {
 
   useEffect(() => {
     if (!user) return;
+    const rawPrefs = user.profile_preferences || {};
+    const rawAppearance = rawPrefs.appearance || {};
+    const normalized = normalizePrefs(rawPrefs, { allowAdvanced: advancedCustomizationEnabled });
+    const savedEnabled = rawAppearance.enabled !== false
+      && rawAppearance.customizationEnabled !== false;
     setF({
       name: user.name || '',
       title: user.title || '',
@@ -141,7 +147,14 @@ export default function ProfileSettings() {
       banner: user.banner ? { url: user.banner } : null,
       account_subtype: ['recruiter', 'investor'].includes(String(user.account_subtype || '').toLowerCase()) ? String(user.account_subtype).toLowerCase() : 'fan',
       social_links: { ...(user.social_links || {}) },
-      prefs: normalizePrefs(user.profile_preferences),
+      prefs: {
+        ...normalized,
+        appearance: {
+          ...normalized.appearance,
+          ...rawAppearance,
+          enabled: advancedCustomizationEnabled ? savedEnabled : false,
+        },
+      },
       email_reminder_enabled: user.email_reminder_enabled !== false,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,7 +209,10 @@ export default function ProfileSettings() {
   }, [tab, blocked, vreq, user.id]);
 
   const setPref = (group, key, value) => setF((x) => ({ ...x, prefs: { ...x.prefs, [group]: { ...x.prefs[group], [key]: value } } }));
-  const theme = useMemo(() => PROFILE_THEMES[f?.prefs.appearance.theme] || PROFILE_THEMES.xera, [f?.prefs.appearance.theme]);
+  const theme = useMemo(
+    () => PROFILE_THEMES[advancedCustomizationEnabled ? f?.prefs.appearance.theme : 'xera'] || PROFILE_THEMES.xera,
+    [advancedCustomizationEnabled, f?.prefs.appearance.theme],
+  );
 
   async function connectGitHub() {
     setGithubConnectBusy(true);
@@ -237,7 +253,12 @@ export default function ProfileSettings() {
         banner: f.banner?.url || null,
         account_subtype: f.account_subtype,
         social_links: socials,
-        profile_preferences: f.prefs,
+        profile_preferences: advancedCustomizationEnabled
+          ? f.prefs
+          : {
+              ...f.prefs,
+              appearance: user.profile_preferences?.appearance || {},
+            },
         email_reminder_enabled: f.email_reminder_enabled,
       });
       setUser((u) => ({ ...u, ...saved }));
@@ -313,7 +334,8 @@ export default function ProfileSettings() {
   }
 
   if (!f) return null;
-  const a = f.prefs.appearance;
+  const customizationEnabled = advancedCustomizationEnabled && f.prefs.appearance.enabled !== false;
+  const a = normalizePrefs(f.prefs, { allowAdvanced: customizationEnabled }).appearance;
   const p = f.prefs.privacy;
   const profileGifsEnabled = canUseProfileGifs(user);
   const visibleAvatarMedia = profileGifsEnabled || !isGifProfileMediaUrl(f.avatar) ? f.avatar : null;
@@ -326,7 +348,15 @@ export default function ProfileSettings() {
         <div className="ps-layout">
           <nav className="ps-nav chip-row" aria-label="Rubriques">
             {SECTIONS.map(([k, icon, label]) => (
-              <button key={k} className={`chip${tab === k ? ' is-active' : ''}`} onClick={() => setTab(k)}>
+              <button
+                key={k}
+                className={`chip${tab === k ? ' is-active' : ''}`}
+                aria-current={tab === k ? 'page' : undefined}
+                onClick={(event) => {
+                  setTab(k);
+                  event.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                }}
+              >
                 <Icon name={icon} />
                 {label}
               </button>
@@ -349,19 +379,19 @@ export default function ProfileSettings() {
                   <div className="field">
                     <span className="field-label">Photo de profil</span>
                     <MediaPicker value={visibleAvatarMedia} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" allowGif={profileGifsEnabled} />
-                    {profileGifsEnabled && <Button size="sm" variant="ghost" icon="movie" onClick={() => setGiphyTarget('avatar')}>Choisir un GIF GIPHY</Button>}
+                    {profileGifsEnabled && <Button size="sm" variant="ghost" className={`ps-giphy-picker-action${giphyTarget === 'avatar' ? ' is-open' : ''}`} icon="movie" aria-haspopup="dialog" aria-expanded={giphyTarget === 'avatar'} onClick={() => setGiphyTarget('avatar')}>Choisir une photo de profil animée</Button>}
                   </div>
                   <div className="field">
                     <span className="field-label">Bannière</span>
                     <MediaPicker value={visibleBannerMedia} onChange={(v) => setF({ ...f, banner: v })} folder="banners" label="Changer la bannière" allowGif={profileGifsEnabled} />
-                    {profileGifsEnabled && <Button size="sm" variant="ghost" icon="movie" onClick={() => setGiphyTarget('banner')}>Choisir un GIF GIPHY</Button>}
+                    {profileGifsEnabled && <Button size="sm" variant="ghost" className={`ps-giphy-picker-action${giphyTarget === 'banner' ? ' is-open' : ''}`} icon="movie" aria-haspopup="dialog" aria-expanded={giphyTarget === 'banner'} onClick={() => setGiphyTarget('banner')}>Choisir une bannière animée</Button>}
                   </div>
                 </div>
-                <p className="muted ps-gif-note">
-                  {profileGifsEnabled
-                    ? 'Les GIF animés GIPHY ou importés sont disponibles avec un abonnement Medium, Pro ou Elite actif. Les GIF importés sont limités à 8 Mo.'
-                    : <>Les GIF animés sont réservés aux abonnements Medium, Pro ou Elite actifs. <Link to="/abonnements">Découvrir les abonnements</Link>.</>}
-                </p>
+                {!profileGifsEnabled && (
+                  <p className="muted ps-gif-note">
+                    Les photos de profil et bannières animées sont réservées aux abonnés Medium, Pro ou Elite. <Link to="/abonnements">Découvrir les abonnements</Link>.
+                  </p>
+                )}
                 <AvatarGallery value={visibleAvatarMedia?.url} onPick={(url) => setF({ ...f, avatar: { url, type: 'image' } })} />
                 <div className="field"><label htmlFor="ps-name">Nom d’affichage</label><input id="ps-name" className="input" value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
                 <div className="field"><label htmlFor="ps-title">Titre / rôle</label><input id="ps-title" className="input" value={f.title} maxLength={80} placeholder="Ex. Développeuse mobile · Goma" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
@@ -444,27 +474,88 @@ export default function ProfileSettings() {
 
             {tab === 'appearance' && (
               <>
-                <span className="field-label">Thème du profil</span>
-                <div className="ps-themes">
-                  {Object.entries(PROFILE_THEMES).map(([k, t]) => (
-                    <button key={k} type="button" className={`ps-theme${a.theme === k ? ' is-on' : ''}`} onClick={() => setF({ ...f, prefs: { ...f.prefs, appearance: { ...a, theme: k, accent: t.accent, secondary: t.secondary } } })}>
-                      <span style={{ background: `linear-gradient(135deg, ${t.accent}, ${t.secondary})` }} />
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="ps-two">
-                  <div className="field"><label htmlFor="ps-acc">Couleur principale</label><input id="ps-acc" type="color" className="input ps-color" value={a.accent} onChange={(e) => setPref('appearance', 'accent', e.target.value)} /></div>
-                  <div className="field"><label htmlFor="ps-sec">Couleur secondaire</label><input id="ps-sec" type="color" className="input ps-color" value={a.secondary} onChange={(e) => setPref('appearance', 'secondary', e.target.value)} /></div>
-                </div>
-                <span className="field-label">Mise en page</span>
-                <Choice value={a.layout} onChange={(v) => setPref('appearance', 'layout', v)} options={[['balanced', 'Équilibrée'], ['showcase', 'Vitrine'], ['compact', 'Compacte']]} />
-                <span className="field-label">Bannière</span>
-                <Choice value={a.bannerStyle} onChange={(v) => setPref('appearance', 'bannerStyle', v)} options={[['cover', 'Pleine'], ['contain', 'Entière'], ['soft', 'Douce']]} />
-                <span className="field-label">Cartes</span>
-                <Choice value={a.panelStyle} onChange={(v) => setPref('appearance', 'panelStyle', v)} options={[['glass', 'Verre'], ['solid', 'Pleines'], ['minimal', 'Minimal']]} />
-                <span className="field-label">Style du calendrier GitHub</span>
-                <Choice value={a.githubGraphStyle} onChange={(v) => setPref('appearance', 'githubGraphStyle', v)} options={[['square', 'Carrés'], ['rounded', 'Arrondis'], ['compact', 'Compact']]} />
+                {!advancedCustomizationEnabled && (
+                  <aside className="ps-premium-lock" role="note">
+                    <div className="row">
+                      <Icon name="workspace_premium" />
+                      <strong className="grow">Personnalisation avancée · Medium et plus</strong>
+                    </div>
+                    <p className="muted">Choisissez vos couleurs, votre thème et la mise en page de votre profil avec un abonnement Medium, Pro ou Elite actif.</p>
+                    <Link className="btn btn--sm" to="/abonnements">Découvrir les abonnements</Link>
+                  </aside>
+                )}
+                <Toggle
+                  label="Utiliser ma personnalisation de profil"
+                  hint={advancedCustomizationEnabled
+                    ? 'Active les couleurs, la mise en page et les cartes dans votre profil et sur toute votre application.'
+                    : 'Indisponible sans un abonnement Medium, Pro ou Elite actif. Votre choix enregistré est conservé.'}
+                  value={customizationEnabled}
+                  onChange={(value) => setPref('appearance', 'enabled', value)}
+                  disabled={!advancedCustomizationEnabled}
+                />
+                <section
+                  className={`ps-appearance-preview is-layout-${a.layout} is-panel-${a.panelStyle} is-banner-${a.bannerStyle}`}
+                  style={{
+                    '--pa': a.accent,
+                    '--ps': a.secondary,
+                    '--pa-safe': safeProfileAccent(a.accent, uiTheme),
+                    '--ps-safe': safeProfileAccent(a.secondary, uiTheme),
+                  }}
+                  aria-label="Aperçu du profil"
+                >
+                  <div className="ps-appearance-preview-banner">
+                    {visibleBannerMedia?.url && <img src={visibleBannerMedia.url} alt="" />}
+                  </div>
+                  <Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={58} />
+                  <div className="ps-appearance-preview-name">
+                    <strong>{f.name || 'Votre nom'}</strong>
+                    <span className="muted">{f.title || 'Votre titre'}</span>
+                  </div>
+                  <div className="ps-appearance-preview-bio">
+                    <span>{f.bio || 'Créateur · Designer · Développeur'}</span>
+                    <div className="ps-appearance-preview-stats" aria-label="Statistiques représentatives">
+                      <span><strong>2.4K</strong> abonnés</span>
+                      <span><strong>186</strong> abonnements</span>
+                      <span><strong>12</strong> avancées</span>
+                    </div>
+                  </div>
+                  <div className="ps-appearance-preview-cards">
+                    <div className="ps-preview-card"><Icon name="verified" size={16} /> <b>Projets</b></div>
+                    <div className="ps-preview-card ps-preview-github">
+                      <span className="ps-preview-github-heading"><Icon name="code" size={16} /> <b>GitHub</b></span>
+                      <span className={`ps-preview-contribution-grid is-${a.githubGraphStyle}`} aria-hidden="true">
+                        {[0, 1, 2, 3, 4, 2, 1, 3, 4, 2, 0, 3, 2, 4, 1, 2, 3, 0, 2, 1, 4, 3, 2, 1, 3, 4, 2, 1].map((level, index) => (
+                          <i key={index} className={`level-${level}`} />
+                        ))}
+                      </span>
+                    </div>
+                    <div className="ps-preview-card"><Icon name="favorite" size={16} /> <b>Activité</b></div>
+                  </div>
+                </section>
+                <fieldset className="ps-appearance-options" disabled={!customizationEnabled}>
+                  <legend className="sr-only">Options de personnalisation avancée</legend>
+                  <span className="field-label">Thème du profil</span>
+                  <div className="ps-themes">
+                    {Object.entries(PROFILE_THEMES).map(([k, t]) => (
+                      <button key={k} type="button" className={`ps-theme${a.theme === k ? ' is-on' : ''}`} onClick={() => setF({ ...f, prefs: { ...f.prefs, appearance: { ...f.prefs.appearance, theme: k, accent: t.accent, secondary: t.secondary } } })}>
+                        <span style={{ background: `linear-gradient(135deg, ${t.accent}, ${t.secondary})` }} />
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ps-two">
+                    <div className="field"><label htmlFor="ps-acc">Couleur principale</label><input id="ps-acc" type="color" className="input ps-color" value={a.accent} onChange={(e) => setPref('appearance', 'accent', e.target.value)} /></div>
+                    <div className="field"><label htmlFor="ps-sec">Couleur secondaire</label><input id="ps-sec" type="color" className="input ps-color" value={a.secondary} onChange={(e) => setPref('appearance', 'secondary', e.target.value)} /></div>
+                  </div>
+                  <span className="field-label">Mise en page</span>
+                  <Choice value={a.layout} onChange={(v) => setPref('appearance', 'layout', v)} options={[['balanced', 'Équilibrée'], ['showcase', 'Vitrine'], ['compact', 'Compacte']]} />
+                  <span className="field-label">Bannière</span>
+                  <Choice value={a.bannerStyle} onChange={(v) => setPref('appearance', 'bannerStyle', v)} options={[['cover', 'Pleine'], ['contain', 'Entière'], ['soft', 'Douce']]} />
+                  <span className="field-label">Cartes</span>
+                  <Choice value={a.panelStyle} onChange={(v) => setPref('appearance', 'panelStyle', v)} options={[['glass', 'Verre'], ['solid', 'Pleines'], ['minimal', 'Minimal']]} />
+                  <span className="field-label">Style du calendrier GitHub</span>
+                  <Choice value={a.githubGraphStyle} onChange={(v) => setPref('appearance', 'githubGraphStyle', v)} options={[['square', 'Carrés'], ['rounded', 'Arrondis'], ['compact', 'Compact']]} />
+                </fieldset>
                 <section className="ps-connection-card">
                   <div className="row">
                     <Icon name="code" />

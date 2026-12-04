@@ -29,21 +29,26 @@ export const SOCIALS = [
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? v : d);
 
-export function normalizePrefs(raw = {}) {
+export function normalizePrefs(raw = {}, { allowAdvanced = true } = {}) {
   const ap = raw?.appearance || {};
   const pr = raw?.privacy || {};
-  const theme = PROFILE_THEMES[ap.theme] ? ap.theme : 'xera';
+  const enabled = allowAdvanced
+    && ap.enabled !== false
+    && ap.customizationEnabled !== false;
+  const activeAppearance = enabled ? ap : {};
+  const theme = enabled && PROFILE_THEMES[activeAppearance.theme] ? activeAppearance.theme : 'xera';
   const preset = PROFILE_THEMES[theme];
   return {
     ...(raw || {}),
     appearance: {
+      enabled,
       theme,
-      accent: hex(ap.accent, preset.accent),
-      secondary: hex(ap.secondary, preset.secondary),
-      layout: pick(ap.layout, ['balanced', 'showcase', 'compact'], 'balanced'),
-      bannerStyle: pick(ap.bannerStyle, ['cover', 'contain', 'soft'], 'cover'),
-      panelStyle: pick(ap.panelStyle, ['glass', 'solid', 'minimal'], 'glass'),
-      githubGraphStyle: pick(ap.githubGraphStyle, ['square', 'rounded', 'compact'], 'square'),
+      accent: enabled ? hex(activeAppearance.accent, preset.accent) : PROFILE_THEMES.xera.accent,
+      secondary: enabled ? hex(activeAppearance.secondary, preset.secondary) : PROFILE_THEMES.xera.secondary,
+      layout: enabled ? pick(activeAppearance.layout, ['balanced', 'showcase', 'compact'], 'balanced') : 'balanced',
+      bannerStyle: enabled ? pick(activeAppearance.bannerStyle, ['cover', 'contain', 'soft'], 'cover') : 'cover',
+      panelStyle: enabled ? pick(activeAppearance.panelStyle, ['glass', 'solid', 'minimal'], 'glass') : 'glass',
+      githubGraphStyle: enabled ? pick(activeAppearance.githubGraphStyle, ['square', 'rounded', 'compact'], 'square') : 'square',
     },
     privacy: {
       visibility: pick(pr.visibility, ['public', 'followers', 'private'], 'public'),
@@ -55,6 +60,43 @@ export function normalizePrefs(raw = {}) {
       allowMessages: pick(pr.allowMessages, ['everyone', 'followers', 'none'], 'everyone'),
     },
   };
+}
+
+function channelToLinear(value) {
+  const channel = value / 255;
+  return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+export function hexLuminance(value) {
+  const match = /^#([0-9a-f]{6})$/i.exec(String(value || ''));
+  if (!match) return 0;
+  const hex = match[1];
+  const rgb = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+  return 0.2126 * channelToLinear(rgb[0]) + 0.7152 * channelToLinear(rgb[1]) + 0.0722 * channelToLinear(rgb[2]);
+}
+
+export function contrastRatio(a, b) {
+  const lumA = hexLuminance(a);
+  const lumB = hexLuminance(b);
+  return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
+}
+
+export function safeProfileAccent(value, theme = 'dark') {
+  const match = /^#([0-9a-f]{6})$/i.exec(String(value || ''));
+  if (!match) return theme === 'light' ? '#111111' : '#ffffff';
+
+  const target = theme === 'light' ? '#ffffff' : '#050505';
+  if (contrastRatio(value, target) >= 4.5) return value;
+
+  const rgb = [0, 2, 4].map((offset) => parseInt(match[1].slice(offset, offset + 2), 16));
+  const destination = theme === 'light' ? [0, 0, 0] : [255, 255, 255];
+  for (let step = 1; step <= 100; step += 1) {
+    const amount = step / 100;
+    const mixed = rgb.map((channel, index) => Math.round(channel + (destination[index] - channel) * amount));
+    const candidate = `#${mixed.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+    if (contrastRatio(candidate, target) >= 4.5) return candidate;
+  }
+  return theme === 'light' ? '#111111' : '#ffffff';
 }
 
 /** Lien cliquable pour un réseau (ou null). */

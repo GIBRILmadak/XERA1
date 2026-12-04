@@ -1,4 +1,5 @@
 const GIPHY_API_URL = 'https://api.giphy.com/v1/gifs';
+const PUBLIC_GIPHY_API_KEY = 'sGKfDJdooijPd6kTaze6iZaQgQWvggz2';
 
 function giphyUrl(value, gifOnly = false) {
   try {
@@ -29,9 +30,8 @@ export function normalizeGiphyGif(gif) {
   };
 }
 
-export async function fetchGiphyGifs(query = '', { signal, apiKey = import.meta.env?.VITE_GIPHY_API_KEY, fetchImpl = globalThis.fetch } = {}) {
+export async function fetchGiphyGifs(query = '', { signal, apiKey = import.meta.env?.VITE_GIPHY_API_KEY || PUBLIC_GIPHY_API_KEY, fetchImpl = globalThis.fetch } = {}) {
   const key = String(apiKey || '').trim();
-  if (!key) throw new Error('La recherche GIPHY n’est pas configurée. Ajoutez VITE_GIPHY_API_KEY à client/.env.local.');
 
   const term = String(query || '').trim();
   if (term.length > 50) throw new Error('La recherche GIPHY est limitée à 50 caractères.');

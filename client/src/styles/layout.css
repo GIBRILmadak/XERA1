@@ -2,6 +2,10 @@
 .app {
   min-height: 100dvh;
   background: var(--bg);
+  background-image:
+    radial-gradient(680px circle at 8% 8%, color-mix(in srgb, var(--profile-ambient-primary) 9%, transparent), transparent 62%),
+    radial-gradient(620px circle at 92% 18%, color-mix(in srgb, var(--profile-ambient-secondary) 7%, transparent), transparent 64%);
+  background-attachment: fixed;
 }
 
 .topbar {

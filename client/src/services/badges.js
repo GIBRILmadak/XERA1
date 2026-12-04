@@ -62,6 +62,7 @@ export function loadBadgeSets() {
 // ---------------------------------------------------------------- Plans
 
 const PLAN_NAMES = { standard: 'Standard', medium: 'Medium', pro: 'Pro' };
+const GIFT_STATUSES = new Set(['', 'active', 'gifted', 'offered', 'granted', 'admin_granted', 'complimentary']);
 
 /** Badge de plan affiché sur le profil (renderPlanBadge) : rien pour free. */
 export function planBadge(user) {

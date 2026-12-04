@@ -13,6 +13,14 @@ export function canUseProfileGifs(user) {
   return isPlanActive(user);
 }
 
+export function canUseAdvancedProfileCustomization(user) {
+  return canUseProfileGifs(user);
+}
+
+export function canUseProfileCustomization(user) {
+  return canUseAdvancedProfileCustomization(user);
+}
+
 export function isGifProfileMediaUrl(value) {
   const url = typeof value === 'string' ? value : value?.url;
   return /\.gif(?:[?#].*)?$/i.test(String(url || ''));

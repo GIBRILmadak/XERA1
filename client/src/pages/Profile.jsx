@@ -11,10 +11,10 @@ import { useUi } from '../contexts/UiContext';
 import { compact, displayName } from '../lib/format';
 import { NameBadges, ProfileBadges } from '../components/Badges';
 import { canReceiveSupport } from '../services/badges';
-import { canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
+import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { openSupport } from '../services/payments';
 import { userCertifications } from '../services/pages';
-import { SOCIALS, normalizePrefs, socialHref } from '../lib/profilePrefs';
+import { SOCIALS, normalizePrefs, safeProfileAccent, socialHref } from '../lib/profilePrefs';
 
 import SocialIcon from '../components/SocialIcon';
 import GitHubContributionGraph from '../components/GitHubContributionGraph';
@@ -130,7 +130,7 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
 export default function Profile() {
   const { id } = useParams();
   const { user, setUser } = useAuth();
-  const { toast } = useUi();
+  const { toast, theme: uiTheme } = useUi();
   const navigate = useNavigate();
   const [profile, setProfile] = useState(undefined);
   const [content, setContent] = useState(null);
@@ -276,7 +276,9 @@ export default function Profile() {
   const profileGifsEnabled = canUseProfileGifs(profile);
   const visibleAvatar = profileGifsEnabled || !isGifProfileMediaUrl(profile.avatar) ? profile.avatar : null;
   const visibleBanner = profileGifsEnabled || !isGifProfileMediaUrl(profile.banner) ? profile.banner : null;
-  const prefs = normalizePrefs(profile.profile_preferences);
+  const prefs = normalizePrefs(profile.profile_preferences, {
+    allowAdvanced: canUseAdvancedProfileCustomization(profile),
+  });
   const socials = SOCIALS.map(([k, label]) => [k, label, socialHref(k, profile.social_links?.[k])]).filter(([, , h]) => h);
   const hiddenForMe = !isMe && (prefs.privacy.visibility === 'private' || (prefs.privacy.visibility === 'followers' && !following));
 
@@ -294,8 +296,16 @@ export default function Profile() {
           </>
         }
       />
-      <main className="main">
-        <div className={`profile-cover is-${prefs.appearance.bannerStyle}`} style={{ '--pa': prefs.appearance.accent, '--ps': prefs.appearance.secondary }}>
+      <main
+        className={`main profile-page is-layout-${prefs.appearance.layout} is-panel-${prefs.appearance.panelStyle}`}
+        style={{
+          '--pa': prefs.appearance.accent,
+          '--ps': prefs.appearance.secondary,
+          '--pa-safe': safeProfileAccent(prefs.appearance.accent, uiTheme),
+          '--ps-safe': safeProfileAccent(prefs.appearance.secondary, uiTheme),
+        }}
+      >
+        <div className={`profile-cover is-${prefs.appearance.bannerStyle}`}>
           {visibleBanner && <img src={visibleBanner} alt="" />}
         </div>
         <div className="profile-id">
@@ -372,8 +382,8 @@ export default function Profile() {
           <GitHubContributionGraph
             userId={id}
             isOwner={isMe}
-            accent={prefs.appearance.accent}
-            secondary={prefs.appearance.secondary}
+            accent={safeProfileAccent(prefs.appearance.accent, uiTheme)}
+            secondary={safeProfileAccent(prefs.appearance.secondary, uiTheme)}
             panelStyle={prefs.appearance.panelStyle}
             graphStyle={prefs.appearance.githubGraphStyle}
           />
@@ -429,7 +439,7 @@ export default function Profile() {
           ))}
         </div>
 
-        <div style={{ marginTop: 16 }}>
+        <div className="profile-content" style={{ marginTop: 16 }}>
           {hiddenForMe ? (
             <EmptyState art="empty" icon="lock" title="Profil privé" text={prefs.privacy.visibility === 'followers' ? 'Suivez ce membre pour voir ses preuves et ses projets.' : 'Ce membre a choisi de garder son activité privée.'} />
           ) : tab === 'proofs' ? (
