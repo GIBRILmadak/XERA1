@@ -88,6 +88,35 @@ function NotFound() {
   );
 }
 
+function HorizontalWheelScroll() {
+  useEffect(() => {
+    const handleWheel = (event) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX !== 0 || event.deltaY === 0 || !event.cancelable) return;
+
+      let element = event.target instanceof Element ? event.target : event.target?.parentElement;
+      while (element && element !== document.body) {
+        const { overflowX } = window.getComputedStyle(element);
+        const maxScroll = element.scrollWidth - element.clientWidth;
+        if ((overflowX === 'auto' || overflowX === 'scroll') && maxScroll > 0) {
+          const canScroll = event.deltaY > 0 ? element.scrollLeft < maxScroll : element.scrollLeft > 0;
+          if (canScroll) {
+            const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+            element.scrollLeft = Math.max(0, Math.min(maxScroll, element.scrollLeft + event.deltaY * multiplier));
+            event.preventDefault();
+            return;
+          }
+        }
+        element = element.parentElement;
+      }
+    };
+
+    document.addEventListener('wheel', handleWheel, { passive: false });
+    return () => document.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  return null;
+}
+
 /** Retour de la connexion Google dans l'APK (com.xera.app://auth-callback). */
 function NativeAuthReturn() {
   const navigate = useNavigate();
@@ -132,6 +161,7 @@ export default function App() {
     <UiProvider>
       <AuthProvider>
         <BrowserRouter>
+          <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />
           <Routes>

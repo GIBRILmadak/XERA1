@@ -182,7 +182,50 @@ function requireValidSession(req, res, next) {
     next();
 }
 
-// Servir les fichiers statiques (root)
+// Rediriger les URLs HTML historiques vers les routes de l'application React.
+const legacyHtmlRoutes = {
+    "/index.html": "/",
+    "/app-legacy.html": "/",
+    "/login.html": "/connexion",
+    "/profile.html": "/profile",
+    "/profile-personal.html": "/profile",
+    "/messages.html": "/messages",
+    "/stream.html": "/stream",
+    "/create-stream.html": "/live/nouveau",
+    "/creator-dashboard.html": "/espace-createur",
+    "/analytics.html": "/statistiques",
+    "/commissions.html": "/partenaires",
+    "/credits.html": "/credits",
+    "/subscription-plans.html": "/abonnements",
+    "/premium-plans.html": "/abonnements",
+    "/kpay-payments.html": "/espace-createur",
+    "/verification.html": "/abonnements",
+    "/admin.html": "/admin",
+    "/badges-admin.html": "/badges-admin",
+    "/cgu.html": "/cgu",
+    "/privacy.html": "/privacy",
+    "/404.html": "/",
+    "/video.html": "/",
+    "/video-promo.html": "/",
+    "/video-promo-mobile.html": "/",
+};
+
+Object.entries(legacyHtmlRoutes).forEach(([legacyPath, reactPath]) => {
+    app.get(legacyPath, (req, res) => {
+        const queryIndex = req.originalUrl.indexOf("?");
+        const query = queryIndex === -1 ? "" : req.originalUrl.slice(queryIndex);
+        res.redirect(302, `${reactPath}${query}`);
+    });
+});
+
+// Servir le build React avant les fichiers historiques conservés pour leur logique.
+app.use(express.static(path.join(__dirname, "..", "client", "dist"), {
+    maxAge: CACHE_DURATION * 1000,
+    etag: true,
+    lastModified: true,
+}));
+
+// Servir les ressources historiques/API partagées.
 app.use(express.static(path.join(__dirname, '..'), {
     maxAge: CACHE_DURATION * 1000,
     etag: true,
@@ -1034,8 +1077,10 @@ app.use((req, res) => {
         });
     }
     
-    // Pour les routes HTML, servir index.html depuis la racine
-    res.sendFile(path.join(__dirname, '..', 'index.html'));
+    // Servir le shell React aux routes client-side inconnues.
+    const reactIndex = path.join(__dirname, "..", "client", "dist", "index.html");
+    if (fs.existsSync(reactIndex)) return res.sendFile(reactIndex);
+    return res.status(503).type("text/plain").send("L’application React n’est pas construite.");
 });
 
 // Démarrage du serveur

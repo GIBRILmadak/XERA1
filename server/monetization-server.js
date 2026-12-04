@@ -32,6 +32,7 @@ const {
     canViewContributionCalendar,
     fetchGitHubContributionCalendar,
 } = require("./github-contributions");
+const { searchOpenMapLocations } = require("./location-search");
 
 dotenv.config();
 
@@ -324,6 +325,7 @@ const GITHUB_CALENDAR_CACHE = new Map();
 const GITHUB_CALENDAR_CACHE_TTL_MS = 15 * 60 * 1000;
 const LOCATION_GEOCODE_CACHE = new Map();
 const LOCATION_GEOCODE_USER_COOLDOWN = new Map();
+const LOCATION_SEARCH_USER_COOLDOWN = new Map();
 let locationGeocodeQueue = Promise.resolve();
 let lastLocationGeocodeRequestAt = 0;
 
@@ -7981,6 +7983,57 @@ app.post("/api/app/location/reverse", async (req, res) => {
             success: false,
             code: String(error?.code || "LOCATION_LOOKUP_UNAVAILABLE"),
             error: error?.status ? error.message : "Impossible de proposer une localisation pour le moment. Vous pouvez saisir votre ville et votre province manuellement.",
+        });
+    }
+});
+
+app.post("/api/app/location/search", async (req, res) => {
+    try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res.status(authResult.error.status).json({
+                success: false,
+                error: authResult.error.message,
+            });
+        }
+
+        const query = String(req.body?.query || "").trim();
+        if (query.length < 3 || query.length > 120) {
+            return res.status(400).json({
+                success: false,
+                code: "INVALID_LOCATION_QUERY",
+                error: "Saisissez entre 3 et 120 caractères pour rechercher un lieu.",
+            });
+        }
+
+        const now = Date.now();
+        const previousRequestAt = LOCATION_SEARCH_USER_COOLDOWN.get(authResult.user.id) || 0;
+        if (now - previousRequestAt < 400) {
+            return res.status(429).json({
+                success: false,
+                code: "LOCATION_SEARCH_RATE_LIMITED",
+                error: "Patientez un instant avant une nouvelle recherche.",
+            });
+        }
+        LOCATION_SEARCH_USER_COOLDOWN.set(authResult.user.id, now);
+        if (LOCATION_SEARCH_USER_COOLDOWN.size > 1000) {
+            const expiredBefore = now - 400;
+            for (const [userId, requestedAt] of LOCATION_SEARCH_USER_COOLDOWN) {
+                if (requestedAt < expiredBefore) LOCATION_SEARCH_USER_COOLDOWN.delete(userId);
+            }
+        }
+
+        const locations = await searchOpenMapLocations(query);
+        return res.json({ success: true, data: locations });
+    } catch (error) {
+        const status = Number(error?.status) || 502;
+        if (status >= 500) {
+            console.warn("Profile location search unavailable:", error?.message || error);
+        }
+        return res.status(status).json({
+            success: false,
+            code: String(error?.code || "LOCATION_SEARCH_UNAVAILABLE"),
+            error: error?.status ? error.message : "Impossible de rechercher des lieux pour le moment.",
         });
     }
 });

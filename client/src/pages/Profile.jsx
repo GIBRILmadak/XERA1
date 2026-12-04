@@ -11,6 +11,7 @@ import { useUi } from '../contexts/UiContext';
 import { compact, displayName } from '../lib/format';
 import { NameBadges, ProfileBadges } from '../components/Badges';
 import { canReceiveSupport } from '../services/badges';
+import { canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { openSupport } from '../services/payments';
 import { userCertifications } from '../services/pages';
 import { SOCIALS, normalizePrefs, socialHref } from '../lib/profilePrefs';
@@ -20,11 +21,13 @@ import GitHubContributionGraph from '../components/GitHubContributionGraph';
 import {
   countUserContent,
   fetchFollowCounts,
+  fetchPendingArcCollabRequests,
   fetchUser,
   fetchUserArcs,
   fetchUserContent,
   isFollowing,
   openConversation,
+  respondToArcCollaboration,
   setFollow,
   updateProfile,
   uploadMedia,
@@ -34,6 +37,7 @@ import { PUBLIC_SITE } from '../services/api';
 function EditProfileSheet({ open, onClose, profile, onSaved }) {
   const { user } = useAuth();
   const { toast } = useUi();
+  const profileGifsEnabled = canUseProfileGifs(profile);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
 
@@ -44,6 +48,11 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
   async function pickAvatar(e) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!profileGifsEnabled && (file.type.toLowerCase() === 'image/gif' || /\.gif$/i.test(file.name || ''))) {
+      toast('info', 'GIF réservé aux abonnés Medium ou supérieurs', 'Un abonnement Medium, Pro ou Elite actif est nécessaire pour utiliser un GIF sur votre profil.');
+      e.target.value = '';
+      return;
+    }
     try {
       const { url } = await uploadMedia(user.id, file, 'avatars');
       setForm((f) => ({ ...f, avatar: url }));
@@ -77,13 +86,27 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
     <Sheet open={open} onClose={onClose} title="Modifier le profil">
       <form className="stack" onSubmit={save}>
         <label className="row" style={{ gap: 14, cursor: 'pointer' }}>
-          <Avatar user={{ ...profile, avatar: form.avatar }} size={64} />
+          <Avatar
+            user={{
+              ...profile,
+              avatar: profileGifsEnabled || !isGifProfileMediaUrl(form.avatar) ? form.avatar : null,
+            }}
+            size={64}
+          />
           <span className="btn btn--sm">
             <Icon name="photo_camera" /> Changer la photo
           </span>
-          <input type="file" accept="image/*" hidden onChange={pickAvatar} />
+          <input
+            type="file"
+            accept={profileGifsEnabled ? 'image/*' : 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif'}
+            hidden
+            onChange={pickAvatar}
+          />
         </label>
-        <AvatarGallery value={form.avatar} onPick={(url) => setForm((f) => ({ ...f, avatar: url }))} />
+        <AvatarGallery
+          value={profileGifsEnabled || !isGifProfileMediaUrl(form.avatar) ? form.avatar : null}
+          onPick={(url) => setForm((f) => ({ ...f, avatar: url }))}
+        />
         <div className="field">
           <label htmlFor="p-name">Nom</label>
           <input id="p-name" className="input" value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={60} />
@@ -115,34 +138,46 @@ export default function Profile() {
   const [counts, setCounts] = useState({ followers: 0, following: 0 });
   const [contentCount, setContentCount] = useState(0);
   const [certs, setCerts] = useState([]);
+  const [collabRequests, setCollabRequests] = useState([]);
+  const [collabBusy, setCollabBusy] = useState('');
   const [following, setFollowing] = useState(false);
   const [tab, setTab] = useState('proofs');
   const [editing, setEditing] = useState(false);
 
-  const isMe = user?.id === id;
+  const viewerId = user?.id;
+  const isMe = viewerId === id;
 
   useEffect(() => {
     let alive = true;
     setProfile(undefined);
     setContent(null);
+    setCollabRequests([]);
     (async () => {
       try {
         const p = await fetchUser(id);
         if (!alive) return;
         setProfile(p);
         if (!p) return;
-        const [c, a, n, b, f] = await Promise.all([
+        const requestPromise = viewerId === id
+          ? fetchPendingArcCollabRequests(id).catch((error) => {
+              if (alive) toast('error', 'Demandes indisponibles', error.message);
+              return [];
+            })
+          : Promise.resolve([]);
+        const [c, a, n, b, f, requests] = await Promise.all([
           fetchUserContent(id),
           fetchUserArcs(id),
           fetchFollowCounts(id),
           countUserContent(id),
-          user && user.id !== id ? isFollowing(user.id, id) : false,
+          viewerId && viewerId !== id ? isFollowing(viewerId, id) : false,
+          requestPromise,
         ]);
         if (!alive) return;
         setContent(c);
         setArcs(a);
         setCounts(n);
         setContentCount(b);
+        setCollabRequests(requests);
         userCertifications(id).then((c) => alive && setCerts(c)).catch(() => {});
         setFollowing(f);
       } catch {
@@ -152,7 +187,25 @@ export default function Profile() {
     return () => {
       alive = false;
     };
-  }, [id, user]);
+  }, [id, viewerId, toast]);
+
+  async function respondToCollabRequest(request, accept) {
+    setCollabBusy(request.id);
+    try {
+      await respondToArcCollaboration(request.id, user.id, accept);
+      setCollabRequests((list) => list.filter((item) => item.id !== request.id));
+      if (accept) {
+        setArcs(await fetchUserArcs(id));
+        toast('success', 'Collaboration acceptée', 'Le projet est maintenant accessible depuis votre profil.');
+      } else {
+        toast('info', 'Demande refusée');
+      }
+    } catch (error) {
+      toast('error', 'Action impossible', error.message);
+    } finally {
+      setCollabBusy('');
+    }
+  }
 
   async function toggleFollow() {
     if (!user) return navigate('/connexion');
@@ -220,6 +273,9 @@ export default function Profile() {
     );
 
   const wins = (content || []).filter((c) => c.state === 'success').length;
+  const profileGifsEnabled = canUseProfileGifs(profile);
+  const visibleAvatar = profileGifsEnabled || !isGifProfileMediaUrl(profile.avatar) ? profile.avatar : null;
+  const visibleBanner = profileGifsEnabled || !isGifProfileMediaUrl(profile.banner) ? profile.banner : null;
   const prefs = normalizePrefs(profile.profile_preferences);
   const socials = SOCIALS.map(([k, label]) => [k, label, socialHref(k, profile.social_links?.[k])]).filter(([, , h]) => h);
   const hiddenForMe = !isMe && (prefs.privacy.visibility === 'private' || (prefs.privacy.visibility === 'followers' && !following));
@@ -240,10 +296,10 @@ export default function Profile() {
       />
       <main className="main">
         <div className={`profile-cover is-${prefs.appearance.bannerStyle}`} style={{ '--pa': prefs.appearance.accent, '--ps': prefs.appearance.secondary }}>
-          {profile.banner && <img src={profile.banner} alt="" />}
+          {visibleBanner && <img src={visibleBanner} alt="" />}
         </div>
         <div className="profile-id">
-          <Avatar user={profile} size={92} />
+          <Avatar user={{ ...profile, avatar: visibleAvatar }} size={92} />
           {isMe && (
             <div className="profile-actions">
               <Button icon="edit" onClick={() => navigate('/reglages/profil')}>
@@ -334,6 +390,34 @@ export default function Profile() {
           </Link>
         )}
 
+        {isMe && collabRequests.length > 0 && (
+          <section className="card card--pad stack" aria-labelledby="collab-requests-title" style={{ marginTop: 18 }}>
+            <div className="section-title" style={{ margin: 0 }}>
+              <h2 id="collab-requests-title">Demandes de collaboration</h2>
+              <span className="muted">{collabRequests.length}</span>
+            </div>
+            {collabRequests.map((request) => (
+              <div key={request.id} className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                <div className="row grow" style={{ gap: 10, minWidth: 180 }}>
+                  <Avatar user={request.collaborator} size={38} />
+                  <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                    <Link to={`/u/${request.collaborator_id}`} className="strong">{request.collaborator?.name || 'Membre'}</Link>
+                    <span className="muted">Souhaite collaborer sur <Link to={`/arc/${request.arc_id}`}>{request.arc?.title || 'un projet'}</Link></span>
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  <Button size="sm" variant="primary" icon="check" loading={collabBusy === request.id} onClick={() => respondToCollabRequest(request, true)}>
+                    Accepter
+                  </Button>
+                  <Button size="sm" variant="ghost" icon="close" disabled={collabBusy === request.id} onClick={() => respondToCollabRequest(request, false)}>
+                    Refuser
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
         <div className="underline-tabs" role="tablist" style={{ marginTop: 18 }}>
           {[
             ['proofs', 'Preuves', content?.length],
@@ -369,7 +453,7 @@ export default function Profile() {
           ) : (
             <div className="arc-grid">
               {arcs.map((a) => (
-                <ArcCard key={a.id} arc={{ ...a, users: null }} showAuthor={false} />
+                <ArcCard key={a.id} arc={a} showAuthor={a._collabRole === 'collaborator'} />
               ))}
             </div>
           )}

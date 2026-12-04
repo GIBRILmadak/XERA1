@@ -55,7 +55,7 @@ icons/                  Ressources graphiques
 docs/screenshots/       Captures d’écran utilisées dans ce README
 ```
 
-Le dépôt contient aussi des pages et scripts historiques à sa racine. Le client React situé dans `client/` est l’application web actuelle.
+Le dépôt contient encore les pages et scripts historiques à sa racine pour conserver les intégrations partagées. Les anciennes URL `.html` redirigent vers les routes React ; le client situé dans `client/` est l’application web actuelle.
 
 ## Lancer le client en local
 
@@ -74,6 +74,10 @@ VITE_DEMO=1 npm run dev
 ```
 
 Le mode démo est réservé au développement et ne remplace pas une configuration Supabase de production.
+
+### GIF de profil
+
+Les utilisateurs Medium, Pro ou Elite actifs peuvent choisir un GIF tendance ou rechercher sur GIPHY pour leur avatar et leur bannière. Pour activer cette recherche en local, demandez une clé API publique sur [GIPHY Developers](https://developers.giphy.com/), copiez `client/.env.example` vers `client/.env.local`, puis renseignez `VITE_GIPHY_API_KEY`. Redémarrez Vite après configuration. Cette clé est envoyée au navigateur et n’est pas un secret serveur. Les GIF importés sont limités à 8 Mo.
 
 ### Construire et vérifier le client
 
@@ -97,7 +101,7 @@ npm run api
 
 Les intégrations disponibles sont GitHub, Notion, Google Cloud, Discord, GitLab et Linear. Configurez les variables `*_CLIENT_ID` et `*_CLIENT_SECRET` du fournisseur dans `.env`; enregistrez son callback `{OAUTH_CALLBACK_BASE_URL}/api/auth/<outil>/callback`. Discord ne lit que l’identité, GitLab ne synchronise que des dépôts publics et les mises à jour Linear restent privées par défaut. La synchronisation Figma est désactivée.
 
-Appliquez les migrations SQL dans l’ordre chronologique, notamment `sql/20261202220000_github_activity_visibility.sql` et `sql/20261203100000_external_oauth_account_metadata.sql`. Le calendrier GitHub public ne révèle que des volumes agrégés; le profil permet de le masquer.
+Appliquez les migrations SQL dans l’ordre chronologique, notamment `sql/20261202220000_github_activity_visibility.sql`, `sql/20261203100000_external_oauth_account_metadata.sql`, `sql/20261203120000_arc_collaboration_rls.sql`, `sql/20261204120000_profile_gif_subscription_guard.sql` et `sql/20261204140000_profile_gif_active_subscription.sql`. Cette dernière exige un abonnement Medium, Pro ou Elite actif (ou en période de grâce) pour téléverser ou enregistrer un GIF d’avatar ou de bannière.
 
 Certains écrans ou intégrations peuvent également nécessiter les migrations SQL correspondantes et la configuration de leurs fournisseurs externes.
 

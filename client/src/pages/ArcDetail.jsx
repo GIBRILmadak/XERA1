@@ -8,7 +8,19 @@ import { Avatar, Badge, Button, CardSkeleton, EmptyState, IconLink, Sheet, UserN
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { ARC_STAGES, ARC_STATUS, stageLabel } from '../lib/format';
-import { deleteArc, fetchArc, fetchArcContent, fetchArcValidations, milestoneList, updateArc, validateMilestone } from '../services/data';
+import {
+  deleteArc,
+  fetchArc,
+  fetchArcCollaborationStatus,
+  fetchArcCollaborators,
+  fetchArcContent,
+  fetchArcValidations,
+  leaveArcCollaboration,
+  milestoneList,
+  requestArcCollaboration,
+  updateArc,
+  validateMilestone,
+} from '../services/data';
 import { syncQueue } from '../services/fata';
 
 /** Modifier un ARC (mêmes champs que l'ancienne interface) ou le supprimer. */
@@ -168,6 +180,10 @@ export default function ArcDetail() {
   const [sheet, setSheet] = useState(false);
   const [viewer, setViewer] = useState(null);
   const [editArc, setEditArc] = useState(false);
+  const [collabStatus, setCollabStatus] = useState(null);
+  const [collaborators, setCollaborators] = useState([]);
+  const [collabBusy, setCollabBusy] = useState(false);
+  const { toast } = useUi();
 
   const load = useCallback(async () => {
     try {
@@ -175,10 +191,25 @@ export default function ArcDetail() {
       setArc(a);
       setProofs(p);
       setValidations(v);
-    } catch {
+    } catch (error) {
       setArc(null);
+      toast('error', 'Projet indisponible', error.message);
+      return;
     }
-  }, [id]);
+
+    try {
+      const [status, members] = await Promise.all([
+        fetchArcCollaborationStatus(id, user?.id),
+        fetchArcCollaborators(id),
+      ]);
+      setCollabStatus(status);
+      setCollaborators(members);
+    } catch (error) {
+      setCollabStatus(null);
+      setCollaborators([]);
+      toast('error', 'Collaboration indisponible', error.message);
+    }
+  }, [id, user?.id, toast]);
 
   useEffect(() => {
     load();
@@ -204,11 +235,35 @@ export default function ArcDetail() {
     );
 
   const isOwner = user?.id === arc.user_id;
+  const isCollaborator = collabStatus === 'accepted';
+  const canContribute = isOwner || isCollaborator;
   const milestones = milestoneList(arc);
   const validatedIds = new Set(validations.map((v) => v.content_id));
   const doneCount = Math.min(arc.validated ?? new Set(validations.filter((v) => v.validation_type === 'self_reported').map((v) => v.content_id)).size, milestones.length);
   const status = ARC_STATUS[arc.status] || ARC_STATUS.in_progress;
   const wins = proofs.filter((p) => p.state === 'success').length;
+
+  async function changeCollaboration(action) {
+    if (!user) return;
+    if (action === 'leave' && !window.confirm('Quitter la collaboration sur ce projet ?')) return;
+    setCollabBusy(true);
+    try {
+      if (action === 'request') {
+        const status = await requestArcCollaboration(arc.id, arc.user_id, user.id);
+        setCollabStatus(status);
+        toast(status === 'accepted' ? 'info' : 'success', status === 'accepted' ? 'Déjà collaborateur' : 'Demande envoyée');
+      } else {
+        await leaveArcCollaboration(arc.id, user.id);
+        setCollabStatus('left');
+        setCollaborators((members) => members.filter((member) => member.id !== user.id));
+        toast('info', 'Collaboration quittée', 'Vous ne recevrez plus les mises à jour de ce projet.');
+      }
+    } catch (error) {
+      toast('error', 'Action impossible', error.message);
+    } finally {
+      setCollabBusy(false);
+    }
+  }
 
   return (
     <>
@@ -216,10 +271,10 @@ export default function ArcDetail() {
         back
         title={arc.title}
         actions={
-          isOwner && (
+          (isOwner || isCollaborator) && (
             <>
-              <IconLink to={`/creer/preuve?arc=${arc.id}`} icon="add_photo_alternate" label="Ajouter une preuve" />
-              <button className="icon-btn" onClick={() => setEditArc(true)} aria-label="Modifier le projet"><Icon name="edit" /></button>
+              {canContribute && <IconLink to={`/creer/preuve?arc=${arc.id}`} icon="add_photo_alternate" label="Ajouter une preuve" />}
+              {isOwner && <button className="icon-btn" onClick={() => setEditArc(true)} aria-label="Modifier le projet"><Icon name="edit" /></button>}
             </>
           )
         }
@@ -248,6 +303,48 @@ export default function ArcDetail() {
         </div>
 
         {arc.description && <p style={{ color: 'var(--text-2)', marginTop: 16, whiteSpace: 'pre-line' }}>{arc.description}</p>}
+
+        {!isOwner && user && (
+          <section className="card card--pad stack" aria-label="Collaboration" style={{ marginTop: 18 }}>
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+              <div className="stack" style={{ gap: 3 }}>
+                <strong>{isCollaborator ? 'Vous collaborez sur ce projet' : collabStatus === 'pending' ? 'Demande en attente' : 'Rejoindre le projet'}</strong>
+                <span className="muted">
+                  {isCollaborator
+                    ? 'Vous pouvez publier des preuves dans ce parcours.'
+                    : collabStatus === 'pending'
+                      ? 'Le propriétaire doit accepter votre demande.'
+                      : 'Demandez au propriétaire de contribuer à ce parcours.'}
+                </span>
+              </div>
+              {isCollaborator ? (
+                <Button variant="ghost" className="btn--danger" icon="logout" loading={collabBusy} onClick={() => changeCollaboration('leave')}>
+                  Quitter
+                </Button>
+              ) : collabStatus === 'pending' ? (
+                <Badge tone="warning" icon="schedule">En attente</Badge>
+              ) : (
+                <Button variant="primary" icon="handshake" loading={collabBusy} onClick={() => changeCollaboration('request')}>
+                  Demander à collaborer
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {collaborators.length > 0 && (
+          <section className="stack" aria-label="Collaborateurs" style={{ marginTop: 18 }}>
+            <h2 className="section-title">Collaborateurs</h2>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+              {collaborators.map((member) => (
+                <Link key={member.id} to={`/u/${member.id}`} className="row card card--pad" style={{ gap: 9, padding: '8px 12px' }}>
+                  <Avatar user={member} size={30} />
+                  <UserName user={member} />
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div className="stats" style={{ marginTop: 18 }}>
           <div className="stat"><strong>{proofs.length}</strong><span>Preuves</span></div>
@@ -288,7 +385,7 @@ export default function ArcDetail() {
             icon="photo_camera"
             title="Pas encore de preuve"
             text={isOwner ? 'Publiez votre première preuve pour lancer le parcours.' : 'Le parcours de ce projet commence bientôt.'}
-            action={isOwner && <Link to={`/creer/preuve?arc=${arc.id}`} className="btn btn--primary"><Icon name="add" /> Publier une preuve</Link>}
+            action={canContribute && <Link to={`/creer/preuve?arc=${arc.id}`} className="btn btn--primary"><Icon name="add" /> Publier une preuve</Link>}
           />
         ) : (
           proofs.map((p, i) => <ContentCard key={p.id} content={{ ...p, arcs: null }} index={i} milestone={validatedIds.has(p.id)} allowValidation />)

@@ -184,19 +184,26 @@ export async function compressVideo(file, { maxBytes = LIMITS.videoMaxBytes, onP
  * Prépare un fichier avant envoi : vérifie le type, applique les limites et
  * compresse si besoin. Renvoie { file, kind, compressed }.
  */
-export async function prepareUpload(file, { folder = 'content', onProgress } = {}) {
+export async function prepareUpload(file, { folder = 'content', onProgress, preserveOriginal = false } = {}) {
   if (!file) throw new Error('Aucun fichier choisi.');
   const isVideo = file.type.startsWith('video/');
   const isImage = file.type.startsWith('image/');
   if (!isImage && !isVideo) throw new Error('Utilisez une photo ou une vidéo.');
   if (file.size > LIMITS.inputMaxBytes) throw new Error(`Fichier beaucoup trop lourd (${formatBytes(file.size)}).`);
 
+  if (isImage && file.type === 'image/svg+xml') throw new Error('Les images SVG ne sont pas acceptées.');
+  if (preserveOriginal) {
+    if (file.size > LIMITS.videoMaxBytes) {
+      throw new Error(`Ce média doit être conservé sans modification et dépasse la limite de ${formatBytes(LIMITS.videoMaxBytes)}. Réduisez-le ou exportez une version plus légère en préservant ses Content Credentials.`);
+    }
+    return { file, kind: isVideo ? 'video' : 'image', compressed: false };
+  }
+
   if (isImage) {
     if (file.type === 'image/gif') {
       if (file.size > LIMITS.gifMaxBytes) throw new Error(`GIF trop lourd (${formatBytes(file.size)}, maximum ${formatBytes(LIMITS.gifMaxBytes)}).`);
       return { file, kind: 'image', compressed: false };
     }
-    if (file.type === 'image/svg+xml') throw new Error('Les images SVG ne sont pas acceptées.');
     const out = await compressImage(file, { folder });
     return { file: out, kind: 'image', compressed: out !== file };
   }

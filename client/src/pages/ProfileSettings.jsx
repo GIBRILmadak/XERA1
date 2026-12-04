@@ -6,6 +6,8 @@ import Art from '../components/Illustrations';
 import MediaPicker from '../components/MediaPicker';
 import AvatarGallery from '../components/AvatarGallery';
 import SocialIcon from '../components/SocialIcon';
+import LocationSearch from '../components/LocationSearch';
+import GiphyPicker from '../components/GiphyPicker';
 import { Avatar, Button, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
@@ -14,8 +16,10 @@ import { apiFetch } from '../services/api';
 import { updateProfile } from '../services/data';
 import { setBlocked } from '../services/dm';
 import { USER_BADGE_COLUMNS } from '../services/badges';
+import { canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { DEMO } from '../services/demo';
 import { PROFILE_THEMES, SOCIALS, normalizePrefs } from '../lib/profilePrefs';
+import { defaultLocationVisibility, locationFieldsForSave } from '../lib/profileLocation';
 
 const SECTIONS = [
   ['identity', 'badge', 'Identité'],
@@ -73,9 +77,12 @@ export default function ProfileSettings() {
   const navigate = useNavigate();
   const location = useLocation();
   const [tab, setTab] = useState('identity');
+  const [giphyTarget, setGiphyTarget] = useState(null);
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
+  const [locationLoaded, setLocationLoaded] = useState(DEMO);
+  const [locationSearchPending, setLocationSearchPending] = useState(false);
   const [githubConnected, setGithubConnected] = useState(null);
   const [githubConnectBusy, setGithubConnectBusy] = useState(false);
   const [githubStatusError, setGithubStatusError] = useState('');
@@ -129,7 +136,7 @@ export default function ProfileSettings() {
       location_city: user.location_city || '',
       location_province: user.location_province || '',
       location_country: user.location_country || '',
-      location_visible: user.location_visible === true,
+      location_visible: defaultLocationVisibility(user.location_visible),
       avatar: user.avatar ? { url: user.avatar } : null,
       banner: user.banner ? { url: user.banner } : null,
       account_subtype: ['recruiter', 'investor'].includes(String(user.account_subtype || '').toLowerCase()) ? String(user.account_subtype).toLowerCase() : 'fan',
@@ -141,27 +148,39 @@ export default function ProfileSettings() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!userId || DEMO) return undefined;
+    if (!userId) return undefined;
+    if (DEMO) {
+      setLocationLoaded(true);
+      return undefined;
+    }
     let active = true;
+    setLocationLoaded(false);
     supabase
       .from('profile_locations')
       .select('city, province, country, visible')
       .eq('user_id', userId)
       .maybeSingle()
-      .then(({ data }) => {
-        if (!active || !data) return;
-        setF((current) => current ? {
-          ...current,
-          location_city: data.city || '',
-          location_province: data.province || '',
-          location_country: data.country || '',
-          location_visible: data.visible === true,
-        } : current);
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) throw error;
+        if (data) {
+          setF((current) => current ? {
+            ...current,
+            location_city: data.city || '',
+            location_province: data.province || '',
+            location_country: data.country || '',
+            location_visible: defaultLocationVisibility(data.visible),
+          } : current);
+        }
+        setLocationLoaded(true);
+      })
+      .catch((error) => {
+        if (active) toast('error', 'Préférence de localisation indisponible', error.message || 'Réessayez dans un instant.');
       });
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [userId, toast]);
 
   useEffect(() => {
     if (tab === 'blocked' && blocked === null && !DEMO) {
@@ -204,11 +223,8 @@ export default function ProfileSettings() {
   }
 
   async function save() {
+    if (!locationLoaded) return toast('error', 'Préférence de localisation en cours de chargement', 'Réessayez dans un instant.');
     if (!f.name.trim()) return toast('error', 'Nom requis');
-    if (f.location_visible && !f.location_city.trim() && !f.location_province.trim() && !f.location_country.trim()) {
-      setTab('location');
-      return toast('error', 'Localisation manquante', 'Ajoutez un pays, une ville ou une province avant de l’afficher.');
-    }
     setBusy(true);
     try {
       const socials = Object.fromEntries(Object.entries(f.social_links).map(([k, v]) => [k, String(v || '').trim()]).filter(([, v]) => v));
@@ -216,10 +232,7 @@ export default function ProfileSettings() {
         name: f.name.trim(),
         title: f.title.trim() || null,
         bio: f.bio.trim() || null,
-        location_city: f.location_city.trim() || null,
-        location_province: f.location_province.trim() || null,
-        location_country: f.location_country.trim() || null,
-        location_visible: f.location_visible,
+        ...locationFieldsForSave(f),
         avatar: f.avatar?.url || null,
         banner: f.banner?.url || null,
         account_subtype: f.account_subtype,
@@ -302,10 +315,13 @@ export default function ProfileSettings() {
   if (!f) return null;
   const a = f.prefs.appearance;
   const p = f.prefs.privacy;
+  const profileGifsEnabled = canUseProfileGifs(user);
+  const visibleAvatarMedia = profileGifsEnabled || !isGifProfileMediaUrl(f.avatar) ? f.avatar : null;
+  const visibleBannerMedia = profileGifsEnabled || !isGifProfileMediaUrl(f.banner) ? f.banner : null;
 
   return (
     <>
-      <TopBar back title="Modifier mon profil" actions={<Button size="sm" variant="primary" loading={busy} onClick={save}>Enregistrer</Button>} />
+      <TopBar back title="Modifier mon profil" actions={<Button size="sm" variant="primary" loading={busy} disabled={!locationLoaded || locationSearchPending || locationBusy} onClick={save}>Enregistrer</Button>} />
       <main className="main main--wide">
         <div className="ps-layout">
           <nav className="ps-nav chip-row" aria-label="Rubriques">
@@ -321,8 +337,8 @@ export default function ProfileSettings() {
             {tab === 'identity' && (
               <>
                 <div className="ps-preview" style={{ '--pa': a.accent, '--ps': a.secondary }}>
-                  <div className={`ps-preview-banner is-${a.bannerStyle}`}>{f.banner?.url && <img src={f.banner.url} alt="" />}</div>
-                  <Avatar user={{ name: f.name, avatar: f.avatar?.url }} size={72} />
+                  <div className={`ps-preview-banner is-${a.bannerStyle}`}>{visibleBannerMedia?.url && <img src={visibleBannerMedia.url} alt="" />}</div>
+                  <Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={72} />
                   <strong>{f.name || 'Votre nom'}</strong>
                   <span className="muted">{f.title || 'Votre titre'}</span>
                   {f.location_visible && (f.location_city || f.location_province || f.location_country) && (
@@ -330,10 +346,23 @@ export default function ProfileSettings() {
                   )}
                 </div>
                 <div className="ps-two">
-                  <div className="field"><span className="field-label">Photo de profil</span><MediaPicker value={f.avatar} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" /></div>
-                  <div className="field"><span className="field-label">Bannière</span><MediaPicker value={f.banner} onChange={(v) => setF({ ...f, banner: v })} folder="banners" label="Changer la bannière" /></div>
+                  <div className="field">
+                    <span className="field-label">Photo de profil</span>
+                    <MediaPicker value={visibleAvatarMedia} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" allowGif={profileGifsEnabled} />
+                    {profileGifsEnabled && <Button size="sm" variant="ghost" icon="movie" onClick={() => setGiphyTarget('avatar')}>Choisir un GIF GIPHY</Button>}
+                  </div>
+                  <div className="field">
+                    <span className="field-label">Bannière</span>
+                    <MediaPicker value={visibleBannerMedia} onChange={(v) => setF({ ...f, banner: v })} folder="banners" label="Changer la bannière" allowGif={profileGifsEnabled} />
+                    {profileGifsEnabled && <Button size="sm" variant="ghost" icon="movie" onClick={() => setGiphyTarget('banner')}>Choisir un GIF GIPHY</Button>}
+                  </div>
                 </div>
-                <AvatarGallery value={f.avatar?.url} onPick={(url) => setF({ ...f, avatar: { url, type: 'image' } })} />
+                <p className="muted ps-gif-note">
+                  {profileGifsEnabled
+                    ? 'Les GIF animés GIPHY ou importés sont disponibles avec un abonnement Medium, Pro ou Elite actif. Les GIF importés sont limités à 8 Mo.'
+                    : <>Les GIF animés sont réservés aux abonnements Medium, Pro ou Elite actifs. <Link to="/abonnements">Découvrir les abonnements</Link>.</>}
+                </p>
+                <AvatarGallery value={visibleAvatarMedia?.url} onPick={(url) => setF({ ...f, avatar: { url, type: 'image' } })} />
                 <div className="field"><label htmlFor="ps-name">Nom d’affichage</label><input id="ps-name" className="input" value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
                 <div className="field"><label htmlFor="ps-title">Titre / rôle</label><input id="ps-title" className="input" value={f.title} maxLength={80} placeholder="Ex. Développeuse mobile · Goma" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
                 <div className="field"><label htmlFor="ps-bio">Bio</label><textarea id="ps-bio" className="textarea" value={f.bio} maxLength={400} onChange={(e) => setF({ ...f, bio: e.target.value })} /><span className="hint">{f.bio.length}/400</span></div>
@@ -345,35 +374,36 @@ export default function ProfileSettings() {
                 <div>
                   <span className="field-label">Votre zone professionnelle</span>
                   <p className="muted" style={{ marginTop: 6, fontSize: 13 }}>
-                    Ajoutez votre pays, votre ville et votre province. Les Pages Pro peuvent vous trouver dans cette zone si vous activez l’affichage.
+                    Ajoutez votre pays, votre ville et votre province. Les Pages Pro peuvent vous trouver dans cette zone lorsque l’affichage est activé.
                   </p>
                 </div>
-                <div className="ps-two">
-                  <div className="field">
-                    <label htmlFor="location-city">Ville</label>
-                    <input id="location-city" className="input" value={f.location_city} maxLength={80} placeholder="Ex. Goma" onChange={(e) => setF({ ...f, location_city: e.target.value })} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="location-province">Province / région</label>
-                    <input id="location-province" className="input" value={f.location_province} maxLength={80} placeholder="Ex. Nord-Kivu" onChange={(e) => setF({ ...f, location_province: e.target.value })} />
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="location-country">Pays</label>
-                  <input id="location-country" className="input" value={f.location_country} maxLength={80} placeholder="Ex. République démocratique du Congo" onChange={(e) => setF({ ...f, location_country: e.target.value })} />
-                </div>
-                <div className="row" style={{ flexWrap: 'wrap' }}>
+                <LocationSearch
+                  value={{ city: f.location_city, province: f.location_province, country: f.location_country }}
+                  onPendingChange={setLocationSearchPending}
+                  disabled={locationBusy}
+                  onSelect={(place) => setF((current) => ({
+                    ...current,
+                    location_city: place.city || '',
+                    location_province: place.province || '',
+                    location_country: place.country || '',
+                  }))}
+                  onClear={() => setF((current) => ({
+                    ...current,
+                    location_city: '',
+                    location_province: '',
+                    location_country: '',
+                    location_visible: false,
+                  }))}
+                />
+                <div className="row ps-location-actions">
                   <Button icon="my_location" loading={locationBusy} onClick={suggestCurrentLocation}>Utiliser ma position pour suggérer ma zone</Button>
-                  {(f.location_city || f.location_province || f.location_country) && (
-                    <Button variant="ghost" icon="delete" disabled={locationBusy} onClick={() => setF({ ...f, location_city: '', location_province: '', location_country: '', location_visible: false })}>Effacer</Button>
-                  )}
                 </div>
                 <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
                   Après votre accord dans le navigateur, une position approximative est envoyée à OpenStreetMap pour suggérer votre zone. Les coordonnées GPS ne sont pas conservées.
                 </p>
                 <Toggle
                   label="Afficher mon pays, ma ville et ma province sur mon profil"
-                  hint="Cette option contrôle aussi votre présence dans les recherches régionales des Pages Pro. Vos coordonnées GPS ne sont jamais enregistrées."
+                  hint="Activée par défaut si aucune préférence n’est enregistrée. Cette option contrôle aussi les recherches régionales des Pages Pro. Vos coordonnées GPS ne sont jamais enregistrées."
                   value={f.location_visible}
                   onChange={(value) => {
                     if (value && !f.location_city.trim() && !f.location_province.trim() && !f.location_country.trim()) {
@@ -383,7 +413,7 @@ export default function ProfileSettings() {
                   }}
                 />
                 <p className="muted" style={{ fontSize: 12 }}>
-                  Les suggestions de zone utilisent OpenStreetMap. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>© OpenStreetMap contributors</a>.
+                  Suggestions par Photon à partir des données OpenStreetMap. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>© OpenStreetMap contributors</a>.
                 </p>
               </div>
             )}
@@ -565,7 +595,7 @@ export default function ProfileSettings() {
           </section>
         </div>
         <div className="row ps-footer">
-          <Button variant="primary" size="lg" loading={busy} icon="save" onClick={save}>Enregistrer les modifications</Button>
+          <Button variant="primary" size="lg" loading={busy} disabled={!locationLoaded || locationSearchPending || locationBusy} icon="save" onClick={save}>Enregistrer les modifications</Button>
           <Button
             variant="ghost"
             className="btn--danger"
@@ -579,6 +609,16 @@ export default function ProfileSettings() {
           </Button>
         </div>
       </main>
+      {giphyTarget && (
+        <GiphyPicker
+          targetLabel={giphyTarget === 'avatar' ? 'la photo de profil' : 'la bannière'}
+          onClose={() => setGiphyTarget(null)}
+          onSelect={(gif) => {
+            setF((current) => current ? { ...current, [giphyTarget]: { url: gif.gifUrl, type: 'image', source: 'giphy' } } : current);
+            setGiphyTarget(null);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -9,6 +9,7 @@ import { USER_BADGE_COLUMNS } from './badges';
 import {
   DEMO,
   demoArcs,
+  demoArcCollaborations,
   demoContent,
   demoMe,
   demoNotifications,
@@ -16,10 +17,13 @@ import {
 } from './demo';
 
 const CONTENT_COLUMNS =
-  `id, user_id, author_id, author_type, page_id, arc_id, day_number, type, state, title, description, media_url, media_urls, views, encouragements_count, tags, metadata, is_validated_pro, created_at, page:professional_pages!content_page_id_fkey(id, name, slug, avatar_url, is_verified), validator:professional_pages!content_validated_by_page_id_fkey(id, name, slug), users(${USER_BADGE_COLUMNS}, title, momentum_score), arcs(id, title, status, user_id, stage_level, opportunity_intents)`;
+  `id, user_id, author_id, author_type, page_id, arc_id, day_number, type, state, title, description, media_url, media_urls, views, encouragements_count, tags, metadata, is_validated_pro, created_at, page:professional_pages!content_page_id_fkey(id, name, slug, avatar_url, is_verified), validator:professional_pages!content_validated_by_page_id_fkey(id, name, slug), users(${USER_BADGE_COLUMNS}, title, momentum_score), arcs(id, title, status, user_id, stage_level, opportunity_intents, users(id, name, avatar))`;
 
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 let demoNotificationsRead = false;
+const arcCollaboratorCache = new Map();
+const arcCollaboratorQueue = new Map();
+let arcCollaboratorTimer;
 
 function unwrap({ data, error }) {
   if (error) throw error;
@@ -177,16 +181,236 @@ async function attachValidated(arcs) {
 }
 
 export async function fetchUserArcs(userId) {
-  if (DEMO) return demoArcs.filter((a) => a.user_id === userId);
-  const arcs =
+  if (DEMO) {
+    const owned = demoArcs.filter((a) => a.user_id === userId).map((a) => ({ ...a, _collabRole: 'owner' }));
+    const shared = demoArcCollaborations
+      .filter((c) => c.collaborator_id === userId && c.status === 'accepted')
+      .map((c) => demoArcs.find((a) => a.id === c.arc_id))
+      .filter(Boolean)
+      .filter((a) => !owned.some((ownedArc) => ownedArc.id === a.id))
+      .map((a) => ({ ...a, _collabRole: 'collaborator' }));
+    return [...owned, ...shared];
+  }
+  const owned =
     unwrap(
       await supabase
         .from('arcs')
-        .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at')
+        .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
         .eq('user_id', userId)
         .order('created_at', { ascending: false }),
     ) || [];
-  return attachValidated(arcs);
+  const collaborations = unwrap(
+    await supabase
+      .from('arc_collaborations')
+      .select('arc_id')
+      .eq('collaborator_id', userId)
+      .eq('status', 'accepted'),
+  ) || [];
+  const sharedIds = [...new Set(collaborations.map((c) => c.arc_id).filter(Boolean))]
+    .filter((arcId) => !owned.some((a) => a.id === arcId));
+  const shared = sharedIds.length
+    ? unwrap(
+        await supabase
+          .from('arcs')
+          .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
+          .in('id', sharedIds)
+          .order('created_at', { ascending: false }),
+      ) || []
+    : [];
+  return attachValidated([
+    ...owned.map((arc) => ({ ...arc, _collabRole: 'owner' })),
+    ...shared.map((arc) => ({ ...arc, _collabRole: 'collaborator' })),
+  ]);
+}
+
+export async function fetchArcCollaborationStatus(arcId, userId) {
+  if (!arcId || !userId) return null;
+  if (DEMO) {
+    return demoArcCollaborations.find((c) => c.arc_id === arcId && c.collaborator_id === userId)?.status || null;
+  }
+  const row = unwrap(
+    await supabase
+      .from('arc_collaborations')
+      .select('status')
+      .eq('arc_id', arcId)
+      .eq('collaborator_id', userId)
+      .maybeSingle(),
+  );
+  return row?.status || null;
+}
+
+function scheduleArcCollaboratorFetch() {
+  if (arcCollaboratorTimer) return;
+  arcCollaboratorTimer = setTimeout(async () => {
+    arcCollaboratorTimer = null;
+    const queued = new Map(arcCollaboratorQueue);
+    arcCollaboratorQueue.clear();
+    const arcIds = [...queued.keys()];
+    try {
+      const rows = unwrap(
+        await supabase
+          .from('arc_collaborations')
+          .select('arc_id, collaborator_id')
+          .in('arc_id', arcIds)
+          .eq('status', 'accepted'),
+      ) || [];
+      const collaboratorIds = [...new Set(rows.map((row) => row.collaborator_id).filter(Boolean))];
+      const users = collaboratorIds.length
+        ? unwrap(await supabase.from('users').select('id, name, avatar').in('id', collaboratorIds)) || []
+        : [];
+      const usersById = new Map(users.map((user) => [user.id, user]));
+      const byArc = new Map(arcIds.map((id) => [id, []]));
+      rows.forEach((row) => {
+        const user = usersById.get(row.collaborator_id);
+        if (user) byArc.get(row.arc_id)?.push(user);
+      });
+      arcIds.forEach((id) => {
+        const members = byArc.get(id) || [];
+        arcCollaboratorCache.set(id, members);
+        queued.get(id).forEach(({ resolve }) => resolve(members));
+      });
+    } catch (error) {
+      console.error('Erreur chargement des collaborateurs du fil:', error);
+      queued.forEach((waiters) => waiters.forEach(({ reject }) => reject(error)));
+    }
+    if (arcCollaboratorQueue.size) scheduleArcCollaboratorFetch();
+  }, 30);
+}
+
+function invalidateArcCollaborators(arcId) {
+  if (arcId) arcCollaboratorCache.delete(arcId);
+}
+
+export async function fetchArcCollaborators(arcId) {
+  if (!arcId) return [];
+  if (DEMO) {
+    const ids = demoArcCollaborations
+      .filter((c) => c.arc_id === arcId && c.status === 'accepted')
+      .map((c) => c.collaborator_id);
+    return demoUsers.filter((u) => ids.includes(u.id));
+  }
+  if (arcCollaboratorCache.has(arcId)) return arcCollaboratorCache.get(arcId);
+  return new Promise((resolve, reject) => {
+    const waiters = arcCollaboratorQueue.get(arcId) || [];
+    waiters.push({ resolve, reject });
+    arcCollaboratorQueue.set(arcId, waiters);
+    scheduleArcCollaboratorFetch();
+  });
+}
+
+export async function fetchPendingArcCollabRequests(ownerId) {
+  if (!ownerId) return [];
+  if (DEMO) {
+    return demoArcCollaborations
+      .filter((c) => c.owner_id === ownerId && c.status === 'pending')
+      .map((c) => ({
+        ...c,
+        arc: demoArcs.find((a) => a.id === c.arc_id),
+        collaborator: demoUsers.find((u) => u.id === c.collaborator_id),
+      }));
+  }
+  const rows = unwrap(
+    await supabase
+      .from('arc_collaborations')
+      .select('id, arc_id, collaborator_id, created_at')
+      .eq('owner_id', ownerId)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false }),
+  ) || [];
+  if (!rows.length) return [];
+  const arcIds = [...new Set(rows.map((r) => r.arc_id).filter(Boolean))];
+  const collaboratorIds = [...new Set(rows.map((r) => r.collaborator_id).filter(Boolean))];
+  const [arcs, users] = await Promise.all([
+    arcIds.length ? supabase.from('arcs').select('id, title').in('id', arcIds) : Promise.resolve({ data: [] }),
+    collaboratorIds.length ? supabase.from('users').select('id, name, avatar').in('id', collaboratorIds) : Promise.resolve({ data: [] }),
+  ]);
+  if (arcs.error) throw arcs.error;
+  if (users.error) throw users.error;
+  const arcById = new Map((arcs.data || []).map((a) => [a.id, a]));
+  const userById = new Map((users.data || []).map((u) => [u.id, u]));
+  return rows.map((row) => ({
+    ...row,
+    arc: arcById.get(row.arc_id) || null,
+    collaborator: userById.get(row.collaborator_id) || null,
+  }));
+}
+
+export async function requestArcCollaboration(arcId, ownerId, collaboratorId) {
+  if (!arcId || !ownerId || !collaboratorId || ownerId === collaboratorId) {
+    throw new Error('Demande de collaboration invalide.');
+  }
+  if (DEMO) {
+    const existing = demoArcCollaborations.find((c) => c.arc_id === arcId && c.collaborator_id === collaboratorId);
+    if (existing) {
+      if (['declined', 'left'].includes(existing.status)) existing.status = 'pending';
+      return existing.status;
+    }
+    demoArcCollaborations.push({
+      id: `ac-${Date.now()}`,
+      arc_id: arcId,
+      owner_id: ownerId,
+      collaborator_id: collaboratorId,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    });
+    return 'pending';
+  }
+  const row = unwrap(
+    await supabase
+      .from('arc_collaborations')
+      .upsert(
+        { arc_id: arcId, owner_id: ownerId, collaborator_id: collaboratorId, status: 'pending' },
+        { onConflict: 'arc_id,collaborator_id' },
+      )
+      .select('status')
+      .single(),
+  );
+  return row.status;
+}
+
+export async function respondToArcCollaboration(requestId, ownerId, accept) {
+  if (DEMO) {
+    const request = demoArcCollaborations.find((c) => c.id === requestId && c.owner_id === ownerId && c.status === 'pending');
+    if (!request) throw new Error('Cette demande n’est plus disponible.');
+    request.status = accept ? 'accepted' : 'declined';
+    return request.status;
+  }
+  const row = unwrap(
+    await supabase
+      .from('arc_collaborations')
+      .update({ status: accept ? 'accepted' : 'declined' })
+      .eq('id', requestId)
+      .eq('owner_id', ownerId)
+      .eq('status', 'pending')
+      .select('arc_id, status')
+      .maybeSingle(),
+  );
+  if (!row) throw new Error('Cette demande n’est plus disponible.');
+  invalidateArcCollaborators(row.arc_id);
+  return row.status;
+}
+
+export async function leaveArcCollaboration(arcId, collaboratorId) {
+  if (DEMO) {
+    const collaboration = demoArcCollaborations.find(
+      (c) => c.arc_id === arcId && c.collaborator_id === collaboratorId && c.status === 'accepted',
+    );
+    if (!collaboration) throw new Error('Vous ne collaborez plus sur ce projet.');
+    collaboration.status = 'left';
+    return;
+  }
+  const row = unwrap(
+    await supabase
+      .from('arc_collaborations')
+      .update({ status: 'left' })
+      .eq('arc_id', arcId)
+      .eq('collaborator_id', collaboratorId)
+      .eq('status', 'accepted')
+      .select('id')
+      .maybeSingle(),
+  );
+  if (!row) throw new Error('Vous ne collaborez plus sur ce projet.');
+  invalidateArcCollaborators(arcId);
 }
 
 export async function createArc(userId, arc) {
@@ -219,7 +443,22 @@ export async function createArc(userId, arc) {
 export async function createProof(userId, proof) {
   if (DEMO) {
     await wait(500);
-    return { id: 'c-new', created_at: new Date().toISOString(), ...proof };
+    const created = {
+      id: `c-${Date.now()}`,
+      user_id: userId,
+      author_id: userId,
+      author_type: 'USER',
+      type: proof.media_type === 'video' ? 'video' : proof.media_url ? 'image' : 'text',
+      media_urls: proof.media_url ? [proof.media_url] : [],
+      created_at: new Date().toISOString(),
+      ...proof,
+    };
+    demoContent.unshift({
+      ...created,
+      users: demoUsers.find((u) => u.id === userId),
+      arcs: demoArcs.find((a) => a.id === proof.arc_id) || null,
+    });
+    return created;
   }
   const payload = {
     user_id: userId,
@@ -233,6 +472,7 @@ export async function createProof(userId, proof) {
     description: proof.description?.trim() || '',
     media_url: proof.media_url || null,
     media_urls: proof.media_url ? [proof.media_url] : [],
+    metadata: proof.metadata || {},
   };
   return unwrap(await supabase.from('content').insert(payload).select('id, created_at').single());
 }
@@ -277,8 +517,8 @@ export async function nextDayNumber(arcId) {
  * prepareUpload (limites + compression) : le bucket refuse tout au-delà de 50 Mo.
  * `onProgress(0..1)` suit la compression vidéo éventuelle.
  */
-export async function uploadMedia(userId, rawFile, folder = 'content', { onProgress } = {}) {
-  const { file, kind } = await prepareUpload(rawFile, { folder, onProgress });
+export async function uploadMedia(userId, rawFile, folder = 'content', { onProgress, preserveOriginal = false } = {}) {
+  const { file, kind } = await prepareUpload(rawFile, { folder, onProgress, preserveOriginal });
   const isVideo = kind === 'video';
   if (DEMO) {
     await wait(600);

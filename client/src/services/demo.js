@@ -25,6 +25,11 @@ export const demoArcs = [
 ];
 const arcById = Object.fromEntries(demoArcs.map((a) => [a.id, a]));
 
+export const demoArcCollaborations = [
+  { id: 'ac1', arc_id: 'a2', owner_id: 'u3', collaborator_id: 'u1', status: 'accepted', created_at: ago(48) },
+  { id: 'ac2', arc_id: 'a1', owner_id: 'u1', collaborator_id: 'u3', status: 'pending', created_at: ago(2) },
+];
+
 export const demoContent = [
   { id: 'c1', user_id: 'u1', arc_id: 'a1', state: 'success', type: 'image', day_number: 21, title: 'Synchronisation qui tient enfin', description: "200 ventes saisies hors-ligne dans la boutique de Maman Furaha, tout est remonté ce soir sans doublon. Le correctif de l'horodatage a marché.", media_url: img('proof-sync'), created_at: ago(2), views: 1840, encouragements: 126, tags: ['android', 'offline'] },
   { id: 'c2', user_id: 'u3', arc_id: 'a2', state: 'failure', type: 'image', day_number: 12, title: "Le boîtier prend l'eau", description: "Premier test sous la pluie : humidité dans le capteur après 40 minutes. Je passe à un joint silicone et à une ventilation par le bas.", media_url: img('proof-rain'), created_at: ago(5), views: 640, encouragements: 58, tags: ['hardware'] },

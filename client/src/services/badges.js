@@ -8,6 +8,9 @@
  */
 import { supabase } from './supabase';
 import { DEMO } from './demo';
+import { isPlanActive } from '../lib/planEntitlements';
+
+export { canUseProfileGifs, isPlanActive } from '../lib/planEntitlements';
 
 export const SUPER_ADMIN_ID = 'b0f9f893-1706-4721-899c-d26ad79afc86';
 const ASSET_VERSION = '2';
@@ -58,16 +61,6 @@ export function loadBadgeSets() {
 
 // ---------------------------------------------------------------- Plans
 
-export function isPlanActive(user) {
-  if (!user) return false;
-  if (String(user.plan_status || '').trim().toLowerCase() !== 'active') return false;
-  if (!user.plan_ends_at) return true;
-  const end = Date.parse(user.plan_ends_at);
-  if (!Number.isFinite(end)) return true;
-  const grace = Date.parse(user.subscription_grace_until || user.subscriptionGraceUntil || '');
-  return Math.max(end, Number.isFinite(grace) ? grace : 0) > Date.now();
-}
-
 const PLAN_NAMES = { standard: 'Standard', medium: 'Medium', pro: 'Pro' };
 
 /** Badge de plan affiché sur le profil (renderPlanBadge) : rien pour free. */
@@ -76,8 +69,6 @@ export function planBadge(user) {
   if (!plan || plan === 'free') return null;
   return { name: PLAN_NAMES[plan] || 'Standard', tone: plan, monetized: user?.is_monetized === true };
 }
-
-const GIFT_STATUSES = new Set(['', 'active', 'gifted', 'offered', 'granted', 'admin_granted', 'complimentary']);
 
 /** Un créateur peut-il recevoir des soutiens ? (canReceiveSupport) */
 export function canReceiveSupport(user) {

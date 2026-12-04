@@ -7,7 +7,7 @@
         "node": "22.x"
     },
     "scripts": {
-        "test": "node tests/c2pa-utils.test.js && node tests/subscription-benefits.test.js && node tests/profile-workspace.test.js && node tests/profile-immersive.test.js && node tests/fata-integration.test.js && node tests/fata-api-routing.test.js && node --test tests/fata*.test.js && node --test tests/github-contributions.test.js tests/github-adapter.test.js tests/oauth-token-request.test.js tests/provider-adapters.test.js",
+        "test": "node tests/c2pa-utils.test.js && node tests/c2pa-react.test.js && node tests/subscription-benefits.test.js && node tests/profile-workspace.test.js && node tests/profile-immersive.test.js && node tests/profile-location.test.mjs && node --test tests/giphy.test.mjs && node tests/location-search.test.cjs && node tests/fata-integration.test.js && node tests/fata-api-routing.test.js && node --test tests/fata*.test.js && node --test tests/github-contributions.test.js tests/github-adapter.test.js tests/oauth-token-request.test.js tests/provider-adapters.test.js",
         "api": "node server/monetization-server.js",
         "start": "node server/optimized-server.js",
         "dev": "node server/optimized-server.js",

@@ -31,6 +31,7 @@ export default function ArcCard({ arc, showAuthor = true, compact = false }) {
           </div>
         )}
         <h3>{arc.title}</h3>
+        {arc._collabRole === 'collaborator' && <Badge tone="success" icon="handshake">Collaboration</Badge>}
         {arc.goal && !compact && <p className="muted clamp-2">{arc.goal}</p>}
         {milestones.length > 0 && (
           <div className="arc-path" aria-hidden="true">

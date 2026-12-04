@@ -23,15 +23,26 @@ export default function CreateProof() {
   const [media, setMedia] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [loadingArcs, setLoadingArcs] = useState(true);
 
   useEffect(() => {
+    let active = true;
     fetchUserArcs(user.id)
       .then((list) => {
         const open = list.filter((a) => a.status !== 'completed' && a.status !== 'abandoned' && !a.page_id);
+        if (!active) return;
         setArcs(open);
         if (!params.get('arc') && open[0]) setArcId(open[0].id);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) setError(err.message || 'Impossible de charger vos projets.');
+      })
+      .finally(() => {
+        if (active) setLoadingArcs(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [user.id, params]);
 
   async function submit(e) {
@@ -41,7 +52,18 @@ export default function CreateProof() {
     setBusy(true);
     try {
       const day = arcId ? await nextDayNumber(arcId) : null;
-      await createProof(user.id, { arc_id: arcId || null, day_number: day, state, title, description, media_url: media?.url, media_type: media?.type });
+      await createProof(user.id, {
+        arc_id: arcId || null,
+        day_number: day,
+        state,
+        title,
+        description,
+        media_url: media?.url,
+        media_type: media?.type,
+        metadata: media?.c2pa
+          ? { c2pa: media.c2pa, is_ai: media.c2pa.isAI }
+          : {},
+      });
       // La tâche d'envoi Fata est créée par la base dans la même transaction ;
       // on demande seulement une livraison immédiate (la file réessaie sinon).
       syncQueue().catch(() => {});
@@ -81,12 +103,14 @@ export default function CreateProof() {
 
           <div className="field">
             <label htmlFor="p-arc">Projet</label>
-            {arcs.length ? (
+            {loadingArcs ? (
+              <div className="form-note">Chargement des projets…</div>
+            ) : arcs.length ? (
               <select id="p-arc" className="select" value={arcId} onChange={(e) => setArcId(e.target.value)}>
                 <option value="">Sans projet</option>
                 {arcs.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.title}
+                    {a.title}{a._collabRole === 'collaborator' ? ' · collaboration' : ''}
                   </option>
                 ))}
               </select>

@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar, Badge, Button, IconButton, Sheet, UserName } from './ui';
 import { compact, displayName, STATE_META, timeAgo } from '../lib/format';
-import { countView, deleteContent, isEncouraged, toggleEncouragement, updateContent } from '../services/data';
+import { countView, deleteContent, fetchArcCollaborators, isEncouraged, toggleEncouragement, updateContent } from '../services/data';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { PUBLIC_SITE } from '../services/api';
@@ -13,6 +13,7 @@ import { openSupport } from '../services/payments';
 import { setTraceValidation } from '../services/pages';
 import { useMyPages } from '../hooks/useMyPages';
 import MediaViewer from './MediaViewer';
+import C2PABadge from './C2PABadge';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
 
@@ -91,8 +92,26 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   const [saved, setSaved] = useState(() => feedPrefs.saved(user?.id).has(content.id));
   const [burst, setBurst] = useState(0);
   const lastTap = useRef(0);
+  const arc = content.arcs;
+  const [collaborators, setCollaborators] = useState([]);
   const mine = user && user.id === content.user_id && !content.page;
   const isAdmin = user?.id === SUPER_ADMIN_ID;
+
+  useEffect(() => {
+    let active = true;
+    if (!arc?.id) {
+      setCollaborators([]);
+      return undefined;
+    }
+    fetchArcCollaborators(arc.id)
+      .then((members) => active && setCollaborators(members))
+      .catch(() => {
+        if (active) setCollaborators([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [arc?.id]);
 
   function gone(why) {
     setRemoved(true);
@@ -152,10 +171,15 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   const author = isPagePost ? { id: content.page.id, name: content.page.name, avatar: content.page.avatar_url } : content.users || {};
   const authorName = isPagePost ? content.page.name : displayName(content.users);
   const authorLink = isPagePost ? `/page/${content.page.slug || content.page.id}` : `/u/${content.user_id}`;
-  const arc = content.arcs;
   const media = content.media_url || content.media_urls?.[0];
   const isVideo = content.type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(media || '');
   const long = (content.description || '').length > 220;
+  const collaborationMembers = collaborators.length > 0
+    ? [
+        arc?.users || { id: arc?.user_id, name: 'Créateur du projet' },
+        ...collaborators.filter((member) => member.id !== arc?.user_id),
+      ]
+    : [];
   const cardRef = useRef();
   const url = `${PUBLIC_SITE}/share/${content.id}`;
 
@@ -325,6 +349,27 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
             <Icon name="chevron_right" size={16} />
           </Link>
         )}
+        {collaborationMembers.length > 0 && (
+          <div className="post-collaboration" aria-label="Projet collaboratif">
+            <div className="post-collaboration-avatars">
+              {collaborationMembers.slice(0, 4).map((member) => (
+                <Link
+                  key={member.id}
+                  to={`/u/${member.id}`}
+                  title={displayName(member)}
+                  aria-label={displayName(member)}
+                >
+                  <Avatar user={member} size={25} />
+                </Link>
+              ))}
+              {collaborationMembers.length > 4 && (
+                <span className="post-collaboration-more">+{collaborationMembers.length - 4}</span>
+              )}
+            </div>
+            <Badge tone="success" icon="handshake">Collaboration</Badge>
+          </div>
+        )}
+        <C2PABadge value={content.metadata?.c2pa || content.metadata?.C2PA} />
       </div>
 
       <div className="post-body">
