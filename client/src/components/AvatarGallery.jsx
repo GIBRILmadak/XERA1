@@ -92,9 +92,31 @@ export default function AvatarGallery({ value, onPick }) {
 
   function handleImageError(event, avatar) {
     const image = event.currentTarget;
-    if (image.dataset.fallbackApplied) return;
-    image.dataset.fallbackApplied = 'true';
-    image.src = avatar.fallback || '/avatars/openpeep-01.svg';
+    const avatarNumber = Number(avatar.id.match(/\d+$/)?.[0] || 1);
+    const deterministicFallback = `/avatars/openpeep-${String(((avatarNumber - 1) % 49) + 1).padStart(2, '0')}.svg`;
+    const fallbackSources = [
+      avatar.fallback,
+      deterministicFallback,
+      '/avatars/openpeep-01.svg',
+      'https://xera1.xyz/avatars/openpeep-01.svg',
+    ].filter(Boolean).map(localSrc).filter((src, index, sources) => sources.indexOf(src) === index);
+
+    let fallbackIndex = Number(image.dataset.fallbackIndex || 0);
+    while (
+      fallbackIndex < fallbackSources.length
+      && new URL(fallbackSources[fallbackIndex], document.baseURI).href === image.src
+    ) {
+      fallbackIndex += 1;
+    }
+
+    if (fallbackIndex >= fallbackSources.length) {
+      image.hidden = true;
+      image.closest('.avatar-gallery-preview')?.classList.add('is-missing');
+      return;
+    }
+
+    image.dataset.fallbackIndex = String(fallbackIndex + 1);
+    image.src = fallbackSources[fallbackIndex];
   }
 
   return (
@@ -114,8 +136,14 @@ export default function AvatarGallery({ value, onPick }) {
         .avatar-gallery-item{display:grid;width:100%;min-width:0;place-items:center;border:1px solid var(--line);border-radius:15px;background:var(--bg-secondary,rgba(255,255,255,.025));padding:8px;cursor:pointer;text-align:center;transition:transform .16s,border-color .16s,box-shadow .16s}
         .avatar-gallery-item:hover{transform:translateY(-2px);border-color:var(--avatar-accent);box-shadow:0 7px 20px rgba(0,0,0,.14)}
         .avatar-gallery-item img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#f4f2ed}
+        .avatar-gallery-preview{position:relative;display:block;overflow:hidden;width:100%;aspect-ratio:1;border-radius:10px;background:#f4f2ed}
+        .avatar-gallery-preview img{width:100%;height:100%;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+        .avatar-gallery-preview.is-watermarked::after{content:"XERA1 · APERÇU";position:absolute;left:-22%;top:44%;display:grid;width:144%;height:28px;place-items:center;transform:rotate(-32deg);border-block:1px solid rgba(255,255,255,.35);background:rgba(10,12,18,.76);color:#fff;font-size:clamp(8px,1vw,11px);font-weight:900;letter-spacing:.15em;text-shadow:0 1px 2px rgba(0,0,0,.8);pointer-events:none}
+        .avatar-gallery-preview.is-missing::after{content:"Aperçu indisponible";position:absolute;inset:0;display:grid;place-items:center;padding:10px;background:#f4f2ed;color:#626977;font-size:10px;font-weight:700;text-align:center}
+        .avatar-gallery-preview.is-watermarked::before{content:"XERA1";position:absolute;right:6px;bottom:6px;z-index:1;padding:3px 6px;border:1px solid rgba(255,255,255,.58);border-radius:5px;background:rgba(10,12,18,.76);color:#fff;font-size:8px;font-weight:900;letter-spacing:.1em;pointer-events:none}
+        .avatar-gallery-item[data-locked="true"]{user-select:none;-webkit-user-select:none}
         .avatar-gallery-item[data-family="Illustrés"] img{object-fit:contain;padding:4px}
-        .avatar-gallery-item>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
+        .avatar-gallery-item>span:not(.avatar-gallery-preview){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
         .avatar-gallery-item.is-on{border-color:var(--avatar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--avatar-accent) 34%,transparent)}
         .avatar-gallery-lock-note{display:flex;align-items:center;gap:10px;margin:14px 0;padding:13px 15px;border:1px solid color-mix(in srgb,var(--avatar-accent) 36%,var(--line));border-radius:13px;background:color-mix(in srgb,var(--avatar-accent) 9%,var(--surface));font-size:12px}
         .avatar-gallery-lock-note .grow{flex:1}
@@ -134,7 +162,7 @@ export default function AvatarGallery({ value, onPick }) {
       {!hasPro && (
         <div className="avatar-gallery-lock-note">
           <Icon name="lock" size={18} />
-          <span className="grow">Les portraits Pro restent visibles et en couleur. Un abonnement actif déverrouille leur sélection.</span>
+          <span className="grow">Les aperçus Pro sont filigranés. Un abonnement actif déverrouille leur sélection.</span>
           <Link to="/abonnements?plan=pro&feature=full_profile_customization">Découvrir Pro</Link>
         </div>
       )}
@@ -160,14 +188,25 @@ export default function AvatarGallery({ value, onPick }) {
                     aria-label={`${avatar.name}${locked ? ' · réservé aux abonnés Pro' : ''}`}
                     className={`avatar-gallery-item${selected ? ' is-on' : ''}`}
                     data-family={avatar.family}
+                    data-locked={locked ? 'true' : 'false'}
+                    onContextMenu={(event) => { if (locked) event.preventDefault(); }}
+                    onDragStart={(event) => { if (locked) event.preventDefault(); }}
                     onClick={() => choose(avatar)}
                   >
-                    <img
-                      src={localSrc(avatar.src)}
-                      alt={avatar.name}
-                      loading="lazy"
-                      onError={(event) => handleImageError(event, avatar)}
-                    />
+                    <span
+                      className={`avatar-gallery-preview${locked ? ' is-watermarked' : ''}`}
+                      aria-hidden={locked ? 'true' : undefined}
+                    >
+                      <img
+                        src={localSrc(avatar.src)}
+                        alt={avatar.name}
+                        loading="lazy"
+                        decoding="async"
+                        draggable="false"
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        onError={(event) => handleImageError(event, avatar)}
+                      />
+                    </span>
                     <span>{avatar.name}</span>
                   </button>
                 </div>
