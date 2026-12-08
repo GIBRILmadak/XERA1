@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
@@ -7,33 +7,36 @@ import { UiProvider, useUi } from './contexts/UiContext';
 import { handleNativeAuthCallback } from './services/supabase';
 import Shell, { TopBar } from './components/Shell';
 import { EmptyState } from './components/ui';
-import Home from './pages/Home';
-import Explore from './pages/Explore';
-import ArcDetail from './pages/ArcDetail';
-import Profile from './pages/Profile';
-import Fata from './pages/Fata';
-import CreateArc from './pages/CreateArc';
-import CreateProof from './pages/CreateProof';
-import { Conversation, Inbox } from './pages/Messages';
-import Notifications from './pages/Notifications';
-import Settings from './pages/Settings';
-import Login from './pages/Login';
-import Plans from './pages/Plans';
-import Credits from './pages/Credits';
-import CreatorSpace from './pages/CreatorSpace';
-import Analytics from './pages/Analytics';
-import Live from './pages/Live';
-import LiveCreate from './pages/LiveCreate';
-import ProPage from './pages/ProPage';
-import PageCreate from './pages/PageCreate';
-import Partners from './pages/Partners';
-import Talents from './pages/Talents';
-import Admin from './pages/Admin';
-import PostView from './pages/PostView';
-import Legal from './pages/Legal';
-import ProfileSettings from './pages/ProfileSettings';
+
 import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
 import { normalizePrefs } from './lib/profilePrefs';
+
+const Home = lazy(() => import('./pages/Home'));
+const Explore = lazy(() => import('./pages/Explore'));
+const ArcDetail = lazy(() => import('./pages/ArcDetail'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Fata = lazy(() => import('./pages/Fata'));
+const CreateArc = lazy(() => import('./pages/CreateArc'));
+const CreateProof = lazy(() => import('./pages/CreateProof'));
+const Conversation = lazy(() => import('./pages/Messages').then((page) => ({ default: page.Conversation })));
+const Inbox = lazy(() => import('./pages/Messages').then((page) => ({ default: page.Inbox })));
+const Notifications = lazy(() => import('./pages/Notifications'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Login = lazy(() => import('./pages/Login'));
+const Plans = lazy(() => import('./pages/Plans'));
+const Credits = lazy(() => import('./pages/Credits'));
+const CreatorSpace = lazy(() => import('./pages/CreatorSpace'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Live = lazy(() => import('./pages/Live'));
+const LiveCreate = lazy(() => import('./pages/LiveCreate'));
+const ProPage = lazy(() => import('./pages/ProPage'));
+const PageCreate = lazy(() => import('./pages/PageCreate'));
+const Partners = lazy(() => import('./pages/Partners'));
+const Talents = lazy(() => import('./pages/Talents'));
+const Admin = lazy(() => import('./pages/Admin'));
+const PostView = lazy(() => import('./pages/PostView'));
+const Legal = lazy(() => import('./pages/Legal'));
+const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
 
 function AccountAmbientTheme() {
   const { user } = useAuth();
@@ -195,6 +198,13 @@ export default function App() {
           <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />
+          <Suspense
+            fallback={(
+              <main className="main" role="status" aria-live="polite" aria-busy="true">
+                <p>Chargement de la page…</p>
+              </main>
+            )}
+          >
           <Routes>
             <Route path="/connexion" element={<Login />} />
             <Route path="/login" element={<Navigate to="/connexion" replace />} />
@@ -241,6 +251,7 @@ export default function App() {
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </UiProvider>
