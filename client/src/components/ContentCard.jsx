@@ -16,6 +16,7 @@ import MediaViewer from './MediaViewer';
 import C2PABadge from './C2PABadge';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
+import { useBadgeSets } from './Badges';
 
 export function StateBadge({ state }) {
   const meta = STATE_META[state];
@@ -64,6 +65,7 @@ function FeedVideo({ src, poster }) {
 export default function ContentCard({ content, encouraged, milestone, index = 0, allowValidation = false, onHide }) {
   const { user } = useAuth();
   const { toast } = useUi();
+  const badgeSets = useBadgeSets();
   const navigate = useNavigate();
   const [on, setOn] = useState(Boolean(encouraged));
   const [busyEnc, setBusyEnc] = useState(false);
@@ -168,6 +170,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     toast('success', 'Contenu masqué', 'Il n’est plus visible publiquement.');
   }
   const isPagePost = content.author_type === 'PAGE_PRO' && content.page;
+  const isPageVerified = Boolean(isPagePost && (content.page.is_verified || badgeSets.pages.has(content.page.id)));
   const author = isPagePost ? { id: content.page.id, name: content.page.name, avatar: content.page.avatar_url } : content.users || {};
   const authorName = isPagePost ? content.page.name : displayName(content.users);
   const authorLink = isPagePost ? `/page/${content.page.slug || content.page.id}` : `/u/${content.user_id}`;
@@ -316,9 +319,9 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
           <Avatar user={author} size={44} ring={on} />
           <div className="grow" style={{ minWidth: 0 }}>
             {isPagePost ? (
-              <span className="row post-author" style={{ gap: 6 }}>
-                {author.name}
-                {content.page.is_verified && <img src="/icons/verify_page.svg" alt="Page vérifiée" style={{ width: 16, height: 16 }} />}
+              <span className="row post-author post-author--page">
+                <span className="post-page-name">{author.name}</span>
+                {isPageVerified && <img className="post-page-verified" src="/icons/verify_page.svg" alt="Page vérifiée" title="Page vérifiée" />}
                 <span className="pro-tag">PRO</span>
               </span>
             ) : (

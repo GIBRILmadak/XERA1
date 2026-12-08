@@ -186,6 +186,24 @@
   white-space: nowrap;
   max-width: 220px;
 }
+.post-author--page {
+  min-width: 0;
+  gap: 6px;
+}
+.post-page-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.post-page-verified,
+.post-author--page .pro-tag {
+  flex: none;
+}
+.post-page-verified {
+  width: 16px;
+  height: 16px;
+}
 .post-day {
   position: static;
   flex: none;
