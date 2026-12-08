@@ -1,27 +1,12 @@
-import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { useAuth } from '../contexts/AuthContext';
 import { canUseAdvancedProfileCustomization } from '../lib/planEntitlements';
 
 const FREE_COUNT = 8;
-const xeraFree = Array.from({ length: 8 }, (_, i) => ({
-  id: `xera-a${String(i + 1).padStart(2, '0')}`,
-  name: `XERA1 ${i + 1}`,
-  src: `https://xera1.xyz/avatars/xera-a${String(i + 1).padStart(2, '0')}.webp`,
-  family: 'XERA1',
-  tier: 'free',
-}));
-const xeraPro = Array.from({ length: 16 }, (_, i) => ({
-  id: `xera-p${String(i + 1).padStart(2, '0')}`,
-  name: `XERA1 Pro ${i + 1}`,
-  src: `https://xera1.xyz/avatars/xera-p${String(i + 1).padStart(2, '0')}.webp`,
-  family: 'XERA1',
-  tier: 'pro',
-}));
 const openPeeps = Array.from({ length: 49 }, (_, i) => ({
   id: `openpeep-${String(i + 1).padStart(2, '0')}`,
-  name: `Portrait illustré ${i + 1}`,
+  name: `Portrait ${String(i + 1).padStart(2, '0')}`,
   src: `https://xera1.xyz/avatars/openpeep-${String(i + 1).padStart(2, '0')}.svg`,
   family: 'Illustrés',
   tier: i < FREE_COUNT ? 'free' : 'pro',
@@ -36,7 +21,7 @@ const referenceSeeds = [
 const referenceColors = ['b6e3f4', 'c0aede', 'd1d4f9', 'ffd5dc', 'f1f4dc', 'f0c9a8'];
 const graphicPro = referenceSeeds.map((seed, i) => ({
   id: `adventurer-${i + 1}`,
-  name: `Portrait graphique ${i + 1}`,
+  name: `Portrait graphique ${String(i + 1).padStart(2, '0')}`,
   src: `https://api.dicebear.com/11.x/adventurer/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${referenceColors[i % referenceColors.length]}`,
   family: 'Graphiques',
   tier: 'pro',
@@ -59,39 +44,40 @@ const animeRows = [
   ['Xyra', 'anime-pink-hair-xyra-5394'], ['Valery', 'anime-pink-hair-valery-5361'],
   ['Nicol', 'anime-pink-hair-nicol-1388'], ['Beckett', 'anime-blonde-hair-beckett-7238'],
 ];
-const animePro = animeRows.map(([name, slug]) => ({
+const animePro = animeRows.map(([name, slug], i) => ({
   id: `broadside-${slug}`,
   name,
   src: `https://media.broadside2037.com/images/1024/free-anime-vrchat-avatar-${slug.replace(/^anime-/, '')}.webp`,
-  preview: `https://broadside2037.com/free-vrchat-avatars/${slug}`,
+  preview: `https://broadside2037.com/vrchat-avatars/${slug}`,
   family: 'Anime',
   tier: 'pro',
   license: 'CC0',
+  fallback: `/avatars/openpeep-${String((i % 49) + 1).padStart(2, '0')}.svg`,
 }));
 
+const freeAvatars = openPeeps.slice(0, FREE_COUNT);
+const proIllustrations = openPeeps.slice(FREE_COUNT).map((avatar) => ({ ...avatar, fallback: `/avatars/${avatar.id}.svg` }));
+const proGraphics = graphicPro.map((avatar, i) => ({
+  ...avatar,
+  fallback: `/avatars/openpeep-${String(((i + 8) % 49) + 1).padStart(2, '0')}.svg`,
+}));
 const avatarGroups = [
-  { id: 'free-xera', title: 'Gratuit · avatars XERA1', description: 'Les portraits accessibles à tous.', items: xeraFree },
-  { id: 'free-illustrated', title: 'Gratuit · portraits illustrés', description: 'Une première sélection Open Peeps, sous licence CC0.', items: openPeeps.slice(0, FREE_COUNT) },
-  { id: 'pro-xera', title: 'Pro · collection XERA1', description: 'Les anciens portraits XERA1, réservés au plan Pro.', items: xeraPro },
-  { id: 'pro-illustrated', title: 'Pro · portraits illustrés', description: '41 portraits Open Peeps supplémentaires · CC0.', items: openPeeps.slice(FREE_COUNT) },
-  { id: 'pro-graphic', title: 'Pro · portraits graphiques', description: '30 variantes illustrées · DiceBear Adventurer · CC BY 4.0.', items: graphicPro },
-  { id: 'pro-anime', title: 'Pro · collection anime', description: '28 personnages anime CC0. Ouvre un modèle pour voir son aperçu 3D animé.', items: animePro },
+  { id: 'free-illustrated', title: 'Portraits illustrés', description: 'Huit portraits Open Peeps accessibles à tous.', tier: 'free', items: freeAvatars },
+  { id: 'pro-illustrated', title: 'Portraits illustrés classiques', description: '41 portraits Open Peeps supplémentaires · CC0.', tier: 'pro', items: proIllustrations },
+  { id: 'pro-graphic', title: 'Portraits graphiques', description: '30 variantes DiceBear Adventurer · CC BY 4.0.', tier: 'pro', items: proGraphics },
+  { id: 'pro-anime', title: 'Portraits anime', description: '28 personnages Broadside CC0 avec aperçu 3D animé.', tier: 'pro', items: animePro },
 ];
-const allAvatars = [...xeraFree, ...openPeeps.slice(0, FREE_COUNT), ...xeraPro, ...openPeeps.slice(FREE_COUNT), ...graphicPro, ...animePro];
+const allAvatars = [...freeAvatars, ...proIllustrations, ...proGraphics, ...animePro];
 export const XERA_AVATARS = allAvatars.map(({ src }) => src);
-export const randomXeraAvatar = () => {
-  const free = allAvatars.filter((avatar) => avatar.tier === 'free');
-  return free[Math.floor(Math.random() * free.length)].src;
-};
+export const randomXeraAvatar = () => freeAvatars[Math.floor(Math.random() * freeAvatars.length)].src;
 
 const localSrc = (url) => (typeof window !== 'undefined' && !/xera1\.xyz$/.test(window.location.hostname) ? url.replace('https://xera1.xyz', '') : url);
 
-/** Free avatars are usable by everyone; Pro collections remain visible behind a clear plan lock. */
 export default function AvatarGallery({ value, onPick }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const hasPro = canUseAdvancedProfileCustomization(user);
-  const visibleCount = useMemo(() => avatarGroups.reduce((n, group) => n + group.items.length, 0), []);
+  const visibleCount = allAvatars.length;
 
   function choose(avatar) {
     if (avatar.tier === 'pro' && !hasPro) {
@@ -101,36 +87,57 @@ export default function AvatarGallery({ value, onPick }) {
     onPick(avatar.src);
   }
 
+  function useRandomFreeAvatar() {
+    choose(freeAvatars[Math.floor(Math.random() * freeAvatars.length)]);
+  }
+
+  function handleImageError(event, avatar) {
+    const image = event.currentTarget;
+    if (image.dataset.fallbackApplied) return;
+    image.dataset.fallbackApplied = 'true';
+    image.src = avatar.fallback || '/avatars/openpeep-01.svg';
+  }
+
   return (
     <section className="avatar-gallery" aria-label="Collection d’avatars">
       <style>{`
-        .avatar-gallery-group{margin-top:24px}.avatar-gallery-group:first-of-type{margin-top:12px}
-        .avatar-gallery-group-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
-        .avatar-gallery-group-head h3{margin:0;font-size:15px}.avatar-gallery-group-head p{margin:4px 0 0;color:var(--muted);font-size:12px}
-        .avatar-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px}
-        .avatar-gallery-item{position:relative;display:grid;place-items:center;min-width:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:6px;cursor:pointer;transition:transform .16s,border-color .16s,opacity .16s}
-        .avatar-gallery-item:hover{transform:translateY(-2px);border-color:var(--accent,#8b5cf6)}
-        .avatar-gallery-item img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px;background:#f4f2ed}
-        .avatar-gallery-item[data-family="Illustrés"] img{object-fit:contain;padding:5px}
-        .avatar-gallery-item span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px;font-size:9px;color:var(--muted)}
-        .avatar-gallery-item.is-locked img{filter:blur(1.5px) saturate(.7);opacity:.58}
-        .avatar-gallery-item.is-locked:after{content:'🔒 PRO';position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);padding:4px 6px;border:1px solid #ffffff50;border-radius:99px;background:#10121ddd;color:#e1d5ff;font-size:8px;font-weight:800;letter-spacing:.05em}
-        .avatar-gallery-item.is-on{border-color:var(--accent,#8b5cf6);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#8b5cf6) 30%,transparent)}
-        .avatar-gallery-item[data-avatar-broken="true"]:before{content:'Aperçu indisponible';position:absolute;inset:20% 5px auto;color:#333;font-size:9px;text-align:center;z-index:1}
-        .avatar-gallery-item[data-avatar-broken="true"] img{visibility:hidden}
-        .avatar-gallery-preview{display:inline-flex;margin:5px 2px 0;color:var(--accent,#a78bfa);font-size:10px;text-decoration:none}
-        .avatar-gallery-lock-note{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:14px 0;padding:12px 14px;border:1px solid color-mix(in srgb,var(--accent,#8b5cf6) 36%,var(--line));border-radius:13px;background:color-mix(in srgb,var(--accent,#8b5cf6) 10%,var(--surface));font-size:12px}
-        @media(max-width:420px){.avatar-gallery-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}}
+        .avatar-gallery{--avatar-accent:var(--accent,#8b5cf6)}
+        .avatar-gallery-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px}
+        .avatar-gallery-count{color:var(--muted);font-size:12px}
+        .avatar-gallery-group{margin-top:28px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+        .avatar-gallery-group:first-of-type{margin-top:12px}
+        .avatar-gallery-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+        .avatar-gallery-group-head h3{margin:0;font-size:16px;line-height:1.3}
+        .avatar-gallery-group-head p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+        .avatar-gallery-tier{display:inline-flex;flex:none;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg-secondary,rgba(255,255,255,.04));color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.08em}
+        .avatar-gallery-tier.is-pro{border-color:color-mix(in srgb,var(--avatar-accent) 52%,var(--line));background:color-mix(in srgb,var(--avatar-accent) 14%,transparent);color:var(--text-primary,#fff)}
+        .avatar-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:13px}
+        .avatar-gallery-item{display:grid;width:100%;min-width:0;place-items:center;border:1px solid var(--line);border-radius:15px;background:var(--bg-secondary,rgba(255,255,255,.025));padding:8px;cursor:pointer;text-align:center;transition:transform .16s,border-color .16s,box-shadow .16s}
+        .avatar-gallery-item:hover{transform:translateY(-2px);border-color:var(--avatar-accent);box-shadow:0 7px 20px rgba(0,0,0,.14)}
+        .avatar-gallery-item img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#f4f2ed}
+        .avatar-gallery-item[data-family="Illustrés"] img{object-fit:contain;padding:4px}
+        .avatar-gallery-item>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
+        .avatar-gallery-item.is-on{border-color:var(--avatar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--avatar-accent) 34%,transparent)}
+        .avatar-gallery-preview{display:inline-flex;align-items:center;gap:4px;margin:6px 2px 0;color:var(--avatar-accent);font-size:11px;text-decoration:none}
+        .avatar-gallery-preview:hover{text-decoration:underline}
+        .avatar-gallery-lock-note{display:flex;align-items:center;gap:10px;margin:14px 0;padding:13px 15px;border:1px solid color-mix(in srgb,var(--avatar-accent) 36%,var(--line));border-radius:13px;background:color-mix(in srgb,var(--avatar-accent) 9%,var(--surface));font-size:12px}
+        .avatar-gallery-lock-note .grow{flex:1}
+        .avatar-gallery-lock-note a{flex:none;color:var(--avatar-accent);font-weight:700;text-decoration:none}
+        .avatar-gallery-lock-note a:hover{text-decoration:underline}
+        @media(max-width:600px){.avatar-gallery-group{padding:13px}.avatar-gallery-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}}
+        @media(max-width:380px){.avatar-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
       `}</style>
       <div className="avatar-gallery-head">
-        <span className="field-label">Avatars · {visibleCount} modèles</span>
-        <button type="button" className="avatar-gallery-random" onClick={() => choose(allAvatars.filter((avatar) => avatar.tier === 'free')[Math.floor(Math.random() * allAvatars.filter((avatar) => avatar.tier === 'free').length)])}>
+        <span className="field-label">Collection d’avatars</span>
+        <span className="avatar-gallery-count">{visibleCount} modèles</span>
+        <button type="button" className="avatar-gallery-random" onClick={useRandomFreeAvatar}>
           <Icon name="casino" size={18} /> Au hasard
         </button>
       </div>
       {!hasPro && (
         <div className="avatar-gallery-lock-note">
-          <span>La collection Pro reste visible. Active un abonnement Pro pour choisir les avatars verrouillés.</span>
+          <Icon name="lock" size={18} />
+          <span className="grow">Les portraits Pro restent visibles et en couleur. Un abonnement actif déverrouille leur sélection.</span>
           <Link to="/abonnements?plan=pro&feature=full_profile_customization">Découvrir Pro</Link>
         </div>
       )}
@@ -138,7 +145,10 @@ export default function AvatarGallery({ value, onPick }) {
         <section className="avatar-gallery-group" key={group.id}>
           <div className="avatar-gallery-group-head">
             <div><h3>{group.title}</h3><p>{group.description}</p></div>
-            <span className="muted">{group.items.length}</span>
+            <span className={`avatar-gallery-tier${group.tier === 'pro' ? ' is-pro' : ''}`}>
+              {group.tier === 'pro' && <Icon name="lock" size={13} />}
+              {group.tier === 'pro' ? 'PRO' : 'GRATUIT'}
+            </span>
           </div>
           <div className="avatar-gallery-grid" role="radiogroup" aria-label={group.title}>
             {group.items.map((avatar) => {
@@ -150,21 +160,24 @@ export default function AvatarGallery({ value, onPick }) {
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    aria-disabled={locked}
-                    aria-label={`${avatar.name}${locked ? ' · verrouillé Pro' : ''}`}
-                    className={`avatar-gallery-item${selected ? ' is-on' : ''}${locked ? ' is-locked' : ''}`}
+                    aria-label={`${avatar.name}${locked ? ' · réservé aux abonnés Pro' : ''}`}
+                    className={`avatar-gallery-item${selected ? ' is-on' : ''}`}
                     data-family={avatar.family}
                     onClick={() => choose(avatar)}
                   >
                     <img
                       src={localSrc(avatar.src)}
-                      alt=""
+                      alt={avatar.name}
                       loading="lazy"
-                      onError={(event) => { event.currentTarget.closest('button').dataset.avatarBroken = 'true'; }}
+                      onError={(event) => handleImageError(event, avatar)}
                     />
                     <span>{avatar.name}</span>
                   </button>
-                  {avatar.preview && <a className="avatar-gallery-preview" href={avatar.preview} target="_blank" rel="noopener noreferrer">↗ Aperçu animé</a>}
+                  {avatar.preview && (
+                    <a className="avatar-gallery-preview" href={avatar.preview} target="_blank" rel="noopener noreferrer">
+                      <Icon name="open_in_new" size={14} /> Aperçu 3D animé
+                    </a>
+                  )}
                 </div>
               );
             })}
