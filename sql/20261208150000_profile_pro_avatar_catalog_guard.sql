@@ -27,6 +27,7 @@ BEGIN
             COALESCE(NEW.avatar, '') ~* '^https?://api\.dicebear\.com/11\.x/adventurer/svg([?#].*)?$' OR
             COALESCE(NEW.avatar, '') ~* '^https?://media\.broadside2037\.com/images/1024/free-anime-vrchat-avatar-[a-z0-9-]+\.webp([?#].*)?$';
         v_avatar_changed := v_pro_catalog_url;
+        v_banner_changed := COALESCE(trim(NEW.banner), '') <> '';
     ELSE
         v_plan := lower(trim(COALESCE(OLD.plan, '')));
         v_status := lower(trim(COALESCE(OLD.plan_status, '')));
@@ -51,7 +52,9 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    IF TG_OP = 'INSERT' AND NOT v_pro_catalog_url THEN
+    IF TG_OP = 'INSERT'
+       AND NOT v_avatar_changed
+       AND NOT v_banner_changed THEN
         RETURN NEW;
     END IF;
 
