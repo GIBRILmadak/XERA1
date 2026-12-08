@@ -120,7 +120,7 @@ export default function AvatarGallery({ value, onPick }) {
         .avatar-gallery-preview.is-watermarked::before{content:"XERA1";position:absolute;right:6px;bottom:6px;z-index:1;padding:3px 6px;border:1px solid rgba(255,255,255,.58);border-radius:5px;background:rgba(10,12,18,.76);color:#fff;font-size:8px;font-weight:900;letter-spacing:.1em;pointer-events:none}
         .avatar-gallery-item[data-locked="true"]{user-select:none;-webkit-user-select:none}
         .avatar-gallery-item[data-family="Illustrés"] img{object-fit:contain;padding:4px}
-        .avatar-gallery-item>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
+        .avatar-gallery-item>span:not(.avatar-gallery-preview){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
         .avatar-gallery-item.is-on{border-color:var(--avatar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--avatar-accent) 34%,transparent)}
         .avatar-gallery-lock-note{display:flex;align-items:center;gap:10px;margin:14px 0;padding:13px 15px;border:1px solid color-mix(in srgb,var(--avatar-accent) 36%,var(--line));border-radius:13px;background:color-mix(in srgb,var(--avatar-accent) 9%,var(--surface));font-size:12px}
         .avatar-gallery-lock-note .grow{flex:1}
