@@ -92,9 +92,31 @@ export default function AvatarGallery({ value, onPick }) {
 
   function handleImageError(event, avatar) {
     const image = event.currentTarget;
-    if (image.dataset.fallbackApplied) return;
-    image.dataset.fallbackApplied = 'true';
-    image.src = avatar.fallback || '/avatars/openpeep-01.svg';
+    const avatarNumber = Number(avatar.id.match(/\\d+$/)?.[0] || 1);
+    const deterministicFallback = `/avatars/openpeep-${String(((avatarNumber - 1) % 49) + 1).padStart(2, '0')}.svg`;
+    const fallbackSources = [
+      avatar.fallback,
+      deterministicFallback,
+      '/avatars/openpeep-01.svg',
+      'https://xera1.xyz/avatars/openpeep-01.svg',
+    ].filter(Boolean).map(localSrc).filter((src, index, sources) => sources.indexOf(src) === index);
+
+    let fallbackIndex = Number(image.dataset.fallbackIndex || 0);
+    while (
+      fallbackIndex < fallbackSources.length
+      && new URL(fallbackSources[fallbackIndex], document.baseURI).href === image.src
+    ) {
+      fallbackIndex += 1;
+    }
+
+    if (fallbackIndex >= fallbackSources.length) {
+      image.hidden = true;
+      image.closest('.avatar-gallery-preview')?.classList.add('is-missing');
+      return;
+    }
+
+    image.dataset.fallbackIndex = String(fallbackIndex + 1);
+    image.src = fallbackSources[fallbackIndex];
   }
 
   return (
@@ -116,6 +138,7 @@ export default function AvatarGallery({ value, onPick }) {
         .avatar-gallery-item img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#f4f2ed}
         .avatar-gallery-preview{position:relative;display:block;overflow:hidden;width:100%;aspect-ratio:1;border-radius:10px;background:#f4f2ed}
         .avatar-gallery-preview img{width:100%;height:100%;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+        .avatar-gallery-preview.is-missing::after{content:"Aperçu indisponible";position:absolute;inset:0;display:grid;place-items:center;padding:10px;background:#f4f2ed;color:#626977;font-size:10px;font-weight:700;text-align:center}
         .avatar-gallery-preview.is-watermarked::after{content:"XERA1 · APERÇU";position:absolute;left:-22%;top:44%;display:grid;width:144%;height:28px;place-items:center;transform:rotate(-32deg);border-block:1px solid rgba(255,255,255,.35);background:rgba(10,12,18,.76);color:#fff;font-size:clamp(8px,1vw,11px);font-weight:900;letter-spacing:.15em;text-shadow:0 1px 2px rgba(0,0,0,.8);pointer-events:none}
         .avatar-gallery-preview.is-watermarked::before{content:"XERA1";position:absolute;right:6px;bottom:6px;z-index:1;padding:3px 6px;border:1px solid rgba(255,255,255,.58);border-radius:5px;background:rgba(10,12,18,.76);color:#fff;font-size:8px;font-weight:900;letter-spacing:.1em;pointer-events:none}
         .avatar-gallery-item[data-locked="true"]{user-select:none;-webkit-user-select:none}
@@ -180,7 +203,7 @@ export default function AvatarGallery({ value, onPick }) {
                         loading="lazy"
                         decoding="async"
                         draggable="false"
-                        referrerPolicy="no-referrer"
+                        referrerPolicy="strict-origin-when-cross-origin"
                         onError={(event) => handleImageError(event, avatar)}
                       />
                     </span>
