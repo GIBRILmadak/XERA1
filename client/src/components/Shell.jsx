@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar, Button, IconButton, Sheet } from './ui';
@@ -174,7 +174,9 @@ export default function Shell() {
       </aside>
 
       <div>
-        <Outlet />
+        <Suspense fallback={<main className="main" role="status" aria-live="polite" aria-busy="true"><p>Chargement de la page…</p></main>}>
+          <Outlet />
+        </Suspense>
       </div>
 
       <nav className="bottombar" aria-label="Navigation principale">
