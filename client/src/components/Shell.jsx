@@ -174,7 +174,13 @@ export default function Shell() {
       </aside>
 
       <div>
-        <Suspense fallback={<main className="main" role="status" aria-live="polite" aria-busy="true"><p>Chargement de la page…</p></main>}>
+        <Suspense
+          fallback={(
+            <main className="main" role="status" aria-live="polite" aria-busy="true">
+              <p>Chargement de la page…</p>
+            </main>
+          )}
+        >
           <Outlet />
         </Suspense>
       </div>
