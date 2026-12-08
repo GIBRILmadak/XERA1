@@ -24,9 +24,10 @@
   };
 
   const OPERATORS = [
-    { id: "airtel_money", label: "Airtel Money", accent: "#e11d48" },
-    { id: "orange_money", label: "Orange Money", accent: "#f97316" },
-    { id: "mpesa",        label: "M-Pesa",       accent: "#10b981" },
+    { id: "airtel_money", label: "Airtel Money", logo: "/icons/payment-operators/airtel.svg" },
+    { id: "orange_money", label: "Orange Money", logo: "/icons/payment-operators/orange-money.svg" },
+    { id: "mpesa", label: "Vodacom M-Pesa", logo: "/icons/payment-operators/mpesa.svg" },
+    { id: "mtn", label: "MTN MoMo", logo: "/icons/payment-operators/mtn.svg" },
   ];
 
   // ─── Formatage & Validation RDC ────────────────────────────────────────────
@@ -145,6 +146,23 @@
         border-bottom: 1px solid rgba(255, 255, 255, 0.06);
         display: flex; justify-content: space-between; align-items: flex-start;
       }
+      .xera-mm-header-copy { min-width: 0; }
+      .xera-mm-brand-line {
+        display: flex; align-items: center; gap: 9px; margin-bottom: 14px;
+      }
+      .xera-mm-brand-mark {
+        width: 30px; height: 30px; border-radius: 9px;
+        display: grid; place-items: center; color: #fff;
+        background: linear-gradient(145deg, #8b5cf6, #5b21b6);
+        box-shadow: 0 5px 16px rgba(124, 58, 237, 0.28);
+      }
+      .xera-mm-brand-copy { display: flex; flex-direction: column; gap: 2px; }
+      .xera-mm-brand-copy strong {
+        color: #f8fafc; font-size: 0.82rem; letter-spacing: 0.02em; line-height: 1;
+      }
+      .xera-mm-brand-copy small {
+        color: #94a3b8; font-size: 0.65rem; line-height: 1.25;
+      }
       .xera-mm-title {
         margin: 0; font-size: 1.05rem; font-weight: 600; color: #f8fafc; letter-spacing: -0.01em;
       }
@@ -227,40 +245,48 @@
         border-color: #7c3aed;
       }
 
-      /* Cartes opérateurs */
+      /* Choix Mobile Money */
       .xera-mm-operators {
-        display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
       }
       .xera-mm-operator-card {
-        background: rgba(255, 255, 255, 0.02);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 10px; padding: 14px 8px 12px;
-        min-height: 64px; box-sizing: border-box;
+        background: rgba(255, 255, 255, 0.025);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-radius: 12px; padding: 10px 12px;
+        min-height: 74px; box-sizing: border-box;
         cursor: pointer; position: relative;
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        text-align: center;
-        transition: background 180ms ease, border-color 180ms ease;
+        display: flex; align-items: center; gap: 12px;
+        text-align: left;
+        transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
       }
       .xera-mm-operator-card:hover {
-        background: rgba(255, 255, 255, 0.05);
-        border-color: rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.055);
+        border-color: rgba(255, 255, 255, 0.18);
+        transform: translateY(-1px);
       }
-      .xera-mm-op-accent {
-        position: absolute; top: 0; left: 12px; right: 12px; height: 2px;
-        border-radius: 0 0 2px 2px; opacity: 0.6;
+      .xera-mm-op-logo-well {
+        flex: 0 0 58px; width: 58px; height: 48px; box-sizing: border-box;
+        padding: 6px; display: grid; place-items: center;
+        background: #fff; border-radius: 9px;
+      }
+      .xera-mm-op-logo {
+        display: block; max-width: 100%; max-height: 100%;
+        width: 100%; height: 100%; object-fit: contain;
       }
       .xera-mm-op-name {
-        font-size: 0.85rem; font-weight: 600; color: #e2e8f0;
+        padding-right: 14px;
+        font-size: 0.82rem; line-height: 1.25; font-weight: 650; color: #e2e8f0;
       }
       .xera-mm-op-check {
-        position: absolute; top: 6px; right: 6px;
-        width: 16px; height: 16px; border-radius: 50%;
+        position: absolute; top: 7px; right: 7px;
+        width: 17px; height: 17px; border-radius: 50%;
         background: #7c3aed; color: #fff;
         display: none; place-items: center;
       }
       .xera-mm-operator-card.selected {
-        border-color: #7c3aed;
-        background: rgba(124, 58, 237, 0.08);
+        border-color: #8b5cf6;
+        background: rgba(124, 58, 237, 0.12);
+        box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.22);
       }
       .xera-mm-operator-card.selected .xera-mm-op-check {
         display: grid;
@@ -452,7 +478,11 @@
         <div id="xera-mm-dialog" class="xera-mm-dialog">
           
           <div class="xera-mm-header">
-            <div>
+            <div class="xera-mm-header-copy">
+              <div class="xera-mm-brand-line">
+                <span class="xera-mm-brand-mark">${SVG.lock}</span>
+                <span class="xera-mm-brand-copy"><strong>XERA1</strong><small>Paiement sécurisé via MaishaPay</small></span>
+              </div>
               <h3 id="xera-mm-title" class="xera-mm-title">${title}</h3>
               ${recipientName ? `<div class="xera-mm-recipient">Pour ${recipientName}</div>` : ""}
             </div>
@@ -498,13 +528,15 @@
                 </div>
               ` : ""}
 
-              <!-- Opérateurs : 3 cartes égales, SANS logo, avec fine barre d'accent -->
+              <!-- Opérateurs Mobile Money avec logos locaux officiels -->
               <div class="xera-mm-section">
-                <span class="xera-mm-label">Opérateur Mobile Money</span>
-                <div class="xera-mm-operators" role="radiogroup" aria-label="Choisir un opérateur">
+                <span class="xera-mm-label">Choisir votre opérateur</span>
+                <div class="xera-mm-operators" role="radiogroup" aria-label="Choisir un opérateur Mobile Money">
                   ${OPERATORS.map((op) => `
                     <div class="xera-mm-operator-card" data-provider="${op.id}" role="radio" aria-checked="false" tabindex="0">
-                      <div class="xera-mm-op-accent" style="background:${op.accent};"></div>
+                      <span class="xera-mm-op-logo-well">
+                        <img class="xera-mm-op-logo" src="${op.logo}" alt="" aria-hidden="true" decoding="async">
+                      </span>
                       <span class="xera-mm-op-name">${op.label}</span>
                       <span class="xera-mm-op-check">${SVG.check}</span>
                     </div>
@@ -536,7 +568,7 @@
                 </button>
                 <div class="xera-mm-legal">
                   ${SVG.lock}
-                  <span>Paiement sécurisé</span>
+                  <span>Traitement sécurisé par MaishaPay</span>
                 </div>
               </div>
             </div>
