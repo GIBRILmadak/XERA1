@@ -5,6 +5,7 @@ import Icon from '../components/Icon';
 import ContentCard from '../components/ContentCard';
 import ArcCard from '../components/ArcCard';
 import AvatarGallery from '../components/AvatarGallery';
+import GiphyPicker from '../components/GiphyPicker';
 import { Avatar, Button, CardSkeleton, EmptyState, IconLink, Sheet } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
@@ -37,9 +38,11 @@ import { PUBLIC_SITE } from '../services/api';
 function EditProfileSheet({ open, onClose, profile, onSaved }) {
   const { user } = useAuth();
   const { toast } = useUi();
+  const navigate = useNavigate();
   const profileGifsEnabled = canUseProfileGifs(profile);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
+  const [giphyOpen, setGiphyOpen] = useState(false);
 
   useEffect(() => {
     if (open) setForm({ name: profile.name || '', title: profile.title || '', bio: profile.bio || '', avatar: profile.avatar || '' });
@@ -83,7 +86,8 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="Modifier le profil">
+    <>
+      <Sheet open={open} onClose={onClose} title="Modifier le profil">
       <form className="stack" onSubmit={save}>
         <label className="row" style={{ gap: 14, cursor: 'pointer' }}>
           <Avatar
@@ -103,6 +107,16 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
             onChange={pickAvatar}
           />
         </label>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          icon={profileGifsEnabled ? 'movie' : 'lock'}
+          className={profileGifsEnabled ? undefined : 'profile-gif-locked-action'}
+          onClick={() => profileGifsEnabled ? setGiphyOpen(true) : navigate('/abonnements?plan=medium&feature=profile_gifs')}
+        >
+          {profileGifsEnabled ? 'Choisir un GIF de profil' : 'GIF animé · Medium+'}
+        </Button>
         <AvatarGallery
           value={profileGifsEnabled || !isGifProfileMediaUrl(form.avatar) ? form.avatar : null}
           onPick={(url) => setForm((f) => ({ ...f, avatar: url }))}
@@ -123,7 +137,18 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
           Enregistrer
         </Button>
       </form>
-    </Sheet>
+      </Sheet>
+      {giphyOpen && (
+        <GiphyPicker
+          targetLabel="la photo de profil"
+          onClose={() => setGiphyOpen(false)}
+          onSelect={(gif) => {
+            setForm((current) => ({ ...current, avatar: gif.gifUrl }));
+            setGiphyOpen(false);
+          }}
+        />
+      )}
+    </>
   );
 }
 
