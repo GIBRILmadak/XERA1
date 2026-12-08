@@ -92,7 +92,7 @@ export default function AvatarGallery({ value, onPick }) {
 
   function handleImageError(event, avatar) {
     const image = event.currentTarget;
-    const avatarNumber = Number(avatar.id.match(/\\d+$/)?.[0] || 1);
+    const avatarNumber = Number(avatar.id.match(/\d+$/)?.[0] || 1);
     const deterministicFallback = `/avatars/openpeep-${String(((avatarNumber - 1) % 49) + 1).padStart(2, '0')}.svg`;
     const fallbackSources = [
       avatar.fallback,
