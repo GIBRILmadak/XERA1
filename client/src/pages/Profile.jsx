@@ -13,6 +13,7 @@ import { compact, displayName } from '../lib/format';
 import { NameBadges, ProfileBadges } from '../components/Badges';
 import { canReceiveSupport } from '../services/badges';
 import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
+import { isGifProfilePhoto, isSupportedProfilePhoto, profilePhotoAccept } from '../lib/profileMedia';
 import { openSupport } from '../services/payments';
 import { userCertifications } from '../services/pages';
 import { SOCIALS, normalizePrefs, safeProfileAccent, socialHref } from '../lib/profilePrefs';
@@ -51,8 +52,13 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
   async function pickAvatar(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!profileGifsEnabled) {
-      toast('info', 'Photo personnalisée réservée aux abonnés Medium ou supérieurs', 'Choisissez un avatar gratuit prédéfini ou activez Medium, Pro ou Elite pour importer une photo personnalisée.');
+    if (isGifProfilePhoto(file) && !profileGifsEnabled) {
+      toast('info', 'GIF réservé aux abonnés Medium ou supérieurs', 'Un abonnement Medium, Pro ou Elite actif est nécessaire pour utiliser un GIF sur votre profil.');
+      e.target.value = '';
+      return;
+    }
+    if (!isSupportedProfilePhoto(file, profileGifsEnabled)) {
+      toast('info', 'Format photo non pris en charge', 'Choisissez une photo JPG, PNG, WebP ou AVIF. Les fichiers SVG ne sont pas acceptés.');
       e.target.value = '';
       return;
     }
@@ -89,46 +95,24 @@ function EditProfileSheet({ open, onClose, profile, onSaved }) {
     <>
       <Sheet open={open} onClose={onClose} title="Modifier le profil">
       <form className="stack" onSubmit={save}>
-        {profileGifsEnabled ? (
-          <label className="row" style={{ gap: 14, cursor: 'pointer' }}>
-            <Avatar
-              user={{
-                ...profile,
-                avatar: profileGifsEnabled || !isGifProfileMediaUrl(form.avatar) ? form.avatar : null,
-              }}
-              size={64}
-            />
-            <span className="btn btn--sm">
-              <Icon name="photo_camera" /> Changer la photo
-            </span>
-            <input
-              type="file"
-              accept={profileGifsEnabled ? 'image/*' : 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif'}
-              hidden
-              onChange={pickAvatar}
-            />
-          </label>
-        ) : (
-          <div className="row" style={{ gap: 14 }}>
-            <Avatar
-              user={{
-                ...profile,
-                avatar: profileGifsEnabled || !isGifProfileMediaUrl(form.avatar) ? form.avatar : null,
-              }}
-              size={64}
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              icon="lock"
-              className="profile-gif-locked-action"
-              onClick={() => navigate('/abonnements?plan=medium&feature=profile_media')}
-            >
-              Photo personnalisée · Medium+
-            </Button>
-          </div>
-        )}
+        <label className="row" style={{ gap: 14, cursor: 'pointer' }}>
+          <Avatar
+            user={{
+              ...profile,
+              avatar: profileGifsEnabled || !isGifProfileMediaUrl(form.avatar) ? form.avatar : null,
+            }}
+            size={64}
+          />
+          <span className="btn btn--sm">
+            <Icon name="photo_camera" /> Changer la photo
+          </span>
+          <input
+            type="file"
+            accept={profilePhotoAccept(profileGifsEnabled)}
+            hidden
+            onChange={pickAvatar}
+          />
+        </label>
         <Button
           type="button"
           size="sm"

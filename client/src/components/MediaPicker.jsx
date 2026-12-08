@@ -7,9 +7,10 @@ import { LIMITS, formatBytes } from '../lib/compress';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import C2PABadge from './C2PABadge';
+import { isGifProfilePhoto, isSupportedProfilePhoto, profilePhotoAccept } from '../lib/profileMedia';
 
 /** Choix d'une image/vidéo, envoi vers Supabase Storage et aperçu. */
-export default function MediaPicker({ value, onChange, folder = 'content', label = 'Ajouter une photo ou une vidéo', allowGif = true }) {
+export default function MediaPicker({ value, onChange, folder = 'content', label = 'Ajouter une photo ou une vidéo', allowGif = true, imageOnly = false }) {
   const { user } = useAuth();
   const { toast } = useUi();
   const input = useRef();
@@ -20,8 +21,12 @@ export default function MediaPicker({ value, onChange, folder = 'content', label
 
   async function handle(file) {
     if (!file) return;
-    if (!allowGif && (file.type.toLowerCase() === 'image/gif' || /\.gif$/i.test(file.name || ''))) {
+    if (!allowGif && isGifProfilePhoto(file)) {
       toast('info', 'GIF réservé aux abonnés Medium ou supérieurs', 'Un abonnement Medium, Pro ou Elite actif est nécessaire pour utiliser un GIF sur votre profil.');
+      return;
+    }
+    if (imageOnly && !isSupportedProfilePhoto(file, allowGif)) {
+      toast('info', 'Format photo non pris en charge', 'Choisissez une photo JPG, PNG, WebP ou AVIF. Les fichiers SVG ne sont pas acceptés.');
       return;
     }
     setBusy(true);
@@ -90,7 +95,7 @@ export default function MediaPicker({ value, onChange, folder = 'content', label
       <input
         ref={input}
         type="file"
-        accept={allowGif ? 'image/*,video/*' : 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,video/*'}
+        accept={imageOnly ? profilePhotoAccept(allowGif) : allowGif ? 'image/*,video/*' : 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,video/*'}
         hidden
         onChange={(e) => { handle(e.target.files?.[0]); e.target.value = ''; }}
       />
