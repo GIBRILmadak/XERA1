@@ -7,6 +7,10 @@ import { UiProvider, useUi } from './contexts/UiContext';
 import { handleNativeAuthCallback } from './services/supabase';
 import Shell, { TopBar } from './components/Shell';
 import { EmptyState } from './components/ui';
+
+import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
+import { normalizePrefs } from './lib/profilePrefs';
+
 const Home = lazy(() => import('./pages/Home'));
 const Explore = lazy(() => import('./pages/Explore'));
 const ArcDetail = lazy(() => import('./pages/ArcDetail'));
@@ -33,8 +37,6 @@ const Admin = lazy(() => import('./pages/Admin'));
 const PostView = lazy(() => import('./pages/PostView'));
 const Legal = lazy(() => import('./pages/Legal'));
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
-import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
-import { normalizePrefs } from './lib/profilePrefs';
 
 function AccountAmbientTheme() {
   const { user } = useAuth();
@@ -196,7 +198,13 @@ export default function App() {
           <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />
-          <Suspense fallback={<main className="main" role="status" aria-live="polite" aria-busy="true"><p>Chargement de la page…</p></main>}>
+          <Suspense
+            fallback={(
+              <main className="main" role="status" aria-live="polite" aria-busy="true">
+                <p>Chargement de la page…</p>
+              </main>
+            )}
+          >
           <Routes>
             <Route path="/connexion" element={<Login />} />
             <Route path="/login" element={<Navigate to="/connexion" replace />} />
