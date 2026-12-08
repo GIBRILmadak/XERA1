@@ -378,13 +378,7 @@ export default function ProfileSettings() {
                 <div className="ps-two">
                   <div className="field">
                     <span className="field-label">Photo de profil</span>
-                    {advancedCustomizationEnabled ? (
-                      <MediaPicker value={visibleAvatarMedia} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" allowGif={profileGifsEnabled} />
-                    ) : (
-                      <Button size="sm" variant="ghost" className="ps-giphy-picker-action is-locked" icon="lock" onClick={() => navigate('/abonnements?plan=medium&feature=profile_media')}>
-                        Photo personnalisée · Medium+
-                      </Button>
-                    )}
+                    <MediaPicker value={visibleAvatarMedia} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" allowGif={profileGifsEnabled} imageOnly />
                     <Button size="sm" variant="ghost" className={profileGifsEnabled ? 'ps-giphy-picker-action' : 'ps-giphy-picker-action is-locked'} icon={profileGifsEnabled ? 'movie' : 'lock'} aria-haspopup={profileGifsEnabled ? 'dialog' : undefined} aria-expanded={profileGifsEnabled && giphyTarget === 'avatar'} onClick={() => profileGifsEnabled ? setGiphyTarget('avatar') : navigate('/abonnements?plan=medium&feature=profile_gifs')}>{profileGifsEnabled ? 'Choisir une photo de profil animée' : 'GIF animé · Medium+'}</Button>
                   </div>
                   <div className="field">
