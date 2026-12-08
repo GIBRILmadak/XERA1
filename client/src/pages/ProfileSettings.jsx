@@ -379,12 +379,12 @@ export default function ProfileSettings() {
                   <div className="field">
                     <span className="field-label">Photo de profil</span>
                     <MediaPicker value={visibleAvatarMedia} onChange={(v) => setF({ ...f, avatar: v })} folder="avatars" label="Changer la photo" allowGif={profileGifsEnabled} />
-                    {profileGifsEnabled && <Button size="sm" variant="ghost" className={`ps-giphy-picker-action${giphyTarget === 'avatar' ? ' is-open' : ''}`} icon="movie" aria-haspopup="dialog" aria-expanded={giphyTarget === 'avatar'} onClick={() => setGiphyTarget('avatar')}>Choisir une photo de profil animée</Button>}
+                    <Button size="sm" variant="ghost" className={profileGifsEnabled ? 'ps-giphy-picker-action' : 'ps-giphy-picker-action is-locked'} icon={profileGifsEnabled ? 'movie' : 'lock'} aria-haspopup={profileGifsEnabled ? 'dialog' : undefined} aria-expanded={profileGifsEnabled && giphyTarget === 'avatar'} onClick={() => profileGifsEnabled ? setGiphyTarget('avatar') : navigate('/abonnements?plan=medium&feature=profile_gifs')}>{profileGifsEnabled ? 'Choisir une photo de profil animée' : 'GIF animé · Medium+'}</Button>
                   </div>
                   <div className="field">
                     <span className="field-label">Bannière</span>
                     <MediaPicker value={visibleBannerMedia} onChange={(v) => setF({ ...f, banner: v })} folder="banners" label="Changer la bannière" allowGif={profileGifsEnabled} />
-                    {profileGifsEnabled && <Button size="sm" variant="ghost" className={`ps-giphy-picker-action${giphyTarget === 'banner' ? ' is-open' : ''}`} icon="movie" aria-haspopup="dialog" aria-expanded={giphyTarget === 'banner'} onClick={() => setGiphyTarget('banner')}>Choisir une bannière animée</Button>}
+                    <Button size="sm" variant="ghost" className={profileGifsEnabled ? 'ps-giphy-picker-action' : 'ps-giphy-picker-action is-locked'} icon={profileGifsEnabled ? 'movie' : 'lock'} aria-haspopup={profileGifsEnabled ? 'dialog' : undefined} aria-expanded={profileGifsEnabled && giphyTarget === 'banner'} onClick={() => profileGifsEnabled ? setGiphyTarget('banner') : navigate('/abonnements?plan=medium&feature=profile_gifs')}>{profileGifsEnabled ? 'Choisir une bannière animée' : 'GIF animé · Medium+'}</Button>
                   </div>
                 </div>
                 {!profileGifsEnabled && (

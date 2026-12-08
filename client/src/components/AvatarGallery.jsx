@@ -48,7 +48,6 @@ const animePro = animeRows.map(([name, slug], i) => ({
   id: `broadside-${slug}`,
   name,
   src: `https://media.broadside2037.com/images/1024/free-anime-vrchat-avatar-${slug.replace(/^anime-/, '')}.webp`,
-  preview: `https://broadside2037.com/vrchat-avatars/${slug}`,
   family: 'Anime',
   tier: 'pro',
   license: 'CC0',
@@ -65,7 +64,7 @@ const avatarGroups = [
   { id: 'free-illustrated', title: 'Portraits illustrés', description: 'Huit portraits Open Peeps accessibles à tous.', tier: 'free', items: freeAvatars },
   { id: 'pro-illustrated', title: 'Portraits illustrés classiques', description: '41 portraits Open Peeps supplémentaires · CC0.', tier: 'pro', items: proIllustrations },
   { id: 'pro-graphic', title: 'Portraits graphiques', description: '30 variantes DiceBear Adventurer · CC BY 4.0.', tier: 'pro', items: proGraphics },
-  { id: 'pro-anime', title: 'Portraits anime', description: '28 personnages Broadside CC0 avec aperçu 3D animé.', tier: 'pro', items: animePro },
+  { id: 'pro-anime', title: 'Portraits anime', description: '28 portraits anime en couleurs · CC0.', tier: 'pro', items: animePro },
 ];
 const allAvatars = [...freeAvatars, ...proIllustrations, ...proGraphics, ...animePro];
 export const XERA_AVATARS = allAvatars.map(({ src }) => src);
@@ -118,8 +117,6 @@ export default function AvatarGallery({ value, onPick }) {
         .avatar-gallery-item[data-family="Illustrés"] img{object-fit:contain;padding:4px}
         .avatar-gallery-item>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
         .avatar-gallery-item.is-on{border-color:var(--avatar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--avatar-accent) 34%,transparent)}
-        .avatar-gallery-preview{display:inline-flex;align-items:center;gap:4px;margin:6px 2px 0;color:var(--avatar-accent);font-size:11px;text-decoration:none}
-        .avatar-gallery-preview:hover{text-decoration:underline}
         .avatar-gallery-lock-note{display:flex;align-items:center;gap:10px;margin:14px 0;padding:13px 15px;border:1px solid color-mix(in srgb,var(--avatar-accent) 36%,var(--line));border-radius:13px;background:color-mix(in srgb,var(--avatar-accent) 9%,var(--surface));font-size:12px}
         .avatar-gallery-lock-note .grow{flex:1}
         .avatar-gallery-lock-note a{flex:none;color:var(--avatar-accent);font-weight:700;text-decoration:none}
@@ -173,11 +170,6 @@ export default function AvatarGallery({ value, onPick }) {
                     />
                     <span>{avatar.name}</span>
                   </button>
-                  {avatar.preview && (
-                    <a className="avatar-gallery-preview" href={avatar.preview} target="_blank" rel="noopener noreferrer">
-                      <Icon name="open_in_new" size={14} /> Aperçu 3D animé
-                    </a>
-                  )}
                 </div>
               );
             })}
