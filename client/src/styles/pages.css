@@ -4384,3 +4384,420 @@ video.dm-media {
 .post-actions .post-support {
   color: #f472b6;
 }
+
+/* ============================================================================
+   Responsive global, séparation des thèmes & ergonomie Profil (Desktop/Mobile)
+   ============================================================================ */
+
+html,
+body {
+  overflow-x: clip;
+}
+
+.app .shell > div,
+.app .main,
+.app .main > * {
+  min-width: 0;
+}
+
+/* Cartes de preuve : hauteur adaptative pour éviter le vide et le rognage */
+.app .post {
+  height: auto;
+  min-height: 0;
+}
+.app .post.is-expanded {
+  min-height: 0;
+}
+.app .post-media {
+  flex: 0 0 auto;
+  height: auto;
+  max-height: 440px;
+}
+.app .post-media.is-gallery {
+  flex: 0 0 260px;
+  height: 260px;
+}
+.app .post-media-item img {
+  height: auto;
+  max-height: 420px;
+}
+.app .post-media.is-gallery .post-media-item img {
+  height: 100%;
+  max-height: none;
+}
+.app .post-media video {
+  max-height: 420px;
+}
+
+/* Séparation nette entre la personnalisation de l'utilisateur (menu)
+   et la personnalisation du profil visité */
+.app .profile-page::before {
+  inset: 0;
+  background:
+    radial-gradient(640px circle at 15% 6%, color-mix(in srgb, var(--pa, transparent) 18%, transparent), transparent 56%),
+    radial-gradient(580px circle at 88% 22%, color-mix(in srgb, var(--ps, transparent) 14%, transparent), transparent 60%),
+    var(--bg);
+}
+
+:root.has-profile-ambient .app .bottombar {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--profile-ambient-primary) 16%, var(--glass)),
+      color-mix(in srgb, var(--profile-ambient-secondary) 12%, var(--glass))
+    );
+  border-top-color: color-mix(in srgb, var(--profile-ambient-primary) 38%, var(--border));
+}
+:root.has-profile-ambient .app .bottombar .is-active .pill {
+  background: color-mix(in srgb, var(--profile-ambient-primary) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--profile-ambient-primary) 36%, transparent);
+}
+:root.has-profile-ambient .app:not(:has(.profile-page)) .topbar {
+  border-bottom-color: color-mix(in srgb, var(--profile-ambient-primary) 28%, var(--border));
+}
+
+/* ---------------- Tablette (720px - 1023px) ---------------- */
+@media (min-width: 720px) and (max-width: 1023px) {
+  .app .main.profile-page {
+    max-width: min(860px, 100%);
+    padding-inline: 24px;
+  }
+  .profile-page.is-layout-showcase > .underline-tabs,
+  .profile-page.is-layout-showcase > .profile-content {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------------- Ordinateur (1024px+) ---------------- */
+@media (min-width: 1024px) {
+  .app .sidebar {
+    z-index: 45;
+    background-color: var(--bg);
+  }
+  :root.has-profile-ambient .app .sidebar {
+    background:
+      radial-gradient(280px circle at 18% 8%, color-mix(in srgb, var(--profile-ambient-primary) 22%, transparent), transparent 68%),
+      radial-gradient(260px circle at 82% 90%, color-mix(in srgb, var(--profile-ambient-secondary) 16%, transparent), transparent 70%),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--profile-ambient-primary) 9%, var(--bg)),
+        var(--bg) 56%,
+        color-mix(in srgb, var(--profile-ambient-secondary) 7%, var(--bg))
+      );
+    border-right-color: color-mix(in srgb, var(--profile-ambient-primary) 36%, var(--border));
+    box-shadow: inset -1px 0 0 color-mix(in srgb, var(--profile-ambient-primary) 16%, transparent);
+  }
+  :root.has-profile-ambient .app .sidebar .side-link:hover {
+    background: color-mix(in srgb, var(--profile-ambient-primary) 12%, var(--surface));
+  }
+  :root.has-profile-ambient .app .sidebar .side-link.is-active {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--profile-ambient-primary) 22%, var(--surface-2)),
+      color-mix(in srgb, var(--profile-ambient-secondary) 10%, var(--surface-2))
+    );
+    border: 1px solid color-mix(in srgb, var(--profile-ambient-primary) 36%, transparent);
+    box-shadow: inset 3px 0 0 var(--profile-ambient-primary);
+    color: var(--text);
+  }
+  :root.has-profile-ambient .app .sidebar .create-btn {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--profile-ambient-primary) 42%, transparent),
+      0 8px 22px -6px color-mix(in srgb, var(--profile-ambient-primary) 34%, transparent);
+  }
+  :root.has-profile-ambient .app .sidebar .me .side-link {
+    border: 1px solid color-mix(in srgb, var(--profile-ambient-primary) 24%, var(--border));
+    background: color-mix(in srgb, var(--profile-ambient-primary) 8%, var(--surface));
+  }
+
+  /* Fond du profil visité borné à la zone de contenu, jamais sur le menu gauche */
+  .app .profile-page::before {
+    inset: 0 0 0 var(--sidebar-w);
+    background:
+      radial-gradient(760px circle at 18% 8%, color-mix(in srgb, var(--pa, transparent) 18%, transparent), transparent 58%),
+      radial-gradient(680px circle at 88% 20%, color-mix(in srgb, var(--ps, transparent) 14%, transparent), transparent 62%),
+      var(--bg);
+  }
+
+  /* Exploitation complète de l'espace ordinateur sur les pages Profil */
+  .app .main.profile-page {
+    max-width: min(1160px, 100%);
+    padding: 20px clamp(20px, 3vw, 36px) 56px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(300px, 0.82fr);
+    column-gap: 28px;
+    align-items: start;
+  }
+  .app .main.profile-page > .profile-cover {
+    grid-column: 1 / -1;
+    height: 230px;
+    border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--pa, var(--border)) 24%, var(--border));
+  }
+  .app .main.profile-page.is-layout-showcase > .profile-cover {
+    height: 285px;
+  }
+  .app .main.profile-page.is-layout-compact > .profile-cover {
+    height: 144px;
+  }
+  .app .main.profile-page > .profile-id {
+    grid-column: 1 / -1;
+    margin-top: -52px;
+    padding: 0 20px;
+  }
+  .app .main.profile-page > .profile-id .avatar {
+    width: 104px !important;
+    height: 104px !important;
+    border-width: 5px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  }
+  .app .main.profile-page.is-layout-showcase > .profile-id .avatar {
+    width: 112px !important;
+    height: 112px !important;
+  }
+  .app .main.profile-page.is-layout-compact > .profile-id .avatar {
+    width: 82px !important;
+    height: 82px !important;
+  }
+  .app .main.profile-page > .profile-name,
+  .app .main.profile-page > .profile-badges,
+  .app .main.profile-page > .profile-bio,
+  .app .main.profile-page > .profile-socials {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .app .main.profile-page > .profile-name h1 {
+    font-size: clamp(24px, 2.2vw, 30px);
+    max-width: none;
+    flex-wrap: wrap;
+  }
+  .app .main.profile-page.is-layout-compact > .profile-name h1 {
+    font-size: 22px;
+  }
+  .app .main.profile-page > .profile-cta {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: end;
+    align-self: center;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-top: 14px;
+    width: auto;
+    max-width: 100%;
+  }
+  .app .main.profile-page > .profile-counts {
+    grid-column: 2;
+    grid-row: 4 / span 5;
+    align-self: start;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+    border: 1px solid color-mix(in srgb, var(--pa, var(--border)) 20%, var(--border));
+    background: color-mix(in srgb, var(--surface) 78%, var(--pa, transparent) 6%);
+  }
+  .app .main.profile-page:not(:has(> .profile-cta)) > .profile-counts {
+    grid-row: 3 / span 6;
+    margin-top: 16px;
+  }
+  .app .main.profile-page.is-panel-minimal > .profile-counts {
+    background: transparent;
+    border-color: var(--border);
+  }
+  .app .main.profile-page > .profile-counts span {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .app .main.profile-page > .profile-counts strong {
+    font-size: 20px;
+    margin-right: 0;
+  }
+  .app .main.profile-page > .github-calendar,
+  .app .main.profile-page > .fata-strip,
+  .app .main.profile-page > section.card,
+  .app .main.profile-page > .underline-tabs,
+  .app .main.profile-page > .profile-content {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .app .main.profile-page > .github-calendar {
+    --github-cell-size: 13px;
+  }
+  .app .main.profile-page.is-layout-compact > .github-calendar {
+    --github-cell-size: 10px;
+  }
+  .app .main.profile-page > .profile-content {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .app .main.profile-page > .profile-content > .arc-grid,
+  .app .main.profile-page > .profile-content > .empty,
+  .app .main.profile-page > .profile-content > .skeleton {
+    grid-column: 1 / -1;
+  }
+  .app .main.profile-page > .profile-content > .post + .post {
+    margin-top: 0;
+  }
+  .app .main.profile-page > .profile-content > .post:only-child {
+    grid-column: 1 / -1;
+    max-width: 720px;
+    width: 100%;
+    margin-inline: auto;
+  }
+  .app .main.profile-page > .profile-content > .arc-grid {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .app .main--wide {
+    max-width: 1140px;
+  }
+}
+
+/* ---------------- Mobile & petits écrans (< 1024px) ---------------- */
+@media (max-width: 1023px) {
+  body,
+  .app {
+    background-attachment: scroll;
+  }
+  /* La barre du haut / recherche / filtres défilent avec la page sur mobile
+     au lieu de rester bloqués au-dessus du contenu pendant le scroll */
+  .app:not(.is-chat) .topbar {
+    position: relative;
+    top: auto;
+    transform: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  .app:not(.is-chat) .feed-filters {
+    position: static;
+    margin: 0;
+    padding: 6px 0;
+    border-bottom: 0;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .app:not(.is-chat) .feed-fresh {
+    top: calc(var(--safe-top) + 12px);
+  }
+  .app .post-media {
+    max-height: 340px;
+  }
+  .app .post-media.is-gallery {
+    flex: 0 0 220px;
+    height: 220px;
+  }
+  .app .post-media-item img {
+    max-height: 300px;
+  }
+}
+
+@media (max-width: 640px) {
+  .profile-name h1 {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .profile-counts {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+  .github-calendar {
+    padding: 12px;
+  }
+  .live-controls,
+  .live-info,
+  .plans-hero,
+  .creator-status,
+  .payout-summary,
+  .partner-code,
+  .momentum-card {
+    flex-wrap: wrap;
+  }
+  .wallet-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wallet-main strong {
+    font-size: clamp(24px, 7vw, 34px);
+  }
+  .talent-card {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .app .main.profile-page .profile-cta {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .app .main.profile-page .profile-cta .btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+  .reward-grid {
+    grid-template-columns: 1fr;
+  }
+  .step {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .step > .btn,
+  .step > .badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .plans-promo {
+    flex-wrap: wrap;
+  }
+  .plans-promo > .btn {
+    width: 100%;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stat {
+    min-width: 0;
+  }
+  .post .post-meta-title {
+    max-width: 140px;
+  }
+  .live-sources {
+    gap: 6px;
+  }
+  .live-sources button {
+    padding: 8px 4px;
+    font-size: 11.5px;
+  }
+  .momentum-card {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .talent-grid,
+  .wallet-grid {
+    grid-template-columns: 1fr;
+  }
+  .profile-id {
+    margin-top: -36px;
+  }
+  .profile-id .avatar {
+    width: 76px !important;
+    height: 76px !important;
+  }
+  .app .bottombar a,
+  .app .bottombar button {
+    font-size: 10px;
+  }
+}
