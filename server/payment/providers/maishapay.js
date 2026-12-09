@@ -532,9 +532,14 @@ async function initiateCardPayment({
   const nameParts = fullName ? fullName.split(/\s+/) : [];
   const firstName = String(customer.firstName || nameParts[0] || 'Client').trim().slice(0, 60);
   const lastName = String(customer.lastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'XERA1')).trim().slice(0, 60);
-  const phone = (customer.phone && PHONE_REGEX.test(String(customer.phone).trim()))
-    ? String(customer.phone).trim()
-    : '+243000000000';
+  const rawPhone = String(customer.phone || '').replace(/[\s\-().]/g, '').trim();
+  const phone = PHONE_REGEX.test(rawPhone) && !/0{7,}$/.test(rawPhone) ? rawPhone : null;
+  if (!phone) {
+    return {
+      ok: false, uncertain: false, code: 'INVALID_INPUT',
+      message: '[MaishaPay] Numéro de téléphone valide requis pour le paiement par carte.',
+    };
+  }
 
   const url = `${cfg.baseUrl}/collect/v3/store/card`;
   const payload = {

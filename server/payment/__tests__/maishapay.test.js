@@ -713,7 +713,7 @@ describe('initiateCardPayment', () => {
       amount: 15,
       currency: 'USD',
       cardBrand: 'MASTERCARD',
-      customer: { email: 'gibril@xera1.xyz', fullName: 'Gibril Mad' },
+      customer: { email: 'gibril@xera1.xyz', fullName: 'Gibril Mad', phone: VPHONE },
       callbackUrl: 'https://xera.test/api/maishapay/card-callback?tx=1&t=TEST_TOK',
     });
 
@@ -725,8 +725,24 @@ describe('initiateCardPayment', () => {
     assert.equal(capturedBody.paymentChannel.channel, 'CARD');
     assert.equal(capturedBody.paymentChannel.provider, 'MASTERCARD');
     assert.equal(capturedBody.order.customerEmailAdress, 'gibril@xera1.xyz');
+    assert.equal(capturedBody.order.customerPhoneNumber, VPHONE);
     assert.equal(capturedBody.order.customerFirstname, 'Gibril');
     assert.equal(capturedBody.order.customerLastname, 'Mad');
+  });
+
+  test('rejette un numéro fictif 000000000 sans appel réseau', async () => {
+    let called = false;
+    mockFetch(async () => { called = true; return fakeRes(202, {}); });
+    const r = await initiateCardPayment({
+      reference: VREF,
+      amount: 5,
+      currency: 'USD',
+      cardBrand: 'VISA',
+      customer: { email: 'user@xera1.xyz', phone: '+243000000000' },
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'INVALID_INPUT');
+    assert.equal(called, false);
   });
 
   test('HTTP 500 sur carte → uncertain:true sans fuite de clés', async () => {
@@ -736,7 +752,7 @@ describe('initiateCardPayment', () => {
       amount: 5,
       currency: 'USD',
       cardBrand: 'VISA',
-      customer: { email: 'user@xera1.xyz' },
+      customer: { email: 'user@xera1.xyz', phone: VPHONE },
     });
     assert.equal(r.ok, false);
     assert.equal(r.uncertain, true);

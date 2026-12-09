@@ -1003,6 +1003,26 @@ describe('startPayment', () => {
     assert.equal(res.code, 'INVALID_EMAIL');
   });
 
+  it('[CARD-1b] startPayment method=card exige un téléphone valide', async () => {
+    const supabase = createMockSupabase();
+    const res = await startPayment({
+      userId: 'user-1',
+      type: 'support',
+      details: {
+        method: 'card',
+        card_brand: 'VISA',
+        to_user_id: 'creator-1',
+        amount_usd: 5,
+        customer_email: 'payer@xera1.xyz',
+      },
+      deps: makeMinimalDeps(supabase, {
+        maishapay: { normalizePhone: () => null },
+      }),
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'INVALID_PHONE');
+  });
+
   it('[CARD-2] startPayment method=card support retourne paymentPage et persiste metadata', async () => {
     const txId = '00000000-0000-0000-0000-000000000777';
     const supabase = createMockSupabase({
@@ -1029,6 +1049,7 @@ describe('startPayment', () => {
         amount_usd: 10,
         customer_email: 'payer@xera1.xyz',
         customer_name: 'Atheon User',
+        phone: '+243974000123',
         return_path: '/u/creator-1',
       },
       deps: makeMinimalDeps(supabase, {

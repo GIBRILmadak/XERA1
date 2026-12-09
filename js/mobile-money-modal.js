@@ -98,6 +98,14 @@
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim());
   }
 
+  function normalizeCardPhone(raw) {
+    const clean = String(raw || "").replace(/[\s\-().]/g, "").trim();
+    if (!clean) return null;
+    if (isValidDrcPhone(clean)) return normalizeDrcPhone(clean);
+    if (/^\+[1-9]\d{7,14}$/.test(clean) && !/0{7,}$/.test(clean)) return clean;
+    return null;
+  }
+
   function formatCurrencyFr(amount) {
     const n = Number(amount) || 0;
     return n.toFixed(2).replace(".", ",") + " $";
@@ -459,6 +467,12 @@
       window.currentUser?.email ||
       ""
     );
+    const prefillPhone = escapeHtml(
+      opts.customerPhone ||
+      window.currentUser?.phone ||
+      window.currentUser?.user_metadata?.phone ||
+      ""
+    );
 
     const circumference = 2 * Math.PI * 48;
 
@@ -573,9 +587,14 @@
                     <input type="text" id="xera-mm-card-name" class="xera-mm-input" placeholder="Nom complet" value="${prefillName}" autocomplete="name">
                   </div>
                   <div>
-                    <label class="xera-mm-label" for="xera-mm-card-email">E-mail</label>
-                    <input type="email" id="xera-mm-card-email" class="xera-mm-input" placeholder="vous@exemple.com" value="${prefillEmail}" autocomplete="email">
+                    <label class="xera-mm-label" for="xera-mm-card-phone">Téléphone</label>
+                    <input type="tel" id="xera-mm-card-phone" class="xera-mm-input" placeholder="+243 974 000 123" value="${prefillPhone}" autocomplete="tel">
                   </div>
+                </div>
+
+                <div class="xera-mm-section" style="margin-bottom:12px;">
+                  <label class="xera-mm-label" for="xera-mm-card-email">E-mail</label>
+                  <input type="email" id="xera-mm-card-email" class="xera-mm-input" placeholder="vous@exemple.com" value="${prefillEmail}" autocomplete="email">
                 </div>
 
                 <div class="xera-mm-section">
@@ -728,6 +747,7 @@
     const phoneCheck = document.getElementById("xera-mm-phone-check");
     const phoneError = document.getElementById("xera-mm-phone-error");
     const cardNameInput = document.getElementById("xera-mm-card-name");
+    const cardPhoneInput = document.getElementById("xera-mm-card-phone");
     const cardEmailInput = document.getElementById("xera-mm-card-email");
     const submitBtn = document.getElementById("xera-mm-submit-btn");
     const formError = document.getElementById("xera-mm-form-error");
@@ -791,7 +811,8 @@
 
       if (selectedMethod === "card") {
         const emailOk = isValidEmail(cardEmailInput?.value);
-        isValid = Boolean(selectedCardBrand && emailOk && amtOk);
+        const cardPhoneOk = Boolean(normalizeCardPhone(cardPhoneInput?.value));
+        isValid = Boolean(selectedCardBrand && emailOk && cardPhoneOk && amtOk);
       } else {
         const phoneOk = isValidDrcPhone(phoneInput?.value);
         isValid = Boolean(phoneOk && selectedProvider && amtOk);
@@ -807,6 +828,9 @@
       selectedMethod = nextMethod === "card" ? "card" : "mobile_money";
       formError.style.display = "none";
       if (selectedMethod === "card") {
+        if (cardPhoneInput && !cardPhoneInput.value.trim() && isValidDrcPhone(phoneInput?.value)) {
+          cardPhoneInput.value = normalizeDrcPhone(phoneInput.value);
+        }
         tabCard.classList.add("is-active");
         tabCard.setAttribute("aria-selected", "true");
         tabMm.classList.remove("is-active");
@@ -922,6 +946,7 @@
     });
 
     cardNameInput?.addEventListener("input", validateForm);
+    cardPhoneInput?.addEventListener("input", validateForm);
     cardEmailInput?.addEventListener("input", validateForm);
 
     // Formatage & Détection automatique opérateur sur saisie téléphone
@@ -1053,6 +1078,11 @@
           return;
         }
       } else {
+        if (!normalizeCardPhone(cardPhoneInput?.value)) {
+          formError.textContent = "Veuillez saisir un numéro de téléphone valide (ex: +243 974 000 123).";
+          formError.style.display = "block";
+          return;
+        }
         if (!isValidEmail(cardEmailInput?.value)) {
           formError.textContent = "Veuillez saisir une adresse e-mail valide pour le reçu et la vérification 3DS.";
           formError.style.display = "block";
@@ -1081,6 +1111,7 @@
               method: "card",
               card_brand: selectedCardBrand,
               currency: "USD",
+              phone: normalizeCardPhone(cardPhoneInput?.value),
               customer_name: cardNameInput?.value.trim() || undefined,
               customer_email: cardEmailInput?.value.trim(),
               return_path: options.returnPath || (window.location.pathname + window.location.search),

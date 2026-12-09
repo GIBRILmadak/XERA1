@@ -77,6 +77,7 @@ function registerPaymentRoutes(app, deps = {}) {
         message,
         customer_email,
         customer_name,
+        customer_phone,
         return_path,
       } = req.body || {};
 
@@ -98,6 +99,7 @@ function registerPaymentRoutes(app, deps = {}) {
           message,
           customer_email,
           customer_name,
+          customer_phone,
           return_path,
           authUser: authData?.user || null,
           clientIp: req.headers['x-forwarded-for'] || req.socket?.remoteAddress,

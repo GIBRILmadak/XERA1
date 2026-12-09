@@ -421,8 +421,23 @@ async function startPayment({
       'Client XERA1'
     ).trim();
     const parts = fullName.split(/\s+/).filter(Boolean);
-    const maybePhone = details.phone ? maishapay.normalizePhone(details.phone) : null;
-    normalizedPhone = maybePhone || '+243000000000';
+    const rawCardPhone = String(
+      details.phone || details.customer_phone || details.authUser?.phone || ''
+    ).replace(/[\s\-().]/g, '').trim();
+    const normalizePhoneFn = maishapay.normalizePhone || maishapayDefault.normalizePhone;
+    const drcNormalized = normalizePhoneFn(rawCardPhone);
+    const intlPhone = /^\+[1-9]\d{7,14}$/.test(rawCardPhone) && !/0{7,}$/.test(rawCardPhone)
+      ? rawCardPhone
+      : null;
+    normalizedPhone = drcNormalized || intlPhone;
+    if (!normalizedPhone) {
+      return {
+        ok: false,
+        uncertain: false,
+        code: 'INVALID_PHONE',
+        message: 'Numéro de téléphone valide requis (ex: +243 974 000 123) pour la vérification 3D Secure.',
+      };
+    }
     customerInfo = {
       email,
       fullName,
