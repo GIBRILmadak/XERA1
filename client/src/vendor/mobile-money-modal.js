@@ -15,7 +15,6 @@
 
   // ─── Icônes UI & Logos officiels embarqués (SVG inline) ───────────────────
   const SVG = {
-    xeraMark: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="#8b5cf6"/></svg>',
     close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
     check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
     lock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>',
@@ -169,19 +168,15 @@
       }
       .xera-mm-header-copy { min-width: 0; flex: 1; }
       .xera-mm-brand-line {
-        display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
+        display: inline-flex; align-items: center; gap: 9px; margin-bottom: 10px;
       }
-      .xera-mm-brand-mark {
-        width: 24px; height: 24px; border-radius: 7px;
-        display: grid; place-items: center;
-        background: var(--surface-2, #1a1a1a);
-        border: 1px solid var(--border, #222222);
-        color: var(--text, #f5f5f5);
+      .xera-mm-brand-logo {
+        width: 26px; height: 26px; border-radius: 7px; object-fit: cover; display: block;
       }
       .xera-mm-brand-name {
         font-family: var(--font-heading, 'Outfit', system-ui, sans-serif);
-        font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em;
-        color: var(--text-2, #a3a3a3);
+        font-size: 0.92rem; font-weight: 700; letter-spacing: 0.02em;
+        color: var(--text, #f5f5f5);
       }
       .xera-mm-title {
         margin: 0; font-family: var(--font-heading, 'Outfit', system-ui, sans-serif);
@@ -474,7 +469,7 @@
           <div class="xera-mm-header">
             <div class="xera-mm-header-copy">
               <div class="xera-mm-brand-line">
-                <span class="xera-mm-brand-mark">${SVG.xeraMark}</span>
+                <img class="xera-mm-brand-logo" src="/icons/logo.png" alt="XERA1" width="26" height="26">
                 <span class="xera-mm-brand-name">XERA1</span>
               </div>
               <h3 id="xera-mm-title" class="xera-mm-title">${title}</h3>
