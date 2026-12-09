@@ -1063,7 +1063,9 @@ describe('startPayment', () => {
             assert.equal(cardBrand, 'MASTERCARD');
             assert.equal(amount, 10);
             assert.equal(currency, 'USD');
-            assert.ok(callbackUrl.includes(`/api/maishapay/card-callback?tx=${txId}&t=SECRET_TOK`));
+            assert.ok(callbackUrl.startsWith(`https://xera1.xyz/api/maishapay/card-callback/${txId}/`));
+            assert.ok(!callbackUrl.includes('?'), 'callbackUrl ne doit pas contenir de ? pour éviter les collisions MaishaPay');
+            assert.ok(!callbackUrl.includes('SECRET_TOK'), 'le jeton webhook brut ne doit pas être exposé dans callbackUrl');
             return {
               ok: true,
               status: 'pending',
@@ -1144,15 +1146,31 @@ describe('registerPaymentRoutes', () => {
           const [routeMethod, routePath] = key.split(' ');
           if (routeMethod !== method) continue;
           if (routePath.includes(':')) {
-            const regex = new RegExp(`^${routePath.replace(/:[^\s/]+/g, '([^/]+)')}$`);
+            const paramNames = [];
+            const regexPattern = routePath.replace(/:([^\s/]+)/g, (_, name) => {
+              paramNames.push(name);
+              return '([^/]+)';
+            });
+            const regex = new RegExp(`^${regexPattern}$`);
             const match = path.match(regex);
             if (match) {
-              req.params = { id: match[1] };
+              req.params = {};
+              paramNames.forEach((name, idx) => { req.params[name] = match[idx + 1]; });
               let statusCode = 200;
               let responseBody = null;
               const res = {
                 status: (code) => { statusCode = code; return res; },
                 json: (body) => { responseBody = body; return res; },
+                redirect: (code, location) => {
+                  if (typeof code === 'string') {
+                    statusCode = 302;
+                    responseBody = { redirectTo: code };
+                  } else {
+                    statusCode = code;
+                    responseBody = { redirectTo: location };
+                  }
+                  return res;
+                },
               };
               await handler(req, res);
               return { status: statusCode, body: responseBody };
@@ -1402,5 +1420,68 @@ describe('registerPaymentRoutes', () => {
     assert.ok(res.body.redirectTo.startsWith('/?'), 'Doit retomber sur / et bloquer open redirect');
     assert.ok(res.body.redirectTo.includes('payment_status=succeeded'));
     assert.ok(res.body.redirectTo.includes(`tx=${txId}`));
+  });
+
+  it('[CARD-5] GET /api/maishapay/card-callback/:tx/:sig valide la signature HMAC et redirige', async () => {
+    const app = createMockApp();
+    const txId = '00000000-0000-0000-0000-000000000033';
+    const maishapayReal = require('../providers/maishapay');
+    const sig = maishapayReal.signCardCallback(txId, 'SECRET_TOK');
+    const supabase = createMockSupabase({
+      transactions: {
+        [txId]: {
+          id: txId,
+          type: 'support',
+          status: 'succeeded',
+          metadata: { callback_return_path: '/u/gibril' },
+        },
+      },
+    });
+
+    let touchCalled = false;
+    registerPaymentRoutes(app, {
+      supabase,
+      appBaseUrl: 'https://xera1.xyz',
+      webhookToken: 'SECRET_TOK',
+      maishapay: maishapayReal,
+      orchestrator: {
+        touchThenFinalize: async ({ transactionId }) => {
+          assert.equal(transactionId, txId);
+          touchCalled = true;
+        },
+      },
+    });
+
+    const res = await app._dispatch('GET', `/api/maishapay/card-callback/${txId}/${sig}`, {
+      query: { status: '200', description: 'APPROVED' },
+    });
+    assert.equal(touchCalled, true);
+    assert.equal(res.status, 302);
+    assert.ok(res.body.redirectTo.startsWith('/u/gibril?'));
+    assert.ok(res.body.redirectTo.includes('payment_status=succeeded'));
+  });
+
+  it('[CARD-6] GET /api/maishapay/card-callback nettoie «/?status=...» collé par MaishaPay à ?t=', async () => {
+    const app = createMockApp();
+    const txId = '00000000-0000-0000-0000-000000000034';
+    const supabase = createMockSupabase({
+      transactions: {
+        [txId]: { id: txId, type: 'support', status: 'succeeded', metadata: { callback_return_path: '/' } },
+      },
+    });
+    let seenToken = null;
+    registerPaymentRoutes(app, {
+      supabase,
+      maishapay: {
+        parseWebhook: (_, tok) => { seenToken = tok; return { valid: tok === 'CLEAN_TOK' }; },
+      },
+      orchestrator: { touchThenFinalize: async () => {} },
+    });
+
+    const res = await app._dispatch('GET', '/api/maishapay/card-callback', {
+      query: { tx: txId, t: 'CLEAN_TOK/?status=200&description=APPROVED' },
+    });
+    assert.equal(seenToken, 'CLEAN_TOK');
+    assert.equal(res.status, 302);
   });
 });

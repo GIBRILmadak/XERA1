@@ -172,19 +172,32 @@ function registerPaymentRoutes(app, deps = {}) {
     }
   });
 
-  // ── 2b. GET/POST /api/maishapay/card-callback ───────────────────────────────
+  // ── 2b. GET/POST /api/maishapay/card-callback (path params ou query) ────────
   async function handleCardCallback(req, res) {
     try {
-      const queryToken = req.query?.t || req.query?.token;
-      const parseResult = maishapay.parseWebhook({}, queryToken);
-      if (!parseResult.valid) {
-        logger.warn('[Payment Routes] Card callback rejeté : jeton secret invalide ou absent.');
+      const rawRef = req.query?.transactionRefId || req.body?.originatingTransactionId || '';
+      const rawTx = req.params?.tx || req.query?.tx || String(rawRef).replace(/^xera_/i, '');
+      // MaishaPay concatène parfois «/?status=200...» directement à la fin de callbackUrl
+      const transactionId = String(rawTx || '').split(/[/?]/)[0].trim();
+
+      const rawSig = req.params?.sig || req.query?.sig || '';
+      const cleanSig = String(rawSig || '').split(/[/?]/)[0].trim();
+      const rawToken = req.query?.t || req.query?.token || '';
+      const cleanToken = typeof rawToken === 'string' ? rawToken.split(/[/?]/)[0].trim() : '';
+
+      const verifySigFn = maishapay.verifyCardCallbackSignature || maishapayDefault.verifyCardCallbackSignature;
+      const sigValid = Boolean(cleanSig && verifySigFn(transactionId, cleanSig, deps.webhookToken));
+      const tokenValid = Boolean(
+        !sigValid &&
+        cleanToken &&
+        typeof maishapay.parseWebhook === 'function' &&
+        maishapay.parseWebhook({}, cleanToken)?.valid
+      );
+
+      if (!sigValid && !tokenValid) {
+        logger.warn('[Payment Routes] Card callback rejeté : signature ou jeton invalide.');
         return res.status(401).json({ error: 'Callback non autorisé.' });
       }
-
-      const rawRef = req.query?.transactionRefId || req.body?.originatingTransactionId || '';
-      const rawTx = req.query?.tx || String(rawRef).replace(/^xera_/i, '');
-      const transactionId = String(rawTx || '').trim();
 
       const appBaseUrl = deps.appBaseUrl || process.env.APP_BASE_URL || 'https://xera1.xyz';
       if (!UUID_REGEX.test(transactionId)) {
@@ -223,6 +236,8 @@ function registerPaymentRoutes(app, deps = {}) {
     }
   }
 
+  app.get('/api/maishapay/card-callback/:tx/:sig', handleCardCallback);
+  app.post('/api/maishapay/card-callback/:tx/:sig', handleCardCallback);
   app.get('/api/maishapay/card-callback', handleCardCallback);
   app.post('/api/maishapay/card-callback', handleCardCallback);
 

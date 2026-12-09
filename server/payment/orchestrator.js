@@ -788,7 +788,9 @@ async function startPayment({
         (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://xera1.xyz')
       ).replace(/\/+$/, '');
       const cardCallbackToken = deps.webhookToken || process.env.MAISHAPAY_WEBHOOK_TOKEN || process.env.MAISHAPAY_WEBHOOK_SECRET || '';
-      const cardCallbackUrl = `${appBaseUrl}/api/maishapay/card-callback?tx=${encodeURIComponent(transactionId)}&t=${encodeURIComponent(cardCallbackToken)}`;
+      const signCardCallbackFn = maishapay.signCardCallback || maishapayDefault.signCardCallback;
+      const cardSig = signCardCallbackFn(transactionId, cardCallbackToken);
+      const cardCallbackUrl = `${appBaseUrl}/api/maishapay/card-callback/${encodeURIComponent(transactionId)}/${encodeURIComponent(cardSig)}`;
       const initiateCardFn = maishapay.initiateCardPayment || maishapayDefault.initiateCardPayment;
       initResult = await initiateCardFn({
         reference,

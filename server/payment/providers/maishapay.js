@@ -16,7 +16,7 @@
  *  - Le corps des requêtes sortantes n'est jamais exposé dans les erreurs.
  */
 
-const { timingSafeEqual } = require('node:crypto');
+const { createHmac, timingSafeEqual } = require('node:crypto');
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
@@ -729,6 +729,34 @@ function parseWebhook(body, queryToken) {
   return { valid: true, reference: reference.trim() };
 }
 
+/**
+ * Génère une signature HMAC-SHA256 liée à une transaction pour l'URL de retour carte.
+ * Évite d'exposer le jeton webhook brut dans l'URL du navigateur.
+ */
+function signCardCallback(transactionId, secretOverride) {
+  const secret = secretOverride || getConfig('MAISHAPAY_WEBHOOK_TOKEN').webhookToken;
+  return createHmac('sha256', secret)
+    .update(`card_cb:${String(transactionId || '').trim()}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/**
+ * Vérifie en temps constant la signature d'un retour carte.
+ */
+function verifyCardCallbackSignature(transactionId, signature, secretOverride) {
+  if (typeof signature !== 'string' || !transactionId) return false;
+  const cleanSig = signature.split(/[/?]/)[0].trim();
+  if (!cleanSig) return false;
+  try {
+    const expected = Buffer.from(signCardCallback(transactionId, secretOverride), 'utf8');
+    const received = Buffer.from(cleanSig, 'utf8');
+    return expected.length > 0 && expected.length === received.length && timingSafeEqual(expected, received);
+  } catch {
+    return false;
+  }
+}
+
 // ─── Exports ──────────────────────────────────────────────────────────────────
 
 module.exports = {
@@ -736,6 +764,8 @@ module.exports = {
   initiateCardPayment,
   checkStatus,
   parseWebhook,
+  signCardCallback,
+  verifyCardCallbackSignature,
   normalizePhone,
   mapProvider,
   mapCardBrand,
