@@ -1063,8 +1063,8 @@ describe('startPayment', () => {
             assert.equal(cardBrand, 'MASTERCARD');
             assert.equal(amount, 10);
             assert.equal(currency, 'USD');
-            assert.ok(callbackUrl.startsWith(`https://xera1.xyz/api/maishapay/card-callback/${txId}/`));
-            assert.ok(!callbackUrl.includes('?'), 'callbackUrl ne doit pas contenir de ? pour éviter les collisions MaishaPay');
+            assert.ok(callbackUrl.startsWith(`https://xera1.xyz/api/maishapay/card-callback?tx=${txId}&sig=`));
+            assert.ok(callbackUrl.endsWith('&mp=1'), 'paramètre sentinelle mp=1 protège sig contre la concaténation /?status=... de MaishaPay');
             assert.ok(!callbackUrl.includes('SECRET_TOK'), 'le jeton webhook brut ne doit pas être exposé dans callbackUrl');
             return {
               ok: true,
