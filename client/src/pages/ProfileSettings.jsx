@@ -366,14 +366,19 @@ export default function ProfileSettings() {
           <section className="card card--pad stack ps-panel" key={tab}>
             {tab === 'identity' && (
               <>
-                <div className="ps-preview" style={{ '--pa': a.accent, '--ps': a.secondary }}>
-                  <div className={`ps-preview-banner is-${a.bannerStyle}`}>{visibleBannerMedia?.url && <img src={visibleBannerMedia.url} alt="" />}</div>
+                <div className="ps-identity-fields">
+                  <div className="field"><label htmlFor="ps-name">Nom d’affichage</label><input id="ps-name" className="input" value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="ps-title">Titre / rôle</label><input id="ps-title" className="input" value={f.title} maxLength={80} placeholder="Ex. Développeuse mobile · Goma" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="ps-bio">Bio</label><textarea id="ps-bio" className="textarea" value={f.bio} maxLength={400} onChange={(e) => setF({ ...f, bio: e.target.value })} /><span className="hint">{f.bio.length}/400</span></div>
+                </div>
+                <div className="ps-preview" role="group" aria-label="Aperçu de votre profil" style={{ '--pa': a.accent, '--ps': a.secondary }}>
                   <Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={72} />
                   <strong>{f.name || 'Votre nom'}</strong>
                   <span className="muted">{f.title || 'Votre titre'}</span>
                   {f.location_visible && (f.location_city || f.location_province || f.location_country) && (
                     <span className="muted"><Icon name="location_on" size={15} /> {[f.location_city, f.location_province, f.location_country].filter(Boolean).join(', ')}</span>
                   )}
+                  <div className={`ps-preview-banner is-${a.bannerStyle}`}>{visibleBannerMedia?.url && <img src={visibleBannerMedia.url} alt="" />}</div>
                 </div>
                 <div className="ps-two">
                   <div className="field">
@@ -399,9 +404,6 @@ export default function ProfileSettings() {
                   </p>
                 )}
                 <AvatarGallery value={visibleAvatarMedia?.url} onPick={(url) => setF({ ...f, avatar: { url, type: 'image' } })} />
-                <div className="field"><label htmlFor="ps-name">Nom d’affichage</label><input id="ps-name" className="input" value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-                <div className="field"><label htmlFor="ps-title">Titre / rôle</label><input id="ps-title" className="input" value={f.title} maxLength={80} placeholder="Ex. Développeuse mobile · Goma" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
-                <div className="field"><label htmlFor="ps-bio">Bio</label><textarea id="ps-bio" className="textarea" value={f.bio} maxLength={400} onChange={(e) => setF({ ...f, bio: e.target.value })} /><span className="hint">{f.bio.length}/400</span></div>
               </>
             )}
 

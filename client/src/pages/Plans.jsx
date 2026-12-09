@@ -196,7 +196,7 @@ export default function Plans() {
 
     const targetRank = PLAN_RANK[plan.id] || 0;
     const currentRank = PLAN_RANK[currentPlan] || 0;
-    if (currentPlan && targetRank > 0 && targetRank < currentRank && hasExpiredPendingGrace) {
+    if (currentPlan && targetRank > 0 && targetRank < currentRank && isInPaymentGrace) {
       setPendingQuote(null);
       toast('info', 'Paiement en cours', 'Attendez la confirmation ou le refus de ce paiement avant de choisir un plan inférieur.');
       return;

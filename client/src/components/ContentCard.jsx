@@ -32,7 +32,7 @@ export function StateBadge({ state }) {
 const STATE_TAG = { success: '#Victoire', failure: '#Bloqué', pause: '#Pause' };
 
 /** Vidéo du fil : se lance en muet quand elle est visible, se met en pause sinon. */
-function FeedVideo({ src, poster }) {
+function FeedVideo({ src, poster, onOpen }) {
   const ref = useRef();
   const [muted, setMuted] = useState(true);
   useEffect(() => {
@@ -53,6 +53,10 @@ function FeedVideo({ src, poster }) {
       <video ref={ref} src={src} poster={poster || undefined} muted={muted} loop playsInline preload="metadata" controls={!muted} onClick={(e) => e.stopPropagation()} />
       <button type="button" className="post-video-sound" onClick={(e) => (e.stopPropagation(), setMuted((m) => !m))} aria-label={muted ? 'Activer le son' : 'Couper le son'}>
         <Icon name={muted ? 'volume_off' : 'volume_up'} size={18} />
+      </button>
+      <button type="button" className="post-video-expand" onClick={(event) => { event.stopPropagation(); onOpen?.(); }} aria-label="Ouvrir la vidéo en plein écran">
+        <Icon name="open_in_full" size={17} />
+        <span>Ouvrir</span>
       </button>
     </div>
   );
@@ -406,10 +410,14 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       {media && (
         <div className={`post-media${gallery.length > 1 && !isVideo ? ' is-gallery' : ''}${gallery.length === 3 && !isVideo ? ' is-three' : ''}`} onClick={isVideo ? () => onMediaTap() : undefined}>
           {isVideo ? (
-            <FeedVideo src={media} poster={content.metadata?.poster_url} />
+            <FeedVideo
+              src={media}
+              poster={content.metadata?.poster_url}
+              onOpen={() => setViewer({ src: media, type: 'video', poster: content.metadata?.poster_url || '' })}
+            />
           ) : (
             gallery.slice(0, 4).map((src, i) => (
-              <button key={src} type="button" className="post-media-item" onClick={() => onMediaTap(() => setViewer(src))} aria-label="Voir la photo en grand (double-tap pour encourager)">
+              <button key={src} type="button" className="post-media-item" onClick={() => onMediaTap(() => setViewer({ src, type: 'image', items: gallery, index: i }))} aria-label="Voir la photo en grand (double-tap pour encourager)">
                 <img src={src} alt={content.title || 'Preuve'} loading="lazy" decoding="async" />
                 {i === 3 && gallery.length > 4 && <span className="post-media-more">+{gallery.length - 4}</span>}
               </button>
@@ -437,11 +445,23 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         </div>
       )}
       <MediaViewer
-        src={viewer}
+        src={viewer?.src}
+        type={viewer?.type || 'image'}
+        poster={viewer?.poster}
         alt={content.title || 'Preuve'}
         title={content.title}
         caption={content.description}
+        author={author}
+        authorName={authorName}
+        authorHref={authorLink}
+        authorMeta={timeAgo(content.created_at)}
         encouragements={count}
+        isEncouraged={on}
+        encouragementBusy={busyEnc}
+        onEncourage={() => toggle()}
+        mediaItems={viewer?.items || []}
+        mediaIndex={viewer?.index || 0}
+        onNavigate={(index) => setViewer((current) => current && current.items ? { ...current, index, src: current.items[index] } : current)}
         onClose={() => setViewer(null)}
       />
 

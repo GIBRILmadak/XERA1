@@ -80,7 +80,7 @@
 /* ---------- Filtres ---------- */
 .feed-filters {
   position: sticky;
-  top: calc(var(--topbar-h) + var(--safe-top));
+  top: calc(var(--topbar-offset) + var(--safe-top));
   z-index: 5;
   display: flex;
   align-items: center;
@@ -112,7 +112,7 @@
 
 .feed-fresh {
   position: sticky;
-  top: calc(var(--topbar-h) + var(--safe-top) + 62px);
+  top: calc(var(--topbar-offset) + var(--safe-top) + 62px);
   z-index: 6;
   display: flex;
   align-items: center;
@@ -354,6 +354,29 @@
   color: #fff;
   backdrop-filter: blur(6px);
 }
+.post-video-expand {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.post-video-expand:hover { transform: translateY(-1px); background: rgba(0, 0, 0, 0.92); }
+.post-video-expand:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .post-burst {
   position: absolute;
   inset: 0;
@@ -606,7 +629,7 @@
 }
 .ads-preview {
   position: sticky;
-  top: calc(var(--topbar-h) + 16px);
+  top: calc(var(--topbar-offset) + 16px);
   display: grid;
   gap: 8px;
 }

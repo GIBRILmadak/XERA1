@@ -9,11 +9,28 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { CTA_OBJECTIVES, buildSlug, createPage, isNameAvailable } from '../services/pages';
 
-const INDUSTRIES = ['Technologie', 'Logiciel', 'Design', 'Éducation', 'Santé', 'Agriculture', 'Énergie', 'Finance', 'Commerce', 'Médias', 'ONG', 'Communauté', 'Industrie', 'Transport'];
+const INDUSTRIES = [
+  'Technologie', 'Logiciel', 'Design', 'Éducation', 'Santé', 'Agriculture', 'Énergie', 'Finance', 'Commerce', 'Médias', 'ONG', 'Communauté', 'Industrie', 'Transport',
+  'Intelligence artificielle', 'Cybersécurité', 'Télécommunications', 'Cloud et infrastructure', 'Données et analytique', 'Électronique et hardware', 'Internet et e-commerce', 'FinTech et paiements',
+  'Banque', 'Assurance', 'Comptabilité et audit', 'Conseil et stratégie', 'Ressources humaines', 'Services juridiques', 'Services professionnels',
+  'Immobilier et construction', 'Architecture et urbanisme', 'Ingénierie', 'Fabrication et production', 'Mines et ressources naturelles', 'Énergies renouvelables', 'Pétrole et gaz', 'Eau et assainissement',
+  'Agroalimentaire', 'Pêche et élevage', 'Environnement et climat', 'Logistique et chaîne d’approvisionnement', 'Mobilité et automobile', 'Aviation',
+  'Tourisme et hôtellerie', 'Restauration et alimentation', 'Distribution et grande consommation', 'Artisanat', 'Mode et beauté',
+  'Marketing et publicité', 'Communication et relations publiques', 'Journalisme et édition', 'Audiovisuel et divertissement', 'Jeux vidéo',
+  'Recherche et sciences', 'Formation professionnelle', 'Pharmaceutique et biotechnologies', 'Bien-être et fitness', 'Action humanitaire',
+  'Développement international', 'Services sociaux', 'Administration publique', 'Culture et arts', 'Événementiel', 'Sport',
+  'Associations et économie sociale', 'Sécurité et prévention', 'Services à la personne', 'Bâtiment et travaux publics',
+];
+
+const normalizeIndustrySearch = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLocaleLowerCase('fr')
+  .trim();
 
 const STEPS = [
   { icon: 'apartment', title: 'Nom de votre page', desc: 'Choisissez un nom qui représente votre marque ou organisation officielle.' },
-  { icon: 'sell', title: 'Secteurs d’activité', desc: 'Jusqu’à 3 secteurs pour être trouvé par les bons talents.' },
+  { icon: 'sell', title: 'Secteurs d’activité', desc: 'Recherchez parmi les secteurs et choisissez jusqu’à 3 domaines pour être trouvé par les bons talents.' },
   { icon: 'notes', title: 'Mission et description', desc: 'Racontez votre histoire et vos objectifs stratégiques.' },
   { icon: 'image', title: 'Logo et bannière', desc: 'L’identité visuelle qui s’affichera partout sur XERA1.' },
   { icon: 'bolt', title: 'Ce que vous recherchez', desc: 'Compétences ou technologies : elles servent à vous recommander des profils.' },
@@ -26,6 +43,7 @@ export default function PageCreate() {
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [industryQuery, setIndustryQuery] = useState('');
   const [d, setD] = useState({ name: '', industries: [], bio: '', description: '', location: '', logo: null, banner: null, needs: [], need: '', websiteUrl: '', ctaLabel: 'Visiter le site', ctaObjective: 'sales', ctaUrl: '' });
   const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
 
@@ -71,6 +89,10 @@ export default function PageCreate() {
   }
 
   const s = STEPS[step];
+  const normalizedIndustryQuery = normalizeIndustrySearch(industryQuery);
+  const visibleIndustries = normalizedIndustryQuery
+    ? INDUSTRIES.filter((industry) => normalizeIndustrySearch(industry).includes(normalizedIndustryQuery))
+    : INDUSTRIES;
   return (
     <>
       <TopBar back title="Créer une page pro" />
@@ -107,21 +129,64 @@ export default function PageCreate() {
           )}
 
           {step === 1 && (
-            <div className="chip-wrap">
-              {INDUSTRIES.map((ind) => {
-                const on = d.industries.includes(ind);
-                return (
-                  <button
-                    key={ind}
-                    type="button"
-                    className={`chip${on ? ' is-active' : ''}`}
-                    onClick={() => set('industries', on ? d.industries.filter((x) => x !== ind) : d.industries.length < 3 ? [...d.industries, ind] : d.industries)}
-                  >
-                    {on && <Icon name="check" />}
-                    {ind}
+            <div className="industry-picker">
+              <div className="input-wrap industry-search">
+                <Icon name="search" />
+                <input
+                  className="input"
+                  type="search"
+                  placeholder="Rechercher un secteur d’activité…"
+                  value={industryQuery}
+                  onChange={(event) => setIndustryQuery(event.target.value)}
+                  aria-label="Rechercher un secteur d’activité"
+                  autoComplete="off"
+                />
+                {industryQuery && (
+                  <button className="icon-btn trailing" type="button" aria-label="Effacer la recherche" onClick={() => setIndustryQuery('')}>
+                    <Icon name="close" />
                   </button>
-                );
-              })}
+                )}
+              </div>
+
+              <div className="industry-picker-meta" aria-live="polite">
+                <span>{d.industries.length}/3 secteurs sélectionnés</span>
+                <span>{visibleIndustries.length} résultat{visibleIndustries.length > 1 ? 's' : ''}</span>
+              </div>
+
+              {d.industries.length > 0 && (
+                <div className="industry-selected" aria-label="Secteurs sélectionnés">
+                  <span className="industry-selected-label">Sélectionnés</span>
+                  {d.industries.map((industry) => (
+                    <button key={industry} type="button" className="chip is-active" aria-label={`Retirer ${industry}`} onClick={() => set('industries', d.industries.filter((item) => item !== industry))}>
+                      {industry}<Icon name="close" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="chip-wrap industry-options" role="group" aria-label="Secteurs disponibles">
+                {visibleIndustries.map((ind) => {
+                  const on = d.industries.includes(ind);
+                  const limitReached = !on && d.industries.length >= 3;
+                  return (
+                    <button
+                      key={ind}
+                      type="button"
+                      className={`chip${on ? ' is-active' : ''}`}
+                      aria-pressed={on}
+                      disabled={limitReached}
+                      onClick={() => set('industries', on ? d.industries.filter((x) => x !== ind) : [...d.industries, ind])}
+                    >
+                      {on && <Icon name="check" />}
+                      {ind}
+                    </button>
+                  );
+                })}
+                {visibleIndustries.length === 0 && (
+                  <p className="industry-empty" role="status">Aucun secteur ne correspond à « {industryQuery.trim()} ».</p>
+                )}
+              </div>
+              {d.industries.length >= 3 && <span className="hint">Vous avez atteint la limite. Retirez un secteur pour en choisir un autre.</span>}
             </div>
           )}
 

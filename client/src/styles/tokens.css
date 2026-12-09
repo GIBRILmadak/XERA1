@@ -60,6 +60,7 @@
   --r-pill: 999px;
   --gutter: 16px;
   --topbar-h: 60px;
+  --topbar-offset: var(--topbar-h);
   --bottombar-h: 64px;
   --sidebar-w: 248px;
   --content-w: 640px;
@@ -73,6 +74,10 @@
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-topbar-hidden="true"] {
+  --topbar-offset: 0px;
 }
 
 :root[data-theme="light"] {

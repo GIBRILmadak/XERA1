@@ -125,13 +125,19 @@ export default function AvatarGallery({ value, onPick }) {
         .avatar-gallery{--avatar-accent:var(--accent,#8b5cf6)}
         .avatar-gallery-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px}
         .avatar-gallery-count{color:var(--muted);font-size:12px}
-        .avatar-gallery-group{margin-top:28px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
-        .avatar-gallery-group:first-of-type{margin-top:12px}
-        .avatar-gallery-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+        .avatar-gallery-group{margin-top:8px;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);overflow:hidden}
+        .avatar-gallery-group:first-of-type{margin-top:8px}
+        .avatar-gallery-group-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;cursor:pointer;list-style:none}
+        .avatar-gallery-group-head::-webkit-details-marker{display:none}
+        .avatar-gallery-group-heading{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+        .avatar-gallery-group-heading>div{min-width:0}
+        .avatar-gallery-group-chevron{flex:none;color:var(--muted);transition:transform .16s ease}
+        .avatar-gallery-group[open] .avatar-gallery-group-chevron{transform:rotate(180deg)}
         .avatar-gallery-group-head h3{margin:0;font-size:16px;line-height:1.3}
         .avatar-gallery-group-head p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
         .avatar-gallery-tier{display:inline-flex;flex:none;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg-secondary,rgba(255,255,255,.04));color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.08em}
         .avatar-gallery-tier.is-pro{border-color:color-mix(in srgb,var(--avatar-accent) 52%,var(--line));background:color-mix(in srgb,var(--avatar-accent) 14%,transparent);color:var(--text-primary,#fff)}
+        .avatar-gallery-group-content{padding:0 18px 18px}
         .avatar-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:13px}
         .avatar-gallery-item{display:grid;width:100%;min-width:0;place-items:center;border:1px solid var(--line);border-radius:15px;background:var(--bg-secondary,rgba(255,255,255,.025));padding:8px;cursor:pointer;text-align:center;transition:transform .16s,border-color .16s,box-shadow .16s}
         .avatar-gallery-item:hover{transform:translateY(-2px);border-color:var(--avatar-accent);box-shadow:0 7px 20px rgba(0,0,0,.14)}
@@ -143,13 +149,13 @@ export default function AvatarGallery({ value, onPick }) {
         .avatar-gallery-preview.is-watermarked::before{content:"XERA1";position:absolute;right:6px;bottom:6px;z-index:1;padding:3px 6px;border:1px solid rgba(255,255,255,.58);border-radius:5px;background:rgba(10,12,18,.76);color:#fff;font-size:8px;font-weight:900;letter-spacing:.1em;pointer-events:none}
         .avatar-gallery-item[data-locked="true"]{user-select:none;-webkit-user-select:none}
         .avatar-gallery-item[data-family="Illustrés"] img{object-fit:contain;padding:4px}
-        .avatar-gallery-item>span:not(.avatar-gallery-preview){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;color:var(--muted);font-size:10px}
+        .avatar-gallery-item>span:not(.avatar-gallery-preview){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:10px;color:var(--muted);font-size:10px}
         .avatar-gallery-item.is-on{border-color:var(--avatar-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--avatar-accent) 34%,transparent)}
         .avatar-gallery-lock-note{display:flex;align-items:center;gap:10px;margin:14px 0;padding:13px 15px;border:1px solid color-mix(in srgb,var(--avatar-accent) 36%,var(--line));border-radius:13px;background:color-mix(in srgb,var(--avatar-accent) 9%,var(--surface));font-size:12px}
         .avatar-gallery-lock-note .grow{flex:1}
         .avatar-gallery-lock-note a{flex:none;color:var(--avatar-accent);font-weight:700;text-decoration:none}
         .avatar-gallery-lock-note a:hover{text-decoration:underline}
-        @media(max-width:600px){.avatar-gallery-group{padding:13px}.avatar-gallery-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}}
+        @media(max-width:600px){.avatar-gallery-group-head{padding:13px}.avatar-gallery-group-content{padding:0 13px 13px}.avatar-gallery-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}}
         @media(max-width:380px){.avatar-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
       `}</style>
       <div className="avatar-gallery-head">
@@ -167,53 +173,58 @@ export default function AvatarGallery({ value, onPick }) {
         </div>
       )}
       {avatarGroups.map((group) => (
-        <section className="avatar-gallery-group" key={group.id}>
-          <div className="avatar-gallery-group-head">
-            <div><h3>{group.title}</h3><p>{group.description}</p></div>
+        <details className="avatar-gallery-group" key={group.id}>
+          <summary className="avatar-gallery-group-head">
+            <div className="avatar-gallery-group-heading">
+              <div><h3>{group.title}</h3><p>{group.description}</p></div>
+            </div>
             <span className={`avatar-gallery-tier${group.tier === 'pro' ? ' is-pro' : ''}`}>
               {group.tier === 'pro' && <Icon name="lock" size={13} />}
               {group.tier === 'pro' ? 'PRO' : 'GRATUIT'}
             </span>
-          </div>
-          <div className="avatar-gallery-grid" role="radiogroup" aria-label={group.title}>
-            {group.items.map((avatar) => {
-              const locked = avatar.tier === 'pro' && !hasPro;
-              const selected = value === avatar.src;
-              return (
-                <div key={avatar.id}>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    aria-label={`${avatar.name}${locked ? ' · réservé aux abonnés Pro' : ''}`}
-                    className={`avatar-gallery-item${selected ? ' is-on' : ''}`}
-                    data-family={avatar.family}
-                    data-locked={locked ? 'true' : 'false'}
-                    onContextMenu={(event) => { if (locked) event.preventDefault(); }}
-                    onDragStart={(event) => { if (locked) event.preventDefault(); }}
-                    onClick={() => choose(avatar)}
-                  >
-                    <span
-                      className={`avatar-gallery-preview${locked ? ' is-watermarked' : ''}`}
-                      aria-hidden={locked ? 'true' : undefined}
+            <Icon className="avatar-gallery-group-chevron" name="expand_more" size={20} />
+          </summary>
+          <div className="avatar-gallery-group-content">
+            <div className="avatar-gallery-grid" role="radiogroup" aria-label={group.title}>
+              {group.items.map((avatar) => {
+                const locked = avatar.tier === 'pro' && !hasPro;
+                const selected = value === avatar.src;
+                return (
+                  <div key={avatar.id}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={`${avatar.name}${locked ? ' · réservé aux abonnés Pro' : ''}`}
+                      className={`avatar-gallery-item${selected ? ' is-on' : ''}`}
+                      data-family={avatar.family}
+                      data-locked={locked ? 'true' : 'false'}
+                      onContextMenu={(event) => { if (locked) event.preventDefault(); }}
+                      onDragStart={(event) => { if (locked) event.preventDefault(); }}
+                      onClick={() => choose(avatar)}
                     >
-                      <img
-                        src={localSrc(avatar.src)}
-                        alt={avatar.name}
-                        loading="lazy"
-                        decoding="async"
-                        draggable="false"
-                        referrerPolicy="strict-origin-when-cross-origin"
-                        onError={(event) => handleImageError(event, avatar)}
-                      />
-                    </span>
-                    <span>{avatar.name}</span>
-                  </button>
-                </div>
-              );
-            })}
+                      <span
+                        className={`avatar-gallery-preview${locked ? ' is-watermarked' : ''}`}
+                        aria-hidden={locked ? 'true' : undefined}
+                      >
+                        <img
+                          src={localSrc(avatar.src)}
+                          alt={avatar.name}
+                          loading="lazy"
+                          decoding="async"
+                          draggable="false"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          onError={(event) => handleImageError(event, avatar)}
+                        />
+                      </span>
+                      <span>{avatar.name}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </section>
+        </details>
       ))}
     </section>
   );

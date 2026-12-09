@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar, Button, IconButton, Sheet } from './ui';
@@ -26,14 +26,64 @@ export function Brand({ compact = false }) {
 export function TopBar({ title, back, actions, brand = false }) {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const topbarRef = useRef(null);
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
-    onScroll();
+    let previousY = window.scrollY;
+    let direction = 0;
+    let distance = 0;
+    let frame = 0;
+
+    const updateScrollState = () => {
+      frame = 0;
+      const currentY = Math.max(0, window.scrollY);
+      const delta = currentY - previousY;
+      previousY = currentY;
+      setScrolled(currentY > 4);
+
+      if (currentY <= 18 || topbarRef.current?.contains(document.activeElement)) {
+        direction = 0;
+        distance = 0;
+        setHidden(false);
+        return;
+      }
+      if (delta === 0) return;
+
+      const nextDirection = Math.sign(delta);
+      distance = nextDirection === direction ? distance + Math.abs(delta) : Math.abs(delta);
+      direction = nextDirection;
+
+      const threshold = nextDirection > 0 ? 14 : 7;
+      if (distance >= threshold) {
+        setHidden(nextDirection > 0);
+        distance = 0;
+      }
+    };
+
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(updateScrollState);
+    };
+
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (hidden) root.setAttribute('data-topbar-hidden', 'true');
+    else root.removeAttribute('data-topbar-hidden');
+    return () => root.removeAttribute('data-topbar-hidden');
+  }, [hidden]);
   return (
-    <header className={`topbar${scrolled ? ' is-scrolled' : ''}`}>
+    <header
+      ref={topbarRef}
+      className={`topbar${scrolled ? ' is-scrolled' : ''}${hidden ? ' is-hidden' : ''}`}
+      aria-hidden={hidden || undefined}
+      inert={hidden}
+    >
       {back && (
         <IconButton
           icon="arrow_back"
