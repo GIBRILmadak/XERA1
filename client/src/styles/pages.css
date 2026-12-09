@@ -1841,8 +1841,38 @@ video.dm-media {
 }
 .plans-code {
   flex: 1;
-  max-width: 300px;
-  min-width: 200px;
+  max-width: none;
+  min-width: 0;
+}
+.plans-promo-field {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: min(100%, 300px);
+  max-width: 440px;
+}
+.plans-promo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.plans-promo .plans-code { flex: 1; }
+.plans-promo > .btn { flex: none; }
+.plans-promo-feedback {
+  min-height: 16px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.plans-promo-feedback.is-valid { color: var(--success); }
+.plans-promo-feedback.is-invalid { color: var(--failure); }
+@media (max-width: 640px) {
+  .plans-promo-field { min-width: 100%; max-width: none; }
+}
+.plan-price s {
+  color: var(--text-3);
+  font-size: 13px;
 }
 .save-pill {
   font-size: 11px;

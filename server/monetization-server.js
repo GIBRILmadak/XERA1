@@ -994,6 +994,8 @@ const SUBSCRIPTION_PLAN_RANK = {
     pro: 3,
     elite: 4,
 };
+const PARTNER_DISCOUNT_PLANS = new Set(["medium", "pro", "elite"]);
+const PARTNER_SUBSCRIPTION_DISCOUNT_PERCENT = 20;
 
 function normalizeBillingCycle(value) {
     return String(value || "monthly").toLowerCase() === "annual"
@@ -1010,6 +1012,7 @@ async function quoteSubscriptionPayment({
     plan,
     billingCycle,
     currency = "CDF",
+    discountCode = "",
     now = new Date(),
 }) {
     const normalizedPlan = String(plan || "").trim().toLowerCase();
@@ -1022,6 +1025,26 @@ async function quoteSubscriptionPayment({
             code: "INVALID_PLAN",
             message: "Plan ou devise non pris en charge.",
         };
+    }
+
+    const normalizedDiscountCode = normalizeDiscountCode(discountCode);
+    let partnerDiscount = null;
+    if (normalizedDiscountCode) {
+        partnerDiscount = await findActivePartnerDiscountCode(normalizedDiscountCode);
+        if (!partnerDiscount) {
+            return {
+                ok: false,
+                code: "INVALID_PROMO_CODE",
+                message: "Ce code partenaire est invalide ou expiré.",
+            };
+        }
+        if (!PARTNER_DISCOUNT_PLANS.has(normalizedPlan)) {
+            return {
+                ok: false,
+                code: "PROMO_NOT_APPLICABLE",
+                message: "Les codes partenaires donnent 20 % de réduction sur Medium, Pro et Elite.",
+            };
+        }
     }
 
     const { data: user, error: userError } = await supabase
@@ -1145,7 +1168,14 @@ async function quoteSubscriptionPayment({
         }
     }
 
-    const amount = convertSubscriptionAmount(amountUsd, normalizedCurrency);
+    const originalAmountUsd = roundMoney(amountUsd);
+    const discountPercent = partnerDiscount
+        ? PARTNER_SUBSCRIPTION_DISCOUNT_PERCENT
+        : 0;
+    const discountedAmountUsd = discountPercent
+        ? applyDiscount(originalAmountUsd, discountPercent)
+        : originalAmountUsd;
+    const amount = convertSubscriptionAmount(discountedAmountUsd, normalizedCurrency);
     if (!amount) {
         return {
             ok: false,
@@ -1163,7 +1193,14 @@ async function quoteSubscriptionPayment({
         ok: true,
         action,
         amount,
-        amountUsd: roundMoney(amountUsd),
+        amountUsd: discountedAmountUsd,
+        originalAmount: convertSubscriptionAmount(originalAmountUsd, normalizedCurrency),
+        originalAmountUsd,
+        discountAmountUsd: roundMoney(originalAmountUsd - discountedAmountUsd),
+        discountPercent,
+        discountCode: partnerDiscount ? normalizedDiscountCode : null,
+        partnerId: partnerDiscount?.partner_id || null,
+        partnerDiscountCodeId: partnerDiscount?.id || null,
         currency: normalizedCurrency,
         plan: normalizedPlan,
         billingCycle: normalizedCycle,
@@ -1447,7 +1484,7 @@ async function createPartnerCommissionForSupport({
     const { data: partner, error: partnerError } = await supabase
         .from("partners")
         .select(
-            "id, status, start_date, end_date, partner_access_code, access_code, commission_rate",
+            "id, status, start_date, end_date, partner_access_code, access_code",
         )
         .eq("id", partnerId)
         .maybeSingle();
@@ -1461,7 +1498,9 @@ async function createPartnerCommissionForSupport({
     });
     if (!validation.valid) return null;
 
-    const rate = Number(partner.commission_rate || 0.05);
+    // Partner rewards are fixed at 5% of a confirmed support; the client and
+    // partner profile cannot raise this rate.
+    const rate = 0.05;
     const commission = calculatePartnerCommission(gross, rate);
 
     const partnerCommissionPayload = {
@@ -2158,7 +2197,7 @@ async function fetchProfileRecordById(userId, options = {}) {
     const { data, error } = await supabase
         .from("users")
         .select(
-            "id,name,avatar,banner,bio,title,social_links,email,followers_count,updated_at,plan,plan_status,plan_ends_at,badge,is_monetized,account_type,account_subtype",
+            "id,name,avatar,banner,bio,title,social_links,followers_count,updated_at,plan,plan_status,plan_ends_at,badge,is_monetized,account_type,account_subtype",
         )
         .eq("id", safeUserId)
         .maybeSingle();
@@ -5637,37 +5676,39 @@ app.get("/api/admin/subscription-payments", async (req, res) => {
 
 app.post("/api/promo/validate", async (req, res) => {
     try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res.status(authResult.error.status).json({
+                valid: false,
+                code: "UNAUTHORIZED",
+                error: authResult.error.message,
+            });
+        }
         const { code, plan } = req.body || {};
         if (!code) {
-            return res.status(400).json({ valid: false, error: "Code requis" });
+            return res.status(400).json({ valid: false, code: "PROMO_CODE_REQUIRED", error: "Saisissez un code partenaire." });
         }
         const normalized = normalizeDiscountCode(code);
-        const discount = await findActiveDiscountCode(normalized);
-        let partnerDiscount = null;
-        if (!discount) {
-            partnerDiscount = await findActivePartnerDiscountCode(normalized);
-        }
-        if (!discount && !partnerDiscount) {
+        const partnerDiscount = await findActivePartnerDiscountCode(normalized);
+        if (!partnerDiscount) {
             return res
                 .status(404)
-                .json({ valid: false, error: "Code invalide ou expiré" });
+                .json({ valid: false, code: "INVALID_PROMO_CODE", error: "Code partenaire invalide ou expiré." });
         }
-        if (partnerDiscount && plan && String(plan).toLowerCase() !== "pro") {
+        if (plan && !PARTNER_DISCOUNT_PLANS.has(String(plan).toLowerCase())) {
             return res.status(400).json({
                 valid: false,
-                error: "Ce code partenaire est valable uniquement pour l'abonnement Pro.",
+                code: "PROMO_NOT_APPLICABLE",
+                error: "Ce code donne 20 % de réduction sur les abonnements Medium, Pro et Elite.",
             });
         }
 
-        const activeDiscount = discount || partnerDiscount;
-        const discountPercent = Number(activeDiscount.discount_percent || 0);
-
         return res.json({
             valid: true,
-            code: activeDiscount.code,
-            discount_percent: discountPercent,
-            type: discount ? "standard" : "partner",
-            plan: activeDiscount.plan || (partnerDiscount ? "pro" : null),
+            code: normalized,
+            discount_percent: PARTNER_SUBSCRIPTION_DISCOUNT_PERCENT,
+            type: "partner",
+            eligible_plans: [...PARTNER_DISCOUNT_PLANS],
         });
     } catch (err) {
         console.error("Promo validation error:", err);
@@ -8053,6 +8094,7 @@ app.post("/api/app/subscriptions/quote", async (req, res) => {
             plan: req.body?.plan,
             billingCycle: req.body?.billing_cycle,
             currency: req.body?.currency || "USD",
+            discountCode: req.body?.discount_code,
         });
         if (!quote.ok) {
             return res.status(400).json({

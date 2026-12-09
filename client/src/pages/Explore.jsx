@@ -6,6 +6,7 @@ import ArcCard from '../components/ArcCard';
 import LiveRail from '../components/LiveRail';
 import { Avatar, EmptyState, IconButton, Skeleton, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
+import { displayName } from '../lib/format';
 import { recordSearch } from '../services/feedAlgo';
 import { fetchRecentArcs, fetchSuggestedUsers, search } from '../services/data';
 
@@ -110,9 +111,9 @@ export default function Explore() {
                 </div>
                 <div className="chip-row" style={{ gap: 10 }}>
                   {people.map((u) => (
-                    <Link key={u.id} to={`/u/${u.id}`} className="card person-chip">
+                    <Link key={u.id} to={`/u/${u.id}`} className="card person-chip" title={displayName(u)}>
                       <Avatar user={u} size={56} />
-                      <UserName user={u} />
+                      <UserName user={u} className="person-chip__name" />
                       <span className="muted">{u.title || 'Membre XERA1'}</span>
                     </Link>
                   ))}

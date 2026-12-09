@@ -47,7 +47,7 @@ export async function openSubscription({ planId, planName, billingCycle, userId,
   window.XeraMobileMoney.openCheckout({
     type: 'subscription',
     title: `Abonnement ${planName}`,
-    amountLabel: amountLabel || (billingCycle === 'annual' ? 'Facturation annuelle (−20 %)' : 'Facturation mensuelle'),
+    amountLabel: amountLabel || `${billingCycle === 'annual' ? 'Facturation annuelle (−20 %)' : 'Facturation mensuelle'}${discountCode ? ' · code partenaire −20 %' : ''}`,
     amountUsd,
     customerName: me?.name || me?.user_metadata?.full_name || me?.user_metadata?.name || '',
     customerEmail: me?.email || '',

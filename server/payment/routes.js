@@ -79,6 +79,7 @@ function registerPaymentRoutes(app, deps = {}) {
         customer_name,
         customer_phone,
         return_path,
+        discount_code,
       } = req.body || {};
 
       const result = await orchestrator.startPayment({
@@ -101,6 +102,7 @@ function registerPaymentRoutes(app, deps = {}) {
           customer_name,
           customer_phone,
           return_path,
+          discount_code,
           authUser: authData?.user || null,
           clientIp: req.headers['x-forwarded-for'] || req.socket?.remoteAddress,
         },

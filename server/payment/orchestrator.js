@@ -498,6 +498,7 @@ async function startPayment({
   // a) Anti double-clic (90s)
   if (type === 'subscription') {
     const plan = String(details.plan || '').toLowerCase();
+    const billingCycle = String(details.billing_cycle || 'monthly').toLowerCase() === 'annual' ? 'annual' : 'monthly';
     let subDedupQuery = supabase
       .from('transactions')
       .select('id, metadata, created_at, status, currency')
@@ -506,7 +507,13 @@ async function startPayment({
       .eq('type', 'subscription')
       .eq('currency', requestedCurrency)
       .eq('metadata->>payment_provider', 'maishapay')
-      .eq('metadata->>plan', plan);
+      .eq('metadata->>plan', plan)
+      .eq('metadata->>billing_cycle', billingCycle);
+
+    const requestedDiscountCode = String(details.discount_code || '').trim().toUpperCase().replace(/\s+/g, '');
+    subDedupQuery = requestedDiscountCode
+      ? subDedupQuery.eq('metadata->>discount_code', requestedDiscountCode)
+      : subDedupQuery.is('metadata->>discount_code', null);
 
     subDedupQuery = isCard
       ? subDedupQuery.eq('metadata->>method', 'card')
@@ -640,6 +647,7 @@ async function startPayment({
         plan,
         billingCycle,
         currency: checkoutCurrency,
+        discountCode: details.discount_code,
       });
       if (!subscriptionQuote || subscriptionQuote.ok === false) {
         return {
@@ -659,6 +667,14 @@ async function startPayment({
       }
       checkoutAmount = Number(subscriptionQuote.amount);
     } else {
+      if (String(details.discount_code || '').trim()) {
+        return {
+          ok: false,
+          uncertain: false,
+          code: 'PROMO_VALIDATION_UNAVAILABLE',
+          message: 'Le code partenaire ne peut pas être vérifié pour le moment. Aucun paiement n’a été lancé.',
+        };
+      }
       if (typeof deps.computeSubscriptionAmount !== 'function') {
         throw new Error('[Orchestrator] computeSubscriptionAmount non fourni.');
       }
@@ -688,6 +704,11 @@ async function startPayment({
       billingCycle,
       currency: checkoutCurrency,
       amount: checkoutAmount,
+      originalAmount: subscriptionQuote.originalAmount,
+      discountCode: subscriptionQuote.discountCode,
+      discountPercent: subscriptionQuote.discountPercent,
+      partnerId: subscriptionQuote.partnerId,
+      partnerDiscountCodeId: subscriptionQuote.partnerDiscountCodeId,
       method,
       provider: isCard ? cardBrand : details.provider,
       returnPath: isCard ? (details.return_path || '/') : null,

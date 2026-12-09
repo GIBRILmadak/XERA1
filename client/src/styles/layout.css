@@ -270,6 +270,20 @@
 .person-chip:hover {
   transform: translateY(-2px);
 }
+.person-chip__name {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  justify-content: center;
+}
+.person-chip__name > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.person-chip__name .name-badges {
+  flex: 0 0 auto;
+}
 .person-chip .muted {
   font-size: 12px;
   font-weight: 500;

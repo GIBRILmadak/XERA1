@@ -88,21 +88,11 @@ const FAQ = [
 const usd = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n);
 const price = (monthly, cycle) => (cycle === 'annual' ? monthly * 12 * (1 - ANNUAL_DISCOUNT) : monthly);
 const PLAN_RANK = { standard: 1, medium: 2, pro: 3, elite: 4 };
+const PARTNER_DISCOUNT_PLANS = new Set(['medium', 'pro', 'elite']);
+const normalizePromoCode = (value) => String(value || '').trim().toUpperCase().replace(/\s+/g, '');
 const dateLabel = (value, options = { day: 'numeric', month: 'long', year: 'numeric' }) => (
   value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString('fr-FR', options) : ''
 );
-const quoteAmount = (quote) => new Intl.NumberFormat('fr-FR', {
-  style: 'currency',
-  currency: /^[A-Z]{3}$/.test(String(quote?.currency || '')) ? quote.currency : 'CDF',
-  maximumFractionDigits: 0,
-}).format(Number.isFinite(Number(quote?.amount)) ? Number(quote.amount) : 0);
-const quoteEstimate = (quote) => {
-  const usdAmount = Number(quote?.amountUsd);
-  if (quote?.amountUsd !== null && quote?.amountUsd !== undefined && quote?.amountUsd !== '' && Number.isFinite(usdAmount)) return usd(usdAmount);
-  const amount = Number(quote?.amount);
-  if (quote?.amount !== null && quote?.amount !== undefined && quote?.amount !== '' && Number.isFinite(amount)) return quoteAmount(quote);
-  return 'Montant à confirmer';
-};
 
 export default function Plans() {
   const { user, refresh, setUser } = useAuth();
@@ -115,10 +105,11 @@ export default function Plans() {
   const [subscriptionState, setSubscriptionState] = useState(null);
   const [stateLoading, setStateLoading] = useState(false);
   const [stateError, setStateError] = useState('');
+  const [promoState, setPromoState] = useState(null);
+  const [promoBusy, setPromoBusy] = useState(false);
   const [downgradeCandidate, setDowngradeCandidate] = useState(null);
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [quoteBusy, setQuoteBusy] = useState('');
-  const [pendingQuote, setPendingQuote] = useState(null);
   const subscriptionUser = subscriptionState?.user || user;
   const scheduledChange = subscriptionState?.scheduledChange || null;
   const planEnd = subscriptionUser?.plan_ends_at || subscriptionState?.subscription?.current_period_end || null;
@@ -138,6 +129,15 @@ export default function Plans() {
   const progress = daysRemaining === null || cycleDays === null
     ? null
     : Math.max(0, Math.min(100, 100 - (daysRemaining / cycleDays) * 100));
+  const normalizedPromoCode = normalizePromoCode(code);
+  const appliedPromo = promoState?.valid && promoState.code === normalizedPromoCode ? promoState : null;
+  const hasPartnerDiscount = Boolean(appliedPromo?.type === 'partner');
+  const promoDiscount = hasPartnerDiscount ? Number(appliedPromo.discount_percent) || 20 : 0;
+  const discountedPrice = (amount, planId) => (
+    hasPartnerDiscount && PARTNER_DISCOUNT_PLANS.has(planId)
+      ? Math.round(amount * (1 - promoDiscount / 100) * 100) / 100
+      : amount
+  );
 
   useEffect(() => {
     let alive = true;
@@ -190,31 +190,56 @@ export default function Plans() {
     refresh?.();
   }
 
+  async function applyPromo() {
+    const requestedCode = normalizePromoCode(code);
+    if (!requestedCode) {
+      setPromoState(null);
+      return;
+    }
+    if (!user) return navigate(`/connexion?redirect=${encodeURIComponent('/abonnements')}`);
+
+    setPromoBusy(true);
+    try {
+      const response = await apiFetch('/api/promo/validate', {
+        method: 'POST',
+        body: { code: requestedCode },
+      });
+      setPromoState({ ...response, code: requestedCode, valid: true });
+    } catch (error) {
+      const message = error.body?.error || error.message || 'Code partenaire invalide ou expiré.';
+      setPromoState({ valid: false, code: requestedCode, error: message });
+      toast('error', error.body?.code === 'PROMO_NOT_APPLICABLE' ? 'Code non applicable' : 'Code invalide', message);
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
   async function choose(plan, billing = cycle) {
     if (!user) return navigate(`/connexion?redirect=${encodeURIComponent('/abonnements')}`);
-    setPendingQuote(null);
 
     const targetRank = PLAN_RANK[plan.id] || 0;
     const currentRank = PLAN_RANK[currentPlan] || 0;
     if (currentPlan && targetRank > 0 && targetRank < currentRank && isInPaymentGrace) {
-      setPendingQuote(null);
       toast('info', 'Paiement en cours', 'Attendez la confirmation ou le refus de ce paiement avant de choisir un plan inférieur.');
       return;
     }
     if (canScheduleDowngrade && targetRank > 0 && targetRank < currentRank) {
-      setPendingQuote(null);
       setDowngradeCandidate(plan);
       return;
     }
 
     setDowngradeCandidate(null);
-    setPendingQuote(null);
     setBusy(plan.id);
     try {
       setQuoteBusy(plan.id);
       const quoteResponse = await apiFetch('/api/app/subscriptions/quote', {
         method: 'POST',
-        body: { plan: plan.id, billing_cycle: billing, currency: 'CDF' },
+        body: {
+          plan: plan.id,
+          billing_cycle: billing,
+          currency: 'CDF',
+          discount_code: normalizedPromoCode || undefined,
+        },
       });
       const quote = quoteResponse.data || {};
       if (quote.action === 'scheduled_downgrade') {
@@ -222,36 +247,33 @@ export default function Plans() {
         else toast('info', 'Changement indisponible', 'Un changement inférieur peut être programmé uniquement avant la fin de votre période actuelle.');
         return;
       }
-      setPendingQuote({ plan, billing, quote });
-    } catch (error) {
-      toast('error', 'Paiement indisponible', error.message);
-    } finally {
-      setBusy('');
-      setQuoteBusy('');
-    }
-  }
-
-  async function continueToPayment() {
-    if (!pendingQuote || !user) return;
-    const { plan, billing } = pendingQuote;
-    setBusy(plan.id);
-    try {
+      if (quote.discountCode) {
+        setPromoState({ valid: true, code: quote.discountCode, type: 'partner', discount_percent: quote.discountPercent || 20 });
+      }
       await openSubscription({
         planId: plan.id,
         planName: plan.name,
         billingCycle: billing,
         userId: user.id,
-        discountCode: code.trim(),
-        amountUsd: pendingQuote.quote?.amountUsd ?? price(plan.monthly, billing),
+        discountCode: quote.discountCode || '',
+        amountUsd: quote.amountUsd ?? price(plan.monthly, billing),
         onPending: handlePaymentPending,
         onFailure: handlePaymentFailure,
         onSuccess: () => handlePaymentSuccess(plan),
       });
-      setPendingQuote(null);
     } catch (error) {
-      toast('error', 'Paiement indisponible', error.message);
+      if (normalizedPromoCode && error.body?.code === 'INVALID_PROMO_CODE') {
+        setPromoState({ valid: false, code: normalizedPromoCode, error: error.body?.error || error.message });
+      }
+      const errorTitle = error.body?.code === 'INVALID_PROMO_CODE'
+        ? 'Code invalide'
+        : error.body?.code === 'PROMO_NOT_APPLICABLE'
+          ? 'Code non applicable'
+          : 'Paiement indisponible';
+      toast('error', errorTitle, error.message);
     } finally {
       setBusy('');
+      setQuoteBusy('');
     }
   }
 
@@ -399,46 +421,49 @@ export default function Plans() {
 
         <div className="plans-toolbar">
           <div className="tabs" role="tablist" style={{ maxWidth: 320 }}>
-            <button role="tab" aria-selected={cycle === 'monthly'} className={`tab${cycle === 'monthly' ? ' is-active' : ''}`} onClick={() => { setCycle('monthly'); setPendingQuote(null); }}>
+            <button role="tab" aria-selected={cycle === 'monthly'} className={`tab${cycle === 'monthly' ? ' is-active' : ''}`} onClick={() => setCycle('monthly')}>
               Mensuel
             </button>
-            <button role="tab" aria-selected={cycle === 'annual'} className={`tab${cycle === 'annual' ? ' is-active' : ''}`} onClick={() => { setCycle('annual'); setPendingQuote(null); }}>
+            <button role="tab" aria-selected={cycle === 'annual'} className={`tab${cycle === 'annual' ? ' is-active' : ''}`} onClick={() => setCycle('annual')}>
               Annuel <span className="save-pill">−20 %</span>
             </button>
           </div>
-          <div className="input-wrap plans-code">
-            <Icon name="sell" />
-            <input className="input" placeholder="Code promo (facultatif)" value={code} onChange={(e) => { setCode(e.target.value); setPendingQuote(null); }} aria-label="Code promo" />
+          <div className="plans-promo-field">
+            <div className="plans-promo">
+              <div className="input-wrap plans-code">
+                <Icon name="sell" />
+                <input
+                  className="input"
+                  placeholder="Code partenaire (facultatif)"
+                  value={code}
+                  onChange={(event) => { setCode(event.target.value); setPromoState(null); }}
+                  onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyPromo(); } }}
+                  disabled={Boolean(busy) || promoBusy}
+                  aria-label="Code promo partenaire"
+                  aria-describedby="plans-promo-help"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={appliedPromo ? 'ghost' : undefined}
+                icon={appliedPromo ? 'check' : 'verified'}
+                loading={promoBusy}
+                disabled={!normalizedPromoCode || Boolean(busy)}
+                onClick={applyPromo}
+              >
+                {appliedPromo ? 'Appliqué' : 'Appliquer'}
+              </Button>
+            </div>
+            <p id="plans-promo-help" className={`plans-promo-feedback${appliedPromo ? ' is-valid' : promoState?.code === normalizedPromoCode && promoState?.error ? ' is-invalid' : ''}`} role="status">
+              {appliedPromo
+                ? `Code partenaire valide : −${promoDiscount} % sur Medium, Pro et Elite.`
+                : promoState?.code === normalizedPromoCode && promoState?.error
+                  ? promoState.error
+                  : 'Les codes des partenaires offrent −20 % sur Medium, Pro et Elite.'}
+            </p>
           </div>
         </div>
-
-        {pendingQuote && (
-          <section className="subscription-quote" aria-labelledby="subscription-quote-title" aria-live="polite">
-            <div className="subscription-quote__copy">
-              <p className="subscription-card__kicker">Estimation avant paiement</p>
-              <h2 id="subscription-quote-title">{pendingQuote.plan.name} · {pendingQuote.billing === 'annual' ? 'annuel' : 'mensuel'}</h2>
-              <p>
-                {pendingQuote.quote.prorated
-                  ? `Calcul au prorata${dateLabel(pendingQuote.quote.currentPeriodEnd || planEnd) ? ` jusqu’au ${dateLabel(pendingQuote.quote.currentPeriodEnd || planEnd)}` : ''}.`
-                  : pendingQuote.plan.id === currentPlan
-                  ? `Votre prochaine période s’ajoutera à l’échéance actuelle${dateLabel(pendingQuote.quote.currentPeriodEnd || pendingQuote.quote.effectiveAt || planEnd) ? ` du ${dateLabel(pendingQuote.quote.currentPeriodEnd || pendingQuote.quote.effectiveAt || planEnd)}` : ''}.`
-                    : `Activation après confirmation du paiement${dateLabel(pendingQuote.quote.effectiveAt) ? `, à partir du ${dateLabel(pendingQuote.quote.effectiveAt)}` : ''}.`}
-              </p>
-              <span className="subscription-quote__fineprint">
-                Montant estimé; le montant définitif dépendra de la devise et de l’opérateur Mobile Money choisis.
-              </span>
-            </div>
-            <div className="subscription-quote__actions">
-              <strong>{quoteEstimate(pendingQuote.quote)}</strong>
-              <div>
-                <Button variant="ghost" onClick={() => setPendingQuote(null)} disabled={Boolean(busy)}>Modifier</Button>
-                <Button variant="primary" icon="arrow_forward" loading={busy === pendingQuote.plan.id} onClick={continueToPayment}>
-                  Continuer vers le paiement
-                </Button>
-              </div>
-            </div>
-          </section>
-        )}
 
         {downgradeCandidate && currentPlan && (
           <section className="subscription-confirm" role="dialog" aria-modal="false" aria-labelledby="subscription-confirm-title">
@@ -458,6 +483,8 @@ export default function Plans() {
         <div className="plans-grid">
           {PLANS.map((p) => {
             const amount = price(p.monthly, cycle);
+            const finalAmount = discountedPrice(amount, p.id);
+            const planHasDiscount = finalAmount < amount;
             const isCurrent = currentPlan === p.id;
             const isScheduled = scheduledChange?.plan === p.id;
             const isDowngrade = Boolean(canScheduleDowngrade && PLAN_RANK[p.id] && PLAN_RANK[p.id] < (PLAN_RANK[currentPlan] || 0));
@@ -471,10 +498,11 @@ export default function Plans() {
                 <h2>{p.name}</h2>
                 <p className="muted">{p.text}</p>
                 <div className="plan-price">
-                  <strong>{usd(amount)}</strong>
+                  <strong>{usd(finalAmount)}</strong>
+                  {planHasDiscount && <s>{usd(amount)}</s>}
                   <span>/ {cycle === 'annual' ? 'an' : 'mois'}</span>
                 </div>
-                {cycle === 'annual' && <span className="plan-save">Soit {usd(amount / 12)} / mois · économie de {usd(p.monthly * 12 - amount)}</span>}
+                {cycle === 'annual' && <span className="plan-save">Soit {usd(finalAmount / 12)} / mois · économie de {usd(p.monthly * 12 - finalAmount)}</span>}
                 <Button variant={p.featured || isCurrent ? 'primary' : undefined} block loading={busy === p.id || quoteBusy === p.id} disabled={isScheduled || isBlockedByGrace || (isCurrent && !canRenewCurrentPlan) || Boolean(busy && busy !== p.id)} onClick={() => choose(p)}>
                   {isScheduled ? 'Changement programmé' : isBlockedByGrace ? 'Paiement en cours' : isCurrent ? canRenewCurrentPlan ? `Renouveler ${p.name}` : 'Plan actuel' : isDowngrade ? `Programmer ${p.name}` : `Choisir ${p.name}`}
                 </Button>
@@ -503,9 +531,11 @@ export default function Plans() {
             <h2>Elite</h2>
             <p className="muted">Recrutez les meilleurs talents : accès illimité à la base certifiée XERA1 et au moteur de recherche Elite.</p>
             <div className="plan-price">
-              <strong>{usd(ELITE.prices[cycle])}</strong>
+              <strong>{usd(discountedPrice(ELITE.prices[cycle], 'elite'))}</strong>
+              {hasPartnerDiscount && <s>{usd(ELITE.prices[cycle])}</s>}
               <span>/ {cycle === 'annual' ? 'an' : 'mois'}</span>
             </div>
+            {cycle === 'annual' && <span className="plan-save">Soit {usd(discountedPrice(ELITE.prices[cycle], 'elite') / 12)} / mois · économie de {usd(ELITE.prices.monthly * 12 - discountedPrice(ELITE.prices[cycle], 'elite'))}</span>}
             <Button variant={currentPlan === 'elite' ? 'primary' : undefined} block loading={busy === 'elite' || quoteBusy === 'elite'} disabled={hasPendingGrace || scheduledChange?.plan === 'elite' || (currentPlan === 'elite' && !canRenewCurrentPlan) || Boolean(busy && busy !== 'elite')} onClick={() => choose(ELITE, cycle)}>
               {hasPendingGrace ? 'Paiement en cours' : scheduledChange?.plan === 'elite' ? 'Changement programmé' : currentPlan === 'elite' ? canRenewCurrentPlan ? 'Renouveler Elite' : 'Plan actuel' : 'Choisir Elite'}
             </Button>
