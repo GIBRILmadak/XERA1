@@ -378,52 +378,112 @@ async function startPayment({
     };
   }
 
-  // 1. Validation du téléphone
-  const normalizedPhone = maishapay.normalizePhone(details.phone);
-  if (!normalizedPhone) {
-    return {
-      ok: false,
-      uncertain: false,
-      code: 'INVALID_PHONE',
-      message: 'Numéro de téléphone invalide. Seuls les numéros RDC (+243...) sont supportés.',
+  const method = String(details.method || 'mobile_money').trim().toLowerCase() === 'card'
+    ? 'card'
+    : 'mobile_money';
+  const isCard = method === 'card';
+
+  let normalizedPhone = null;
+  let providerCode = null;
+  let cardBrand = null;
+  let customerInfo = null;
+
+  if (isCard) {
+    const mapCardBrandFn = maishapay.mapCardBrand || maishapayDefault.mapCardBrand;
+    cardBrand = mapCardBrandFn(details.card_brand || details.provider || 'VISA');
+    if (!cardBrand) {
+      return {
+        ok: false,
+        uncertain: false,
+        code: 'UNSUPPORTED_PROVIDER',
+        message: 'Réseau de carte non supporté. Réseaux acceptés : Visa, Mastercard.',
+      };
+    }
+
+    const email = String(
+      details.customer_email || details.email || details.authUser?.email || ''
+    ).trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return {
+        ok: false,
+        uncertain: false,
+        code: 'INVALID_EMAIL',
+        message: 'Adresse e-mail valide requise pour le paiement par carte bancaire.',
+      };
+    }
+
+    const fullName = String(
+      details.customer_name ||
+      details.sender_name ||
+      details.authUser?.user_metadata?.full_name ||
+      details.authUser?.user_metadata?.name ||
+      email.split('@')[0] ||
+      'Client XERA1'
+    ).trim();
+    const parts = fullName.split(/\s+/).filter(Boolean);
+    const maybePhone = details.phone ? maishapay.normalizePhone(details.phone) : null;
+    normalizedPhone = maybePhone || '+243000000000';
+    customerInfo = {
+      email,
+      fullName,
+      firstName: parts[0] || 'Client',
+      lastName: parts.length > 1 ? parts.slice(1).join(' ') : 'XERA1',
+      phone: normalizedPhone,
     };
+  } else {
+    // 1. Validation du téléphone (Mobile Money)
+    normalizedPhone = maishapay.normalizePhone(details.phone);
+    if (!normalizedPhone) {
+      return {
+        ok: false,
+        uncertain: false,
+        code: 'INVALID_PHONE',
+        message: 'Numéro de téléphone invalide. Seuls les numéros RDC (+243...) sont supportés.',
+      };
+    }
+
+    // 2. Validation de l'opérateur (Mobile Money)
+    providerCode = maishapay.mapProvider(details.provider);
+    if (!providerCode) {
+      return {
+        ok: false,
+        uncertain: false,
+        code: 'UNSUPPORTED_PROVIDER',
+        message: 'Opérateur Mobile Money non supporté. Opérateurs acceptés : Airtel Money, Orange Money, M-Pesa.',
+      };
+    }
   }
 
-  // 2. Validation de l'opérateur
-  const providerCode = maishapay.mapProvider(details.provider);
-  if (!providerCode) {
-    return {
-      ok: false,
-      uncertain: false,
-      code: 'UNSUPPORTED_PROVIDER',
-      message: 'Opérateur Mobile Money non supporté. Opérateurs acceptés : Airtel Money, Orange Money, M-Pesa.',
-    };
-  }
-
-  // 3. Validation de la devise (CDF ou USD uniquement)
-  const requestedCurrency = String(details.currency || 'CDF').toUpperCase();
-  if (!['CDF', 'USD'].includes(requestedCurrency)) {
+  // 3. Validation de la devise (CDF ou USD pour Mobile Money, USD ou EUR pour carte)
+  const defaultCurrency = isCard ? 'USD' : 'CDF';
+  const requestedCurrency = String(details.currency || defaultCurrency).toUpperCase();
+  const allowedCurrencies = isCard ? ['USD', 'EUR', 'CDF'] : ['CDF', 'USD'];
+  if (!allowedCurrencies.includes(requestedCurrency)) {
     return {
       ok: false,
       uncertain: false,
       code: 'INVALID_CURRENCY',
-      message: 'Devise non supportée. Utilisez CDF ou USD.',
+      message: isCard
+        ? 'Devise non supportée pour la carte. Utilisez USD, EUR ou CDF.'
+        : 'Devise non supportée. Utilisez CDF ou USD.',
     };
   }
 
-  // HMAC-SHA256 du numéro normalisé pour le rate-limiting par numéro
+  // HMAC-SHA256 du numéro normalisé pour le rate-limiting par numéro (Mobile Money)
   const webhookSecret = deps.webhookToken || process.env.MAISHAPAY_WEBHOOK_TOKEN || 'xera_phone_hash_salt';
-  const phoneHash = crypto.createHmac('sha256', webhookSecret).update(normalizedPhone).digest('hex');
+  const phoneHash = isCard
+    ? null
+    : crypto.createHmac('sha256', webhookSecret).update(normalizedPhone).digest('hex');
 
   const nowMs = Date.now();
   const antiDoubleClickCutoff = new Date(nowMs - 90 * 1000).toISOString();
   const tenMinAgo = new Date(nowMs - 10 * 60 * 1000).toISOString();
 
   // 4. Contrôles en base AVANT de créer la transaction
-  // a) Anti double-clic (90s) — réutilisé seulement si téléphone, plan et devise identiques
+  // a) Anti double-clic (90s)
   if (type === 'subscription') {
     const plan = String(details.plan || '').toLowerCase();
-    const { data: recentPendingSub } = await supabase
+    let subDedupQuery = supabase
       .from('transactions')
       .select('id, metadata, created_at, status, currency')
       .eq('status', 'pending')
@@ -431,32 +491,41 @@ async function startPayment({
       .eq('type', 'subscription')
       .eq('currency', requestedCurrency)
       .eq('metadata->>payment_provider', 'maishapay')
-      .eq('metadata->>plan', plan)
-      .eq('metadata->>phone_hash', phoneHash)
+      .eq('metadata->>plan', plan);
+
+    subDedupQuery = isCard
+      ? subDedupQuery.eq('metadata->>method', 'card')
+      : subDedupQuery.eq('metadata->>phone_hash', phoneHash);
+
+    const { data: recentPendingSub } = await subDedupQuery
       .gte('created_at', antiDoubleClickCutoff)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    if (recentPendingSub) {
+    if (recentPendingSub && (!isCard || recentPendingSub.metadata?.payment_page)) {
       const reference = maishapay.buildReference(recentPendingSub.id);
       return {
         ok: true,
         deduplicated: true,
+        method,
         transactionId: recentPendingSub.id,
         reference,
         providerTransactionId: recentPendingSub.metadata?.provider_transaction_id || null,
+        paymentPage: recentPendingSub.metadata?.payment_page || null,
         graceUntil: recentPendingSub.metadata?.subscription_quote?.graceUntil || null,
-        message: recentPendingSub.metadata?.plan === plan
-          ? 'Votre demande de paiement est toujours en cours. Vérifiez votre téléphone ou patientez pendant sa confirmation.'
-          : 'Un autre paiement d’abonnement est déjà en cours. Patientez jusqu’à sa confirmation avant de choisir un autre plan.',
+        message: isCard
+          ? 'Session de paiement par carte déjà prête. Redirection…'
+          : (recentPendingSub.metadata?.plan === plan
+            ? 'Votre demande de paiement est toujours en cours. Vérifiez votre téléphone ou patientez pendant sa confirmation.'
+            : 'Un autre paiement d’abonnement est déjà en cours. Patientez jusqu’à sa confirmation avant de choisir un autre plan.'),
       };
     }
   } else if (type === 'support') {
     const toUserId = details.to_user_id;
     const amountUsd = Number(details.amount_usd);
     if (toUserId && Number.isFinite(amountUsd)) {
-      const { data: recentPendingSupport } = await supabase
+      let supDedupQuery = supabase
         .from('transactions')
         .select('id, metadata, created_at, status, amount_gross')
         .eq('status', 'pending')
@@ -464,22 +533,31 @@ async function startPayment({
         .eq('to_user_id', toUserId)
         .eq('type', 'support')
         .eq('amount_gross', amountUsd)
-        .eq('metadata->>payment_provider', 'maishapay')
-        .eq('metadata->>phone_hash', phoneHash)
+        .eq('metadata->>payment_provider', 'maishapay');
+
+      supDedupQuery = isCard
+        ? supDedupQuery.eq('metadata->>method', 'card')
+        : supDedupQuery.eq('metadata->>phone_hash', phoneHash);
+
+      const { data: recentPendingSupport } = await supDedupQuery
         .gte('created_at', antiDoubleClickCutoff)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
 
-      if (recentPendingSupport) {
+      if (recentPendingSupport && (!isCard || recentPendingSupport.metadata?.payment_page)) {
         const reference = maishapay.buildReference(recentPendingSupport.id);
         return {
           ok: true,
           deduplicated: true,
+          method,
           transactionId: recentPendingSupport.id,
           reference,
           providerTransactionId: recentPendingSupport.metadata?.provider_transaction_id || null,
-          message: 'Demande de paiement déjà envoyée. Veuillez valider le message PIN sur votre téléphone.',
+          paymentPage: recentPendingSupport.metadata?.payment_page || null,
+          message: isCard
+            ? 'Session de paiement par carte déjà prête. Redirection…'
+            : 'Demande de paiement déjà envoyée. Veuillez valider le message PIN sur votre téléphone.',
         };
       }
     }
@@ -512,21 +590,23 @@ async function startPayment({
     };
   }
 
-  // c) Maximum 3 initiations par numéro sur 10 minutes, tous utilisateurs confondus
-  const { count: phoneAttempts } = await supabase
-    .from('transactions')
-    .select('id', { count: 'exact', head: true })
-    .eq('metadata->>payment_provider', 'maishapay')
-    .eq('metadata->>phone_hash', phoneHash)
-    .gte('created_at', tenMinAgo);
+  // c) Maximum 3 initiations par numéro sur 10 minutes (Mobile Money uniquement)
+  if (!isCard && phoneHash) {
+    const { count: phoneAttempts } = await supabase
+      .from('transactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('metadata->>payment_provider', 'maishapay')
+      .eq('metadata->>phone_hash', phoneHash)
+      .gte('created_at', tenMinAgo);
 
-  if ((phoneAttempts || 0) >= 3) {
-    return {
-      ok: false,
-      uncertain: false,
-      code: 'TOO_MANY_ATTEMPTS',
-      message: 'Trop de tentatives avec ce numéro de téléphone. Veuillez patienter avant de réessayer.',
-    };
+    if ((phoneAttempts || 0) >= 3) {
+      return {
+        ok: false,
+        uncertain: false,
+        code: 'TOO_MANY_ATTEMPTS',
+        message: 'Trop de tentatives avec ce numéro de téléphone. Veuillez patienter avant de réessayer.',
+      };
+    }
   }
 
   let checkoutAmount = null;
@@ -593,8 +673,10 @@ async function startPayment({
       billingCycle,
       currency: checkoutCurrency,
       amount: checkoutAmount,
-      method: 'mobile_money',
-      provider: details.provider,
+      method,
+      provider: isCard ? cardBrand : details.provider,
+      returnPath: isCard ? (details.return_path || '/') : null,
+      callbackEnabled: isCard,
       paymentProvider: 'maishapay',
       subscriptionQuote,
     });
@@ -640,10 +722,13 @@ async function startPayment({
       amountUsd,
       checkoutAmount,
       checkoutCurrency,
-      method: 'mobile_money',
-      provider: details.provider,
+      method,
+      provider: isCard ? cardBrand : details.provider,
       description: details.description,
-      senderName: details.sender_name,
+      senderName: details.sender_name || customerInfo?.fullName,
+      supportMessage: details.message || details.support_message || '',
+      returnPath: isCard ? (details.return_path || '/') : null,
+      callbackEnabled: isCard,
       paymentProvider: 'maishapay',
     });
   }
@@ -651,15 +736,19 @@ async function startPayment({
   const transactionId = pendingTx.id;
   const reference = maishapay.buildReference(transactionId);
 
-  // Stocker metadata.phone_hash et metadata.phone_last3 dans la MÊME mise à jour juste après création et AVANT initiatePayment
+  const preInitMetadata = {
+    ...(pendingTx.metadata || {}),
+    method,
+    ...(isCard
+      ? { card_brand: cardBrand, callback_return_path: details.return_path || '/' }
+      : { phone_hash: phoneHash, phone_last3: normalizedPhone.slice(-3) }),
+  };
+
+  // Stocker metadata (phone_hash/phone_last3 ou infos carte) juste après création et AVANT l'appel MaishaPay
   await supabase
     .from('transactions')
     .update({
-      metadata: {
-        ...(pendingTx.metadata || {}),
-        phone_hash: phoneHash,
-        phone_last3: normalizedPhone.slice(-3),
-      },
+      metadata: preInitMetadata,
     })
     .eq('id', transactionId);
 
@@ -672,22 +761,37 @@ async function startPayment({
 
   const currentMetadata = (refreshedRow?.metadata && typeof refreshedRow.metadata === 'object')
     ? refreshedRow.metadata
-    : {
-      ...(pendingTx.metadata || {}),
-      phone_hash: phoneHash,
-      phone_last3: normalizedPhone.slice(-3),
-    };
+    : preInitMetadata;
 
-  // 6. Appel initiatePayment auprès de MaishaPay
+  // 6. Appel MaishaPay (Carte v3 ou Mobile Money v2)
   let initResult;
   try {
-    initResult = await maishapay.initiatePayment({
-      reference,
-      amount: checkoutAmount,
-      currency: checkoutCurrency,
-      phone: normalizedPhone,
-      provider: providerCode,
-    });
+    if (isCard) {
+      const appBaseUrl = (
+        deps.appBaseUrl ||
+        process.env.APP_BASE_URL ||
+        (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://xera1.xyz')
+      ).replace(/\/+$/, '');
+      const cardCallbackToken = deps.webhookToken || process.env.MAISHAPAY_WEBHOOK_TOKEN || process.env.MAISHAPAY_WEBHOOK_SECRET || '';
+      const cardCallbackUrl = `${appBaseUrl}/api/maishapay/card-callback?tx=${encodeURIComponent(transactionId)}&t=${encodeURIComponent(cardCallbackToken)}`;
+      const initiateCardFn = maishapay.initiateCardPayment || maishapayDefault.initiateCardPayment;
+      initResult = await initiateCardFn({
+        reference,
+        amount: checkoutAmount,
+        currency: checkoutCurrency,
+        cardBrand,
+        customer: customerInfo,
+        callbackUrl: cardCallbackUrl,
+      });
+    } else {
+      initResult = await maishapay.initiatePayment({
+        reference,
+        amount: checkoutAmount,
+        currency: checkoutCurrency,
+        phone: normalizedPhone,
+        provider: providerCode,
+      });
+    }
   } catch (err) {
     initResult = {
       ok: false,
@@ -706,6 +810,7 @@ async function startPayment({
         metadata: {
           ...currentMetadata,
           provider_transaction_id: initResult.providerTransactionId || null,
+          ...(initResult.paymentPage ? { payment_page: initResult.paymentPage } : {}),
           init_status: 'ok',
         },
       })
@@ -713,11 +818,15 @@ async function startPayment({
 
     return {
       ok: true,
+      method,
       transactionId,
       reference,
       providerTransactionId: initResult.providerTransactionId || null,
+      ...(initResult.paymentPage ? { paymentPage: initResult.paymentPage } : {}),
       graceUntil: subscriptionQuote?.graceUntil || null,
-      message: 'Demande de paiement envoyée. Veuillez valider le message PIN sur votre téléphone.',
+      message: isCard
+        ? 'Session de paiement par carte prête. Redirection vers MaishaPay…'
+        : 'Demande de paiement envoyée. Veuillez valider le message PIN sur votre téléphone.',
     };
   }
 

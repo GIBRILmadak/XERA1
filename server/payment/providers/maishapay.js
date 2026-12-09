@@ -26,6 +26,11 @@ const REQUEST_TIMEOUT_MS = 8_000;
 // Codes opérateurs CONFIRMÉS par la doc Postman MaishaPay v2.0.
 const CONFIRMED_PROVIDER_CODES = new Set(['AIRTEL', 'ORANGE', 'MPESA', 'MTN']);
 
+// Réseaux de cartes bancaires supportés par MaishaPay API v3 (/collect/v3/store/card).
+const CONFIRMED_CARD_BRANDS = new Set(['VISA', 'MASTERCARD', 'AMERICAN EXPRESS']);
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 // Référence marchand XERA : «xera_» + UUID v4 (32 hex + 4 tirets = 36 chars).
 const REFERENCE_REGEX = /^xera_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -247,6 +252,19 @@ function mapProvider(slug) {
 }
 
 /**
+ * Convertit un réseau de carte vers le code MaishaPay (/collect/v3/store/card).
+ * @param {string} brand
+ * @returns {'VISA'|'MASTERCARD'|'AMERICAN EXPRESS'|null}
+ */
+function mapCardBrand(brand) {
+  const normalized = String(brand || '').trim().toUpperCase().replace(/[\s_-]+/g, ' ');
+  if (normalized === 'VISA') return 'VISA';
+  if (normalized === 'MASTERCARD' || normalized === 'MASTER CARD') return 'MASTERCARD';
+  if (normalized === 'AMERICAN EXPRESS' || normalized === 'AMEX') return 'AMERICAN EXPRESS';
+  return null;
+}
+
+/**
  * Valide qu'un montant respecte les minimums MaishaPay.
  * CDF, XAF, XOF : > 100 ; USD, EUR : > 0.5.
  * @param {number|string} amount
@@ -274,20 +292,95 @@ function buildReference(transactionId) {
 // ─── API MaishaPay ────────────────────────────────────────────────────────────
 
 /**
+ * Exécute un POST vers l'API MaishaPay avec gestion unifiée du timeout,
+ * des erreurs réseau, du rate-limiting (429) et des rejets 4xx.
+ */
+async function postMaishaPayCollect({ url, headers, payload, reference, parseSuccess }) {
+  const controller = new AbortController();
+  const timeoutId  = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method:  'POST',
+      headers,
+      body:    JSON.stringify(payload),
+      signal:  controller.signal,
+    });
+
+    // La lecture du corps est AUSSI couverte par le timer (AbortError propagé ici)
+    const data = await res.json();
+
+    const successResult = parseSuccess(res, data);
+    if (successResult) return successResult;
+
+    // ── Cas spécifique HTTP 429 Rate Limited — uncertain:false ─────────────
+    if (res.status === 429) {
+      return {
+        ok: false, uncertain: false,
+        code:    'RATE_LIMITED',
+        message: `[MaishaPay] Limite de requêtes atteinte (HTTP 429) — ref=${reference}. Veuillez réessayer dans un instant.`,
+      };
+    }
+
+    // ── Rejet explicite 4xx — déterministe, uncertain:false ─────────────────
+    if (res.status >= 400 && res.status < 500) {
+      let rawMsg = data?.transactionStatus || data?.message;
+      if (!rawMsg && data?.errors && typeof data.errors === 'object') {
+        rawMsg = Object.entries(data.errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(',') : v}`).join('; ');
+      }
+      return {
+        ok: false, uncertain: false,
+        code:    `HTTP_${res.status}`,
+        message: `[MaishaPay] Rejet API : «${truncate(rawMsg || 'inconnu')}» ` +
+                 `(HTTP ${res.status}) — ref=${reference}.`,
+      };
+    }
+
+    // ── Toute autre réponse inattendue (5xx, 3xx, 202 sans PENDING…) ────────
+    // uncertain:true — NE JAMAIS marquer failed sur uncertain:true, passer par checkStatus
+    return {
+      ok: false, uncertain: true,
+      code:    `HTTP_${res.status}`,
+      message: `[MaishaPay] Réponse inattendue (HTTP ${res.status}) — ref=${reference}. ` +
+               'État inconnu : vérifier via checkStatus avant toute décision.',
+    };
+
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      return {
+        ok: false, uncertain: true,
+        code:    'TIMEOUT',
+        message: `[MaishaPay] Délai dépassé (${REQUEST_TIMEOUT_MS / 1000}s) — ref=${reference}. ` +
+                 'État inconnu : vérifier via checkStatus avant toute décision.',
+      };
+    }
+    if (!res) {
+      return {
+        ok: false, uncertain: true,
+        code:    'NETWORK_ERROR',
+        message: `[MaishaPay] Erreur réseau — ref=${reference}. ` +
+                 'État inconnu : vérifier via checkStatus avant toute décision.',
+      };
+    }
+    return {
+      ok: false, uncertain: true,
+      code:    err.name === 'AbortError' ? 'TIMEOUT' : 'INVALID_RESPONSE',
+      message: err.name === 'AbortError'
+        ? `[MaishaPay] Délai dépassé (${REQUEST_TIMEOUT_MS / 1000}s) — ref=${reference}. État inconnu : vérifier via checkStatus avant toute décision.`
+        : `[MaishaPay] Réponse non-JSON (HTTP ${res.status}) — ref=${reference}. État inconnu : vérifier via checkStatus avant toute décision.`,
+    };
+
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
  * Initie un paiement Mobile Money via MaishaPay API v2.0.
  *
  * Endpoint : POST {baseUrl}/collect/v2/store/mobileMoney
  * Timeout  : 8 secondes (AbortController) — couvre fetch ET res.json().
- *            clearTimeout dans le «finally» garantit la libération du timer.
- *
- * Champ uncertain :
- *   uncertain:true  → état de la transaction INCONNU (timeout, réseau, 5xx, réponse invalide).
- *                     NE JAMAIS marquer la transaction «failed» sur uncertain:true.
- *                     Appeler checkStatus() avant toute décision.
- *   uncertain:false → rejet DÉTERMINISTE (validation locale ou 4xx API).
- *                     La transaction n'a pas été créée côté MaishaPay.
- *
- * SÉCURITÉ : le corps de la requête (clés, numéro) n'est JAMAIS inclus dans les erreurs.
  *
  * @param {{ reference:string, amount:number|string, currency:string, phone:string, provider:string }} opts
  * @returns {Promise<
@@ -296,10 +389,6 @@ function buildReference(transactionId) {
  * >}
  */
 async function initiatePayment({ reference, amount, currency, phone, provider }) {
-
-  // ── Validation des entrées AVANT tout appel réseau ──────────────────────────
-  // uncertain:false : la transaction n'a pas été transmise à MaishaPay.
-
   if (!isValidReference(reference)) {
     return {
       ok: false, uncertain: false, code: 'INVALID_INPUT',
@@ -341,10 +430,8 @@ async function initiatePayment({ reference, amount, currency, phone, provider })
   }
 
   const url = `${cfg.baseUrl}/collect/v2/store/mobileMoney`;
-  // encodeURIComponent sur le jeton pour éviter tout caractère spécial dans l'URL de callback
   const callbackUrl = `${cfg.appBaseUrl}/api/maishapay/webhook?t=${encodeURIComponent(cfg.webhookToken)}`;
 
-  // ATTENTION : payload contient les clés API → ne jamais l'inclure dans logs/erreurs
   const payload = {
     transactionReference: reference,
     gatewayMode:          cfg.gatewayMode,
@@ -354,102 +441,153 @@ async function initiatePayment({ reference, amount, currency, phone, provider })
     paymentChannel: { channel: 'MOBILEMONEY', provider, walletID: phone, callbackUrl },
   };
 
-  const controller = new AbortController();
-  const timeoutId  = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  let res;
-  try {
-    res = await fetch(url, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(payload),
-      signal:  controller.signal,
-    });
-
-    // La lecture du corps est AUSSI couverte par le timer (AbortError propagé ici)
-    const data = await res.json();
-
-    // ── Succès documenté : HTTP 202 + transactionStatus «PENDING» ──────────
-    if (res.status === 202 && data?.transactionStatus === 'PENDING') {
-      console.info(
-        `[MaishaPay] Paiement initié — ref=${reference} ` +
-        `phone=${maskPhone(phone)} providerTxId=${truncate(data.transactionId)}`
-      );
-      return {
-        ok:                    true,
-        status:                'pending',
-        providerTransactionId: data.transactionId,
-      };
-    }
-
-    // ── Cas spécifique HTTP 429 Rate Limited — uncertain:false ─────────────
-    if (res.status === 429) {
-      return {
-        ok: false, uncertain: false,
-        code:    'RATE_LIMITED',
-        message: `[MaishaPay] Limite de requêtes atteinte (HTTP 429) — ref=${reference}. Veuillez réessayer dans un instant.`,
-      };
-    }
-
-    // ── Rejet explicite 4xx — déterministe, uncertain:false ─────────────────
-    if (res.status >= 400 && res.status < 500) {
-      let rawMsg = data?.transactionStatus || data?.message;
-      if (!rawMsg && data?.errors && typeof data.errors === 'object') {
-        rawMsg = Object.entries(data.errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(',') : v}`).join('; ');
+  return postMaishaPayCollect({
+    url,
+    headers: { 'Content-Type': 'application/json' },
+    payload,
+    reference,
+    parseSuccess: (res, data) => {
+      if (res.status === 202 && data?.transactionStatus === 'PENDING') {
+        console.info(
+          `[MaishaPay] Paiement initié — ref=${reference} ` +
+          `phone=${maskPhone(phone)} providerTxId=${truncate(data.transactionId)}`
+        );
+        return {
+          ok:                    true,
+          status:                'pending',
+          providerTransactionId: data.transactionId,
+        };
       }
-      return {
-        ok: false, uncertain: false,
-        code:    `HTTP_${res.status}`,
-        message: `[MaishaPay] Rejet API : «${truncate(rawMsg || 'inconnu')}» ` +
-                 `(HTTP ${res.status}) — ref=${reference}.`,
-      };
-    }
+      return null;
+    },
+  });
+}
 
-    // ── Toute autre réponse inattendue (5xx, 3xx, 202 sans PENDING…) ────────
-    // uncertain:true — NE JAMAIS marquer failed sur uncertain:true, passer par checkStatus
+/**
+ * Initie un paiement par carte bancaire (Visa / Mastercard / Amex) via MaishaPay API v3.
+ *
+ * Endpoint : POST {baseUrl}/collect/v3/store/card
+ * Retourne l'URL hébergée `paymentPage` (3D Secure Visa/Mastercard Checkout).
+ *
+ * @param {object} opts
+ * @returns {Promise<
+ *   | { ok:true, status:'pending', providerTransactionId:number|string|null, paymentPage:string }
+ *   | { ok:false, uncertain:boolean, code:string, message:string }
+ * >}
+ */
+async function initiateCardPayment({
+  reference,
+  amount,
+  currency = 'USD',
+  cardBrand = 'VISA',
+  customer = {},
+  callbackUrl,
+}) {
+  if (!isValidReference(reference)) {
     return {
-      ok: false, uncertain: true,
-      code:    `HTTP_${res.status}`,
-      message: `[MaishaPay] Réponse inattendue (HTTP ${res.status}) — ref=${reference}. ` +
-               'État inconnu : vérifier via checkStatus avant toute décision.',
+      ok: false, uncertain: false, code: 'INVALID_INPUT',
+      message: '[MaishaPay] Référence invalide. Format attendu : xera_<uuid-v4>.',
     };
-
-  } catch (err) {
-
-    if (err.name === 'AbortError') {
-      // uncertain:true — NE JAMAIS marquer failed sur uncertain:true, passer par checkStatus
-      return {
-        ok: false, uncertain: true,
-        code:    'TIMEOUT',
-        message: `[MaishaPay] Délai dépassé (${REQUEST_TIMEOUT_MS / 1000}s) — ref=${reference}. ` +
-                 'État inconnu : vérifier via checkStatus avant toute décision.',
-      };
-    }
-    if (!res) {
-      // Erreur réseau avant toute réponse
-      // uncertain:true — NE JAMAIS marquer failed sur uncertain:true, passer par checkStatus
-      return {
-        ok: false, uncertain: true,
-        code:    'NETWORK_ERROR',
-        message: `[MaishaPay] Erreur réseau — ref=${reference}. ` +
-                 'État inconnu : vérifier via checkStatus avant toute décision.',
-      };
-    }
-    // res existe mais res.json() a échoué (corps invalide ou AbortError body)
-    // uncertain:true — NE JAMAIS marquer failed sur uncertain:true, passer par checkStatus
-    return {
-      ok: false, uncertain: true,
-      code:    err.name === 'AbortError' ? 'TIMEOUT' : 'INVALID_RESPONSE',
-      message: err.name === 'AbortError'
-        ? `[MaishaPay] Délai dépassé (${REQUEST_TIMEOUT_MS / 1000}s) — ref=${reference}. État inconnu : vérifier via checkStatus avant toute décision.`
-        : `[MaishaPay] Réponse non-JSON (HTTP ${res.status}) — ref=${reference}. État inconnu : vérifier via checkStatus avant toute décision.`,
-    };
-
-  } finally {
-    // clearTimeout dans le finally : garantit la libération du timer
-    // quelle que soit la branche (succès, 4xx, 5xx, timeout, erreur réseau, JSON invalide)
-    clearTimeout(timeoutId);
   }
+  if (!validateAmount(amount, currency)) {
+    return {
+      ok: false, uncertain: false, code: 'INVALID_INPUT',
+      message: '[MaishaPay] Montant ou devise invalide pour le paiement par carte.',
+    };
+  }
+  const resolvedBrand = mapCardBrand(cardBrand);
+  if (!resolvedBrand || !CONFIRMED_CARD_BRANDS.has(resolvedBrand)) {
+    return {
+      ok: false, uncertain: false, code: 'INVALID_INPUT',
+      message: `[MaishaPay] Réseau carte non supporté. Valeurs acceptées : ${[...CONFIRMED_CARD_BRANDS].join(', ')}.`,
+    };
+  }
+  const email = String(customer.email || '').trim();
+  if (!EMAIL_REGEX.test(email)) {
+    return {
+      ok: false, uncertain: false, code: 'INVALID_INPUT',
+      message: '[MaishaPay] Adresse e-mail valide obligatoire pour le paiement par carte.',
+    };
+  }
+
+  const cfg = getConfig(
+    'MAISHAPAY_PUBLIC_KEY',
+    'MAISHAPAY_SECRET_KEY',
+    'MAISHAPAY_GATEWAY_MODE',
+    'MAISHAPAY_WEBHOOK_TOKEN',
+    'APP_BASE_URL'
+  );
+
+  let formattedAmount;
+  try {
+    formattedAmount = formatAmount(amount, currency);
+  } catch (fmtErr) {
+    return { ok: false, uncertain: false, code: 'INVALID_INPUT', message: fmtErr.message };
+  }
+
+  const resolvedCallbackUrl = callbackUrl ||
+    `${cfg.appBaseUrl}/api/maishapay/card-callback?t=${encodeURIComponent(cfg.webhookToken)}`;
+
+  const fullName = String(customer.fullName || '').trim();
+  const nameParts = fullName ? fullName.split(/\s+/) : [];
+  const firstName = String(customer.firstName || nameParts[0] || 'Client').trim().slice(0, 60);
+  const lastName = String(customer.lastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'XERA1')).trim().slice(0, 60);
+  const phone = (customer.phone && PHONE_REGEX.test(String(customer.phone).trim()))
+    ? String(customer.phone).trim()
+    : '+243000000000';
+
+  const url = `${cfg.baseUrl}/collect/v3/store/card`;
+  const payload = {
+    transactionReference: reference,
+    gatewayMode:          cfg.gatewayMode,
+    publicApiKey:         cfg.publicKey,
+    secretApiKey:         cfg.secretKey,
+    order: {
+      amount:              formattedAmount,
+      currency:            String(currency).toUpperCase().trim(),
+      customerFirstname:   firstName,
+      customerLastname:    lastName,
+      customerAddress:     String(customer.address || 'Kinshasa').trim(),
+      customerCity:        String(customer.city || 'Kinshasa').trim(),
+      customerPhoneNumber: phone,
+      customerEmailAdress: email,
+    },
+    paymentChannel: {
+      channel:     'CARD',
+      provider:    resolvedBrand,
+      callbackUrl: resolvedCallbackUrl,
+    },
+  };
+
+  return postMaishaPayCollect({
+    url,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization:  `Bearer ${cfg.publicKey}`,
+    },
+    payload,
+    reference,
+    parseSuccess: (res, data) => {
+      const inner = data?.data && typeof data.data === 'object' ? data.data : data;
+      const paymentPage = inner?.paymentPage || data?.paymentPage || '';
+      const txStatus = String(inner?.transactionStatus ?? data?.transactionStatus ?? '').toUpperCase();
+      const providerTxId = inner?.transactionId ?? data?.transactionId ?? null;
+      const validRedirect = typeof paymentPage === 'string' && /^https?:\/\//i.test(paymentPage.trim());
+      if (res.ok && validRedirect && (txStatus === 'PENDING' || txStatus === '' || data?.status === 'success')) {
+        console.info(
+          `[MaishaPay] Paiement carte initié — ref=${reference} ` +
+          `brand=${resolvedBrand} providerTxId=${truncate(providerTxId)}`
+        );
+        return {
+          ok:                    true,
+          status:                'pending',
+          providerTransactionId: providerTxId,
+          paymentPage:           paymentPage.trim(),
+        };
+      }
+      return null;
+    },
+  });
 }
 
 /**
@@ -590,10 +728,12 @@ function parseWebhook(body, queryToken) {
 
 module.exports = {
   initiatePayment,
+  initiateCardPayment,
   checkStatus,
   parseWebhook,
   normalizePhone,
   mapProvider,
+  mapCardBrand,
   validateAmount,
   buildReference,
   formatAmount,

@@ -17,6 +17,29 @@ const orchestratorDefault = require('./orchestrator');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function buildSafeSpaReturnUrl(rawPath, appBaseUrl, queryParams = {}) {
+  const baseUrl = new URL((appBaseUrl || 'https://xera1.xyz').replace(/\/+$/, ''));
+  let targetUrl = new URL('/', baseUrl);
+
+  if (typeof rawPath === 'string' && rawPath.trim()) {
+    try {
+      const candidate = new URL(rawPath.trim(), baseUrl);
+      if (candidate.origin === baseUrl.origin) {
+        targetUrl = candidate;
+      }
+    } catch {
+      // keep fallback '/'
+    }
+  }
+
+  for (const [k, v] of Object.entries(queryParams)) {
+    if (v !== undefined && v !== null && v !== '') {
+      targetUrl.searchParams.set(k, String(v));
+    }
+  }
+  return `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
+}
+
 /**
  * Enregistre les routes de paiement sur l'application Express.
  *
@@ -40,23 +63,31 @@ function registerPaymentRoutes(app, deps = {}) {
 
       const {
         type,
+        method,
         phone,
         provider,
-        currency = 'CDF',
+        card_brand,
+        currency,
         plan,
         billing_cycle,
         to_user_id,
         amount_usd,
         description,
         sender_name,
+        message,
+        customer_email,
+        customer_name,
+        return_path,
       } = req.body || {};
 
       const result = await orchestrator.startPayment({
         userId,
         type,
         details: {
+          method,
           phone,
           provider,
+          card_brand,
           currency,
           plan,
           billing_cycle,
@@ -64,6 +95,11 @@ function registerPaymentRoutes(app, deps = {}) {
           amount_usd,
           description,
           sender_name,
+          message,
+          customer_email,
+          customer_name,
+          return_path,
+          authUser: authData?.user || null,
           clientIp: req.headers['x-forwarded-for'] || req.socket?.remoteAddress,
         },
         deps,
@@ -133,6 +169,60 @@ function registerPaymentRoutes(app, deps = {}) {
       return res.status(500).json({ error: 'Erreur lors du traitement du webhook.' });
     }
   });
+
+  // ── 2b. GET/POST /api/maishapay/card-callback ───────────────────────────────
+  async function handleCardCallback(req, res) {
+    try {
+      const queryToken = req.query?.t || req.query?.token;
+      const parseResult = maishapay.parseWebhook({}, queryToken);
+      if (!parseResult.valid) {
+        logger.warn('[Payment Routes] Card callback rejeté : jeton secret invalide ou absent.');
+        return res.status(401).json({ error: 'Callback non autorisé.' });
+      }
+
+      const rawRef = req.query?.transactionRefId || req.body?.originatingTransactionId || '';
+      const rawTx = req.query?.tx || String(rawRef).replace(/^xera_/i, '');
+      const transactionId = String(rawTx || '').trim();
+
+      const appBaseUrl = deps.appBaseUrl || process.env.APP_BASE_URL || 'https://xera1.xyz';
+      if (!UUID_REGEX.test(transactionId)) {
+        return res.redirect(302, buildSafeSpaReturnUrl('/', appBaseUrl, { payment_status: 'pending' }));
+      }
+
+      // Ne jamais faire confiance aux paramètres GET de retour : vérifier côté serveur via checkStatus.
+      try {
+        await orchestrator.touchThenFinalize({
+          transactionId,
+          minIntervalSeconds: 0,
+          deps,
+        });
+      } catch (finalizeErr) {
+        logger.warn(`[Payment Routes] Card callback check warning pour ${transactionId}:`, finalizeErr.message);
+      }
+
+      const { data: txRow } = await deps.supabase
+        .from('transactions')
+        .select('id, status, metadata')
+        .eq('id', transactionId)
+        .maybeSingle();
+
+      const finalStatus = txRow?.status || 'pending';
+      const returnPath = txRow?.metadata?.callback_return_path || '/';
+      const redirectTarget = buildSafeSpaReturnUrl(returnPath, appBaseUrl, {
+        payment_status: finalStatus,
+        tx: transactionId,
+        payment_method: 'card',
+      });
+
+      return res.redirect(302, redirectTarget);
+    } catch (error) {
+      logger.error('[Payment Routes] Exception in /api/maishapay/card-callback:', error.message);
+      return res.redirect(302, '/?payment_status=pending');
+    }
+  }
+
+  app.get('/api/maishapay/card-callback', handleCardCallback);
+  app.post('/api/maishapay/card-callback', handleCardCallback);
 
   // ── 3. GET /api/payments/status/:id ─────────────────────────────────────────
   app.get('/api/payments/status/:id', async (req, res) => {

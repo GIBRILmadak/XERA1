@@ -43,6 +43,7 @@ function createMockSupabase(initialState = {}) {
       if (col === 'metadata->>payment_provider' && tx.metadata?.payment_provider !== val) return false;
       if (col === 'metadata->>plan' && tx.metadata?.plan !== val) return false;
       if (col === 'metadata->>phone_hash' && tx.metadata?.phone_hash !== val) return false;
+      if (col === 'metadata->>method' && tx.metadata?.method !== val) return false;
     }
     return true;
   }
@@ -989,6 +990,87 @@ describe('startPayment', () => {
     assert.equal(storedTx.metadata.phone_last3, '678');
     assert.equal(storedTx.metadata.uncertain_init, true);
   });
+
+  it('[CARD-1] startPayment method=card exige un email valide', async () => {
+    const supabase = createMockSupabase();
+    const res = await startPayment({
+      userId: 'user-1',
+      type: 'support',
+      details: { method: 'card', card_brand: 'VISA', to_user_id: 'creator-1', amount_usd: 5 },
+      deps: makeMinimalDeps(supabase),
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'INVALID_EMAIL');
+  });
+
+  it('[CARD-2] startPayment method=card support retourne paymentPage et persiste metadata', async () => {
+    const txId = '00000000-0000-0000-0000-000000000777';
+    const supabase = createMockSupabase({
+      transactions: {
+        [txId]: {
+          id: txId,
+          type: 'support',
+          from_user_id: 'user-1',
+          to_user_id: 'creator-1',
+          status: 'pending',
+          metadata: { payment_provider: 'maishapay' },
+        },
+      },
+    });
+
+    const res = await startPayment({
+      userId: 'user-1',
+      type: 'support',
+      details: {
+        method: 'card',
+        card_brand: 'MASTERCARD',
+        currency: 'USD',
+        to_user_id: 'creator-1',
+        amount_usd: 10,
+        customer_email: 'payer@xera1.xyz',
+        customer_name: 'Atheon User',
+        return_path: '/u/creator-1',
+      },
+      deps: makeMinimalDeps(supabase, {
+        appBaseUrl: 'https://xera1.xyz',
+        webhookToken: 'SECRET_TOK',
+        computeSupportCheckoutAmount: (amt) => amt,
+        maishapay: {
+          mapCardBrand: () => 'MASTERCARD',
+          buildReference: (id) => `xera_${id}`,
+          initiateCardPayment: async ({ callbackUrl, cardBrand, amount, currency }) => {
+            assert.equal(cardBrand, 'MASTERCARD');
+            assert.equal(amount, 10);
+            assert.equal(currency, 'USD');
+            assert.ok(callbackUrl.includes(`/api/maishapay/card-callback?tx=${txId}&t=SECRET_TOK`));
+            return {
+              ok: true,
+              status: 'pending',
+              providerTransactionId: 55512,
+              paymentPage: 'https://marchand.maishapay.online/api/collect/postRedirectionRequest/55512',
+            };
+          },
+        },
+        createPendingSupportPayment: async () => ({
+          id: txId,
+          metadata: { payment_provider: 'maishapay' },
+          type: 'support',
+          from_user_id: 'user-1',
+          to_user_id: 'creator-1',
+          status: 'pending',
+        }),
+      }),
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.method, 'card');
+    assert.equal(res.paymentPage, 'https://marchand.maishapay.online/api/collect/postRedirectionRequest/55512');
+    const storedTx = supabase._state.transactions.get(txId);
+    assert.equal(storedTx.metadata.method, 'card');
+    assert.equal(storedTx.metadata.card_brand, 'MASTERCARD');
+    assert.equal(storedTx.metadata.callback_return_path, '/u/creator-1');
+    assert.equal(storedTx.metadata.payment_page, res.paymentPage);
+  });
 });
 
 // ─── Tests reconcilePayments ─────────────────────────────────────────────────
@@ -1060,6 +1142,16 @@ describe('registerPaymentRoutes', () => {
             const res = {
               status: (code) => { statusCode = code; return res; },
               json: (body) => { responseBody = body; return res; },
+              redirect: (code, location) => {
+                if (typeof code === 'string') {
+                  statusCode = 302;
+                  responseBody = { redirectTo: code };
+                } else {
+                  statusCode = code;
+                  responseBody = { redirectTo: location };
+                }
+                return res;
+              },
             };
             await handler(req, res);
             return { status: statusCode, body: responseBody };
@@ -1239,5 +1331,55 @@ describe('registerPaymentRoutes', () => {
     });
     assert.equal(res.status, 200);
     assert.equal(touchCalled, true);
+  });
+
+  it('[CARD-3] GET /api/maishapay/card-callback rejette un jeton invalide (401)', async () => {
+    const app = createMockApp();
+    registerPaymentRoutes(app, {
+      maishapay: { parseWebhook: () => ({ valid: false }) },
+    });
+
+    const res = await app._dispatch('GET', '/api/maishapay/card-callback', {
+      query: { tx: '00000000-0000-0000-0000-000000000031', t: 'BAD' },
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('[CARD-4] GET /api/maishapay/card-callback vérifie le statut et bloque les open redirects', async () => {
+    const app = createMockApp();
+    const txId = '00000000-0000-0000-0000-000000000032';
+    const supabase = createMockSupabase({
+      transactions: {
+        [txId]: {
+          id: txId,
+          type: 'support',
+          status: 'succeeded',
+          metadata: { callback_return_path: 'https://evil.example/phish' },
+        },
+      },
+    });
+
+    let touchCalled = false;
+    registerPaymentRoutes(app, {
+      supabase,
+      appBaseUrl: 'https://xera1.xyz',
+      maishapay: { parseWebhook: () => ({ valid: true }) },
+      orchestrator: {
+        touchThenFinalize: async ({ transactionId, minIntervalSeconds }) => {
+          assert.equal(transactionId, txId);
+          assert.equal(minIntervalSeconds, 0);
+          touchCalled = true;
+        },
+      },
+    });
+
+    const res = await app._dispatch('GET', '/api/maishapay/card-callback', {
+      query: { tx: txId, t: 'GOOD_TOK', status: '200' },
+    });
+    assert.equal(touchCalled, true);
+    assert.equal(res.status, 302);
+    assert.ok(res.body.redirectTo.startsWith('/?'), 'Doit retomber sur / et bloquer open redirect');
+    assert.ok(res.body.redirectTo.includes('payment_status=succeeded'));
+    assert.ok(res.body.redirectTo.includes(`tx=${txId}`));
   });
 });

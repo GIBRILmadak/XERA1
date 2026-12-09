@@ -33,6 +33,10 @@
             "destination": "/client/dist/avatars/:path*"
         },
         {
+            "source": "/icons/payment-operators/:path*",
+            "destination": "/client/dist/icons/payment-operators/:path*"
+        },
+        {
             "source": "/",
             "destination": "/api/home"
         },

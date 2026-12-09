@@ -5,6 +5,7 @@ import { App as CapApp } from '@capacitor/app';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { UiProvider, useUi } from './contexts/UiContext';
 import { handleNativeAuthCallback } from './services/supabase';
+import { apiFetch } from './services/api';
 import Shell, { TopBar } from './components/Shell';
 import { EmptyState } from './components/ui';
 
@@ -189,6 +190,62 @@ function NativeBackButton() {
   return null;
 }
 
+/** Affiche le statut après redirection depuis la page carte sécurisée MaishaPay. */
+function PaymentReturnWatcher() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, refresh } = useAuth();
+  const { toast } = useUi();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const paymentStatus = params.get('payment_status');
+    const txId = params.get('tx');
+    if (!paymentStatus) return;
+
+    let cancelled = false;
+    const cleanSearch = () => {
+      const next = new URLSearchParams(location.search);
+      next.delete('payment_status');
+      next.delete('tx');
+      next.delete('payment_method');
+      const qs = next.toString();
+      navigate(`${location.pathname}${qs ? `?${qs}` : ''}${location.hash || ''}`, { replace: true });
+    };
+
+    const handleResult = async () => {
+      let resolvedStatus = paymentStatus;
+      let resolvedMessage = '';
+
+      if (txId && user?.id) {
+        try {
+          const data = await apiFetch(`/api/payments/status/${encodeURIComponent(txId)}`);
+          if (data?.status) resolvedStatus = data.status;
+          if (data?.message) resolvedMessage = data.message;
+        } catch {
+          // fallback to callback query status
+        }
+      }
+
+      if (cancelled) return;
+      if (resolvedStatus === 'succeeded') {
+        toast('success', 'Paiement confirmé', resolvedMessage || 'Votre paiement par carte a été validé.');
+        refresh?.();
+      } else if (resolvedStatus === 'failed') {
+        toast('error', 'Paiement refusé', resolvedMessage || 'Le paiement par carte n’a pas abouti.');
+      } else {
+        toast('info', 'Paiement en cours', resolvedMessage || 'Votre paiement est en cours de vérification.');
+      }
+      cleanSearch();
+    };
+
+    handleResult();
+    return () => { cancelled = true; };
+  }, [location.search, location.pathname, location.hash, navigate, user?.id, refresh, toast]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <UiProvider>
@@ -198,6 +255,7 @@ export default function App() {
           <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />
+          <PaymentReturnWatcher />
           <Suspense
             fallback={(
               <main className="main" role="status" aria-live="polite" aria-busy="true">

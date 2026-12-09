@@ -26,8 +26,8 @@ function clearEnv() {
 
 setupEnv(); // getConfig() est lazy : on peut définir avant le premier appel de fonction
 const {
-  initiatePayment, checkStatus, parseWebhook,
-  normalizePhone, mapProvider, validateAmount, buildReference,
+  initiatePayment, initiateCardPayment, checkStatus, parseWebhook,
+  normalizePhone, mapProvider, mapCardBrand, validateAmount, buildReference,
   formatAmount, isValidReference,
 } = require('../providers/maishapay');
 
@@ -643,6 +643,105 @@ describe('sécurité — clés absentes des messages/objets d\'erreur', () => {
     const r = await checkStatus(VREF);
     assert.equal(r.status, 'pending');
     assert.notEqual(r.status, 'succeeded');
+  });
+});
+
+// ─── mapCardBrand & initiateCardPayment ──────────────────────────────────────
+
+describe('mapCardBrand', () => {
+  test('visa / VISA → VISA', () => { assert.equal(mapCardBrand('visa'), 'VISA'); });
+  test('mastercard → MASTERCARD', () => { assert.equal(mapCardBrand('mastercard'), 'MASTERCARD'); });
+  test('amex → AMERICAN EXPRESS', () => { assert.equal(mapCardBrand('amex'), 'AMERICAN EXPRESS'); });
+  test('inconnu → null', () => { assert.equal(mapCardBrand('discover'), null); });
+});
+
+describe('initiateCardPayment', () => {
+  beforeEach(() => setupEnv());
+  afterEach(() => { restoreFetch(); clearEnv(); });
+
+  test('rejette une adresse email invalide sans appel réseau', async () => {
+    let called = false;
+    mockFetch(async () => { called = true; return fakeRes(202, {}); });
+    const r = await initiateCardPayment({
+      reference: VREF,
+      amount: 10,
+      currency: 'USD',
+      cardBrand: 'VISA',
+      customer: { email: 'not-an-email' },
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.uncertain, false);
+    assert.equal(r.code, 'INVALID_INPUT');
+    assert.equal(called, false);
+  });
+
+  test('rejette un réseau carte inconnu sans appel réseau', async () => {
+    let called = false;
+    mockFetch(async () => { called = true; return fakeRes(202, {}); });
+    const r = await initiateCardPayment({
+      reference: VREF,
+      amount: 10,
+      currency: 'USD',
+      cardBrand: 'CRYPTO',
+      customer: { email: 'user@xera1.xyz' },
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'INVALID_INPUT');
+    assert.equal(called, false);
+  });
+
+  test('succès /collect/v3/store/card (format imbriqué data.paymentPage)', async () => {
+    let capturedUrl = null;
+    let capturedBody = null;
+    mockFetch(async (url, opts) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(opts.body);
+      return fakeRes(202, {
+        status: 'success',
+        data: {
+          status_code: 202,
+          transactionId: 9876,
+          originatingTransactionId: VREF,
+          transactionStatus: 'Pending',
+          paymentPage: 'https://marchand.maishapay.online/api/collect/postRedirectionRequest/9876',
+        },
+      });
+    });
+
+    const r = await initiateCardPayment({
+      reference: VREF,
+      amount: 15,
+      currency: 'USD',
+      cardBrand: 'MASTERCARD',
+      customer: { email: 'gibril@xera1.xyz', fullName: 'Gibril Mad' },
+      callbackUrl: 'https://xera.test/api/maishapay/card-callback?tx=1&t=TEST_TOK',
+    });
+
+    assert.equal(r.ok, true);
+    assert.equal(r.status, 'pending');
+    assert.equal(r.providerTransactionId, 9876);
+    assert.equal(r.paymentPage, 'https://marchand.maishapay.online/api/collect/postRedirectionRequest/9876');
+    assert.equal(capturedUrl, 'https://mock.maishapay.test/api/collect/v3/store/card');
+    assert.equal(capturedBody.paymentChannel.channel, 'CARD');
+    assert.equal(capturedBody.paymentChannel.provider, 'MASTERCARD');
+    assert.equal(capturedBody.order.customerEmailAdress, 'gibril@xera1.xyz');
+    assert.equal(capturedBody.order.customerFirstname, 'Gibril');
+    assert.equal(capturedBody.order.customerLastname, 'Mad');
+  });
+
+  test('HTTP 500 sur carte → uncertain:true sans fuite de clés', async () => {
+    mockFetch(async () => fakeRes(500, { message: 'Internal' }));
+    const r = await initiateCardPayment({
+      reference: VREF,
+      amount: 5,
+      currency: 'USD',
+      cardBrand: 'VISA',
+      customer: { email: 'user@xera1.xyz' },
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.uncertain, true);
+    assert.ok(!r.message.includes('MP-SBPK-TEST'));
+    assert.ok(!r.message.includes('MP-SBSK-TEST'));
   });
 });
 

@@ -242,6 +242,7 @@ export default function Plans() {
         billingCycle: billing,
         userId: user.id,
         discountCode: code.trim(),
+        amountUsd: pendingQuote.quote?.amountUsd ?? price(plan.monthly, billing),
         onPending: handlePaymentPending,
         onFailure: handlePaymentFailure,
         onSuccess: () => handlePaymentSuccess(plan),

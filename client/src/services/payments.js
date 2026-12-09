@@ -24,25 +24,34 @@ export async function openSupport({ creatorId, creatorName, onSuccess }) {
   await loadModule();
   if (!window.XeraMobileMoney?.openCheckout) throw new Error('Module de paiement indisponible.');
   const accessToken = await getAccessToken();
+  const me = window.currentUser || null;
   window.XeraMobileMoney.openCheckout({
     type: 'support',
-    title: `Soutien à ${creatorName}`,
+    title: 'Soutien direct',
     creatorId,
     creatorName,
+    customerName: me?.name || me?.user_metadata?.full_name || me?.user_metadata?.name || '',
+    customerEmail: me?.email || '',
+    returnPath: `${window.location.pathname}${window.location.search}`,
     accessToken,
     onSuccess,
   });
 }
 
 /** Abonnement (Standard, Medium, Pro, Vérification Page Pro, Elite) : même payload que l'ancienne page. */
-export async function openSubscription({ planId, planName, billingCycle, userId, discountCode, pageId, amountLabel, onPending, onFailure, onSuccess }) {
+export async function openSubscription({ planId, planName, billingCycle, userId, discountCode, pageId, amountLabel, amountUsd, onPending, onFailure, onSuccess }) {
   await loadModule();
   if (!window.XeraMobileMoney?.openCheckout) throw new Error('Module de paiement indisponible.');
   const accessToken = await getAccessToken();
+  const me = window.currentUser || null;
   window.XeraMobileMoney.openCheckout({
     type: 'subscription',
     title: `Abonnement ${planName}`,
-    amountLabel: amountLabel || (billingCycle === 'annual' ? 'Facturation annuelle (2 mois offerts)' : 'Facturation mensuelle'),
+    amountLabel: amountLabel || (billingCycle === 'annual' ? 'Facturation annuelle (−20 %)' : 'Facturation mensuelle'),
+    amountUsd,
+    customerName: me?.name || me?.user_metadata?.full_name || me?.user_metadata?.name || '',
+    customerEmail: me?.email || '',
+    returnPath: `${window.location.pathname}${window.location.search}`,
     payload: {
       plan: planId,
       billing_cycle: billingCycle,
