@@ -36,9 +36,12 @@ function PostCard({ post }) {
     <article className="card page-post">
       {post.media_url && <img src={post.media_url} alt="" loading="lazy" />}
       <div className="page-post-body">
-        <Badge tone={event ? 'gold' : 'violet'} icon={event ? 'event' : 'campaign'}>
-          {event ? 'Événement' : 'Actualité'}
-        </Badge>
+        <div className="row" style={{ gap: 8 }}>
+          <Badge tone={event ? 'gold' : 'violet'} icon={event ? 'event' : 'campaign'}>
+            {event ? 'Événement' : 'Actualité'}
+          </Badge>
+          {post.metadata?.c2pa?.isAI === true && <Badge tone="violet">IA</Badge>}
+        </div>
         <h3>{post.title}</h3>
         {event && (post.metadata?.event_date || post.metadata?.location) && (
           <p className="page-post-meta">
@@ -72,7 +75,7 @@ function PostSheet({ open, onClose, page, onCreated }) {
     if (!f.title.trim() || !f.description.trim()) return toast('error', 'Titre et texte requis');
     setBusy(true);
     try {
-      const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, media_url: f.media?.url, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
+      const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, media_url: f.media?.url, c2pa: f.media?.c2pa || null, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
       onCreated(post);
       toast('success', kind === 'event' ? 'Événement publié' : 'Actualité publiée');
       setF({ title: '', description: '', media: null, date: '', time: '', location: '' });

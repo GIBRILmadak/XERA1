@@ -157,11 +157,18 @@ export async function createPagePost(page, userId, post) {
     author_id: page.id,
     type: post.media_url ? 'image' : 'text',
     state: 'success',
+    // La colonne est NOT NULL ; les publications de page n'ont pas de jour de projet.
+    day_number: 0,
     title: post.title.trim(),
     description: post.description.trim(),
     media_url: post.media_url || null,
     media_urls: post.media_url ? [post.media_url] : [],
-    metadata: post.kind === 'event' ? { sub_type: 'event', event_date: post.eventDate || null, location: post.location || null } : { sub_type: 'news' },
+    metadata: {
+      ...(post.kind === 'event'
+        ? { sub_type: 'event', event_date: post.eventDate || null, location: post.location || null }
+        : { sub_type: 'news' }),
+      ...(post.c2pa ? { c2pa: post.c2pa } : {}),
+    },
   };
   if (DEMO) return { id: `pp${Date.now()}`, ...payload, created_at: new Date().toISOString() };
   const { data, error } = await supabase.from('content').insert(payload).select(CONTENT_COLS).single();

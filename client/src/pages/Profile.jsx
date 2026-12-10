@@ -328,7 +328,7 @@ export default function Profile() {
         }
       />
       <main
-        className={`main profile-page is-layout-${prefs.appearance.layout} is-panel-${prefs.appearance.panelStyle}`}
+        className={`main profile-page${prefs.appearance.enabled ? ' has-custom-appearance' : ''} is-layout-${prefs.appearance.layout} is-panel-${prefs.appearance.panelStyle}`}
         style={{
           '--pa': prefs.appearance.accent,
           '--ps': prefs.appearance.secondary,

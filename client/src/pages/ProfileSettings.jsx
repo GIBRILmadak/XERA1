@@ -275,6 +275,35 @@ export default function ProfileSettings() {
     }
   }
 
+  async function disableCustomization() {
+    if (!advancedCustomizationEnabled || !f.prefs.appearance.enabled) return;
+    setBusy(true);
+    try {
+      const currentPreferences = user.profile_preferences || {};
+      const profilePreferences = {
+        ...currentPreferences,
+        appearance: {
+          ...(currentPreferences.appearance || f.prefs.appearance),
+          enabled: false,
+        },
+      };
+      const saved = await updateProfile(user.id, { profile_preferences: profilePreferences });
+      setUser((current) => ({ ...current, ...saved }));
+      setF((current) => ({
+        ...current,
+        prefs: {
+          ...current.prefs,
+          appearance: { ...current.prefs.appearance, enabled: false },
+        },
+      }));
+      toast('success', 'Apparence de base activée', 'La personnalisation est désactivée sur votre profil et dans l’application.');
+    } catch (error) {
+      toast('error', 'Désactivation impossible', error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function suggestCurrentLocation() {
     if (DEMO) return toast('info', 'Saisie manuelle', 'La suggestion automatique est disponible sur un compte connecté.');
     if (!navigator.geolocation) return toast('error', 'Géolocalisation indisponible', 'Saisissez votre ville et votre province manuellement.');
@@ -501,6 +530,17 @@ export default function ProfileSettings() {
                   onChange={(value) => setPref('appearance', 'enabled', value)}
                   disabled={!advancedCustomizationEnabled}
                 />
+                {customizationEnabled && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    icon="restart_alt"
+                    loading={busy}
+                    onClick={disableCustomization}
+                  >
+                    Désactiver et revenir à l’apparence de base
+                  </Button>
+                )}
                 <section
                   className={`ps-appearance-preview is-layout-${a.layout} is-panel-${a.panelStyle} is-banner-${a.bannerStyle}`}
                   style={{

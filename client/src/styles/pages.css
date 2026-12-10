@@ -4159,6 +4159,9 @@ video.dm-media {
   z-index: -1;
   inset: 64px 0 0;
   pointer-events: none;
+  background: var(--bg);
+}
+.profile-page.has-custom-appearance::before {
   background:
     radial-gradient(700px circle at 12% 8%, color-mix(in srgb, var(--pa) 12%, transparent), transparent 58%),
     radial-gradient(650px circle at 88% 18%, color-mix(in srgb, var(--ps) 10%, transparent), transparent 62%);
@@ -4264,17 +4267,12 @@ video.dm-media {
 }
 .profile-page.is-layout-showcase .profile-cta {
   margin-top: 12px;
-  padding: 10px;
-  border: 1px solid color-mix(in srgb, var(--pa) 20%, var(--border));
-  border-radius: var(--r-lg);
   width: fit-content;
-  background: color-mix(in srgb, var(--surface) 78%, var(--pa) 6%);
 }
 .profile-page.is-panel-glass .profile-bio,
 .profile-page.is-panel-glass .profile-counts,
 .profile-page.is-panel-glass .profile-badges,
-.profile-page.is-panel-glass .fata-strip,
-.profile-page.is-panel-glass .profile-cta {
+.profile-page.is-panel-glass .fata-strip {
   border: 1px solid color-mix(in srgb, var(--pa) 16%, var(--border));
   background: color-mix(in srgb, var(--surface) 82%, var(--pa) 5%);
   backdrop-filter: blur(14px);
@@ -4290,7 +4288,6 @@ video.dm-media {
 .profile-page.is-panel-solid .profile-counts,
 .profile-page.is-panel-solid .profile-badges,
 .profile-page.is-panel-solid .fata-strip,
-.profile-page.is-panel-solid .profile-cta,
 .profile-page.is-panel-solid .card {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -4432,7 +4429,10 @@ body {
 /* Séparation nette entre la personnalisation de l'utilisateur (menu)
    et la personnalisation du profil visité */
 .app .profile-page::before {
-  inset: 0;
+  inset: var(--topbar-offset) 0 calc(var(--bottombar-h) + var(--safe-bottom));
+  background: var(--bg);
+}
+.app .profile-page.has-custom-appearance::before {
   background:
     radial-gradient(640px circle at 15% 6%, color-mix(in srgb, var(--pa, transparent) 18%, transparent), transparent 56%),
     radial-gradient(580px circle at 88% 22%, color-mix(in srgb, var(--ps, transparent) 14%, transparent), transparent 60%),
@@ -4512,7 +4512,10 @@ body {
 
   /* Fond du profil visité borné à la zone de contenu, jamais sur le menu gauche */
   .app .profile-page::before {
-    inset: 0 0 0 var(--sidebar-w);
+    inset: var(--topbar-offset) 0 0 var(--sidebar-w);
+    background: var(--bg);
+  }
+  .app .profile-page.has-custom-appearance::before {
     background:
       radial-gradient(760px circle at 18% 8%, color-mix(in srgb, var(--pa, transparent) 18%, transparent), transparent 58%),
       radial-gradient(680px circle at 88% 20%, color-mix(in srgb, var(--ps, transparent) 14%, transparent), transparent 62%),
@@ -4583,7 +4586,7 @@ body {
     flex-wrap: wrap;
     justify-content: flex-end;
     margin-top: 14px;
-    width: auto;
+    width: fit-content;
     max-width: 100%;
   }
   .app .main.profile-page > .profile-counts {

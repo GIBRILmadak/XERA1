@@ -14,8 +14,9 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   background-image:
-    radial-gradient(680px circle at 8% 8%, color-mix(in srgb, var(--profile-ambient-primary) 9%, transparent), transparent 62%),
-    radial-gradient(620px circle at 92% 18%, color-mix(in srgb, var(--profile-ambient-secondary) 7%, transparent), transparent 64%);
+    radial-gradient(980px circle at 8% 8%, color-mix(in srgb, var(--profile-ambient-primary) 18%, transparent), transparent 68%),
+    radial-gradient(900px circle at 92% 18%, color-mix(in srgb, var(--profile-ambient-secondary) 14%, transparent), transparent 70%),
+    linear-gradient(160deg, color-mix(in srgb, var(--profile-ambient-primary) 5%, var(--bg)), var(--bg) 48%, color-mix(in srgb, var(--profile-ambient-secondary) 5%, var(--bg)));
   background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-body);
