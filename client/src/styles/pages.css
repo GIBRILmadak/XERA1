@@ -436,11 +436,13 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  margin-top: -44px;
+  margin-top: var(--profile-avatar-overlap, -44px);
   padding: 0 4px;
   position: relative;
 }
 .profile-id .avatar {
+  width: var(--profile-avatar-size, 92px) !important;
+  height: var(--profile-avatar-size, 92px) !important;
   border: 4px solid var(--bg);
 }
 .profile-name {
@@ -4182,6 +4184,17 @@ video.dm-media {
 .profile-page {
   position: relative;
   isolation: isolate;
+  container-type: inline-size;
+  --profile-avatar-size: clamp(56px, 13cqi, 136px);
+  --profile-avatar-overlap: clamp(-68px, -5.5cqi, -28px);
+}
+.profile-page.is-layout-showcase {
+  --profile-avatar-size: clamp(64px, 14cqi, 144px);
+  --profile-avatar-overlap: clamp(-68px, -5.8cqi, -32px);
+}
+.profile-page.is-layout-compact {
+  --profile-avatar-size: clamp(52px, 10cqi, 108px);
+  --profile-avatar-overlap: clamp(-48px, -4.2cqi, -24px);
 }
 .profile-page::before {
   content: '';
@@ -4198,7 +4211,7 @@ video.dm-media {
 }
 @media (max-width: 719px) {
   .profile-page.is-layout-showcase .profile-id {
-    margin-top: -38px;
+    margin-top: var(--profile-avatar-overlap);
   }
   .profile-page.is-layout-showcase .profile-name {
     margin-top: 10px;
@@ -4254,11 +4267,11 @@ video.dm-media {
   aspect-ratio: 10 / 3;
 }
 .profile-page.is-layout-compact .profile-id {
-  margin-top: -34px;
+  margin-top: var(--profile-avatar-overlap);
 }
 .profile-page.is-layout-compact .profile-id .avatar {
-  width: 84px !important;
-  height: 84px !important;
+  width: var(--profile-avatar-size) !important;
+  height: var(--profile-avatar-size) !important;
 }
 .profile-page.is-layout-compact .profile-name,
 .profile-page.is-layout-compact .profile-bio,
@@ -4557,22 +4570,22 @@ body {
   }
   .app .main.profile-page > .profile-id {
     grid-column: 1 / -1;
-    margin-top: -44px;
+    margin-top: var(--profile-avatar-overlap);
     padding: 0 20px;
   }
   .app .main.profile-page > .profile-id .avatar {
-    width: 112px !important;
-    height: 112px !important;
+    width: var(--profile-avatar-size) !important;
+    height: var(--profile-avatar-size) !important;
     border-width: 5px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
   }
   .app .main.profile-page.is-layout-showcase > .profile-id .avatar {
-    width: 120px !important;
-    height: 120px !important;
+    width: var(--profile-avatar-size) !important;
+    height: var(--profile-avatar-size) !important;
   }
   .app .main.profile-page.is-layout-compact > .profile-id .avatar {
-    width: 90px !important;
-    height: 90px !important;
+    width: var(--profile-avatar-size) !important;
+    height: var(--profile-avatar-size) !important;
   }
   .app .main.profile-page > .profile-name,
   .app .main.profile-page > .profile-badges,
@@ -4805,11 +4818,11 @@ body {
     grid-template-columns: 1fr;
   }
   .profile-id {
-    margin-top: -36px;
+    margin-top: var(--profile-avatar-overlap);
   }
   .profile-id .avatar {
-    width: 84px !important;
-    height: 84px !important;
+    width: var(--profile-avatar-size) !important;
+    height: var(--profile-avatar-size) !important;
   }
   .app .bottombar a,
   .app .bottombar button {
