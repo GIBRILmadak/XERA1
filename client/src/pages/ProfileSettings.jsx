@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
@@ -18,7 +18,7 @@ import { setBlocked } from '../services/dm';
 import { USER_BADGE_COLUMNS } from '../services/badges';
 import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { DEMO } from '../services/demo';
-import { PROFILE_THEMES, SOCIALS, normalizePrefs, safeProfileAccent } from '../lib/profilePrefs';
+import { getProfileThemeColors, hasProfileColors, profileBaseBorder, PROFILE_THEMES, SOCIALS, normalizePrefs, safeProfileAccent } from '../lib/profilePrefs';
 import { defaultLocationVisibility, locationFieldsForSave } from '../lib/profileLocation';
 
 const SECTIONS = [
@@ -132,7 +132,7 @@ export default function ProfileSettings() {
     if (!user) return;
     const rawPrefs = user.profile_preferences || {};
     const rawAppearance = rawPrefs.appearance || {};
-    const normalized = normalizePrefs(rawPrefs, { allowAdvanced: advancedCustomizationEnabled });
+    const normalized = normalizePrefs(rawPrefs, { allowAdvanced: advancedCustomizationEnabled, uiTheme });
     const savedEnabled = rawAppearance.enabled !== false
       && rawAppearance.customizationEnabled !== false;
     setF({
@@ -209,11 +209,6 @@ export default function ProfileSettings() {
   }, [tab, blocked, vreq, user.id]);
 
   const setPref = (group, key, value) => setF((x) => ({ ...x, prefs: { ...x.prefs, [group]: { ...x.prefs[group], [key]: value } } }));
-  const theme = useMemo(
-    () => PROFILE_THEMES[advancedCustomizationEnabled ? f?.prefs.appearance.theme : 'xera'] || PROFILE_THEMES.xera,
-    [advancedCustomizationEnabled, f?.prefs.appearance.theme],
-  );
-
   async function connectGitHub() {
     setGithubConnectBusy(true);
     try {
@@ -364,7 +359,11 @@ export default function ProfileSettings() {
 
   if (!f) return null;
   const customizationEnabled = advancedCustomizationEnabled && f.prefs.appearance.enabled !== false;
-  const a = normalizePrefs(f.prefs, { allowAdvanced: customizationEnabled }).appearance;
+  const a = normalizePrefs(f.prefs, { allowAdvanced: customizationEnabled, uiTheme }).appearance;
+  const hasColors = hasProfileColors(a, uiTheme);
+  const profileBorder = profileBaseBorder(uiTheme);
+  const previewAccent = hasColors ? a.accent : profileBorder;
+  const previewSecondary = hasColors ? a.secondary : profileBorder;
   const p = f.prefs.privacy;
   const profileGifsEnabled = canUseProfileGifs(user);
   const visibleAvatarMedia = profileGifsEnabled || !isGifProfileMediaUrl(f.avatar) ? f.avatar : null;
@@ -400,7 +399,12 @@ export default function ProfileSettings() {
                   <div className="field"><label htmlFor="ps-title">Titre / rôle</label><input id="ps-title" className="input" value={f.title} maxLength={80} placeholder="Ex. Développeuse mobile · Goma" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
                   <div className="field"><label htmlFor="ps-bio">Bio</label><textarea id="ps-bio" className="textarea" value={f.bio} maxLength={400} onChange={(e) => setF({ ...f, bio: e.target.value })} /><span className="hint">{f.bio.length}/400</span></div>
                 </div>
-                <div className="ps-preview" role="group" aria-label="Aperçu de votre profil" style={{ '--pa': a.accent, '--ps': a.secondary }}>
+                <div
+                  className={`ps-preview${hasColors ? ' has-profile-color' : ''}`}
+                  role="group"
+                  aria-label="Aperçu de votre profil"
+                  style={{ '--pa': previewAccent, '--ps': previewSecondary, '--profile-base-border': profileBorder }}
+                >
                   <Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={72} />
                   <strong>{f.name || 'Votre nom'}</strong>
                   <span className="muted">{f.title || 'Votre titre'}</span>
@@ -534,7 +538,7 @@ export default function ProfileSettings() {
                   <Button
                     type="button"
                     variant="ghost"
-                    icon="restart_alt"
+                    icon="refresh"
                     loading={busy}
                     onClick={disableCustomization}
                   >
@@ -542,12 +546,13 @@ export default function ProfileSettings() {
                   </Button>
                 )}
                 <section
-                  className={`ps-appearance-preview is-layout-${a.layout} is-panel-${a.panelStyle} is-banner-${a.bannerStyle}`}
+                  className={`ps-appearance-preview${hasColors ? ' has-profile-color' : ''} is-layout-${a.layout} is-panel-${a.panelStyle} is-banner-${a.bannerStyle}`}
                   style={{
-                    '--pa': a.accent,
-                    '--ps': a.secondary,
-                    '--pa-safe': safeProfileAccent(a.accent, uiTheme),
-                    '--ps-safe': safeProfileAccent(a.secondary, uiTheme),
+                    '--pa': previewAccent,
+                    '--ps': previewSecondary,
+                    '--profile-base-border': profileBorder,
+                    '--pa-safe': safeProfileAccent(previewAccent, uiTheme),
+                    '--ps-safe': safeProfileAccent(previewSecondary, uiTheme),
                   }}
                   aria-label="Aperçu du profil"
                 >
@@ -584,12 +589,15 @@ export default function ProfileSettings() {
                   <legend className="sr-only">Options de personnalisation avancée</legend>
                   <span className="field-label">Thème du profil</span>
                   <div className="ps-themes">
-                    {Object.entries(PROFILE_THEMES).map(([k, t]) => (
-                      <button key={k} type="button" className={`ps-theme${a.theme === k ? ' is-on' : ''}`} onClick={() => setF({ ...f, prefs: { ...f.prefs, appearance: { ...f.prefs.appearance, theme: k, accent: t.accent, secondary: t.secondary } } })}>
-                        <span style={{ background: `linear-gradient(135deg, ${t.accent}, ${t.secondary})` }} />
-                        {t.label}
-                      </button>
-                    ))}
+                    {Object.entries(PROFILE_THEMES).map(([k, t]) => {
+                      const colors = getProfileThemeColors(k, uiTheme);
+                      return (
+                        <button key={k} type="button" className={`ps-theme${a.theme === k ? ' is-on' : ''}`} onClick={() => setF({ ...f, prefs: { ...f.prefs, appearance: { ...f.prefs.appearance, theme: k, accent: colors.accent, secondary: colors.secondary } } })}>
+                          <span style={{ background: `linear-gradient(135deg, ${colors.accent}, ${colors.secondary})`, border: `1px solid ${profileBorder}` }} />
+                          {t.label}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="ps-two">
                     <div className="field"><label htmlFor="ps-acc">Couleur principale</label><input id="ps-acc" type="color" className="input ps-color" value={a.accent} onChange={(e) => setPref('appearance', 'accent', e.target.value)} /></div>

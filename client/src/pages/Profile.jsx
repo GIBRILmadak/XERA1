@@ -16,7 +16,7 @@ import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMedi
 import { isGifProfilePhoto, isSupportedProfilePhoto, profilePhotoAccept } from '../lib/profileMedia';
 import { openSupport } from '../services/payments';
 import { userCertifications } from '../services/pages';
-import { SOCIALS, normalizePrefs, safeProfileAccent, socialHref } from '../lib/profilePrefs';
+import { hasProfileColors, profileBaseBorder, SOCIALS, normalizePrefs, safeProfileAccent, socialHref } from '../lib/profilePrefs';
 
 import SocialIcon from '../components/SocialIcon';
 import GitHubContributionGraph from '../components/GitHubContributionGraph';
@@ -309,7 +309,9 @@ export default function Profile() {
   const visibleBanner = profileGifsEnabled || !isGifProfileMediaUrl(profile.banner) ? profile.banner : null;
   const prefs = normalizePrefs(profile.profile_preferences, {
     allowAdvanced: canUseAdvancedProfileCustomization(profile),
+    uiTheme,
   });
+  const hasColors = hasProfileColors(prefs.appearance, uiTheme);
   const socials = SOCIALS.map(([k, label]) => [k, label, socialHref(k, profile.social_links?.[k])]).filter(([, , h]) => h);
   const hiddenForMe = !isMe && (prefs.privacy.visibility === 'private' || (prefs.privacy.visibility === 'followers' && !following));
 
@@ -328,12 +330,13 @@ export default function Profile() {
         }
       />
       <main
-        className={`main profile-page${prefs.appearance.enabled ? ' has-custom-appearance' : ''} is-layout-${prefs.appearance.layout} is-panel-${prefs.appearance.panelStyle}`}
+        className={`main profile-page${prefs.appearance.enabled ? ' has-custom-appearance' : ''}${hasColors ? ' has-profile-color' : ''} is-layout-${prefs.appearance.layout} is-panel-${prefs.appearance.panelStyle}`}
         style={{
-          '--pa': prefs.appearance.accent,
-          '--ps': prefs.appearance.secondary,
-          '--pa-safe': safeProfileAccent(prefs.appearance.accent, uiTheme),
-          '--ps-safe': safeProfileAccent(prefs.appearance.secondary, uiTheme),
+          '--pa': hasColors ? prefs.appearance.accent : profileBaseBorder(uiTheme),
+          '--ps': hasColors ? prefs.appearance.secondary : profileBaseBorder(uiTheme),
+          '--profile-base-border': profileBaseBorder(uiTheme),
+          '--pa-safe': safeProfileAccent(hasColors ? prefs.appearance.accent : profileBaseBorder(uiTheme), uiTheme),
+          '--ps-safe': safeProfileAccent(hasColors ? prefs.appearance.secondary : profileBaseBorder(uiTheme), uiTheme),
         }}
       >
         <div className={`profile-cover is-${prefs.appearance.bannerStyle}`}>

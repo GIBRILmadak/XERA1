@@ -409,21 +409,26 @@
 
 /* ================= Profil ================= */
 .profile-cover {
-  height: 150px;
-  margin: 0 calc(var(--gutter) * -1);
+  width: 100%;
+  max-width: none;
+  aspect-ratio: 3 / 1;
+  height: auto;
+  margin: 0 auto;
   background: var(--surface-2);
+  position: relative;
   overflow: hidden;
 }
 .profile-cover img {
   width: 100%;
   height: 100%;
+  position: absolute;
+  inset: 0;
   object-fit: cover;
 }
 @media (min-width: 720px) {
   .profile-cover {
-    margin: 0;
+    margin: 0 auto;
     border-radius: var(--r-lg);
-    height: 200px;
   }
 }
 .profile-id {
@@ -3852,15 +3857,25 @@ video.dm-media {
 }
 .ps-preview-banner {
   width: 100%;
-  height: 110px;
+  max-width: 600px;
+  aspect-ratio: 3 / 1;
+  height: auto;
+  position: relative;
   border-radius: var(--r-md);
   overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--profile-base-border);
+  margin: 4px auto 0;
+}
+.ps-preview.has-profile-color .ps-preview-banner {
   background: linear-gradient(135deg, var(--pa), var(--ps));
-  margin: 4px 0 0;
+  border-color: color-mix(in srgb, var(--pa) 24%, var(--border));
 }
 .ps-preview-banner img {
   width: 100%;
   height: 100%;
+  position: absolute;
+  inset: 0;
   object-fit: cover;
 }
 .ps-preview-banner.is-contain img {
@@ -3872,36 +3887,51 @@ video.dm-media {
 .ps-appearance-preview {
   display: grid;
   grid-template-columns: 58px minmax(0, 1fr);
-  grid-template-rows: 82px auto auto;
+  grid-template-rows: auto auto auto;
   gap: 8px 12px;
   align-items: end;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
+  background: var(--surface);
+  padding: 10px;
+  transition: border-radius var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
+}
+.ps-appearance-preview.has-profile-color {
   background:
     radial-gradient(320px circle at 12% 5%, color-mix(in srgb, var(--pa) 18%, transparent), transparent 68%),
     radial-gradient(260px circle at 88% 15%, color-mix(in srgb, var(--ps) 14%, transparent), transparent 65%),
     var(--surface);
-  padding: 10px;
-  transition: border-radius var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
 }
 .ps-appearance-preview-banner {
   grid-column: 1 / -1;
-  height: 82px;
-  margin: -10px -10px 0;
+  width: min(100%, 600px);
+  max-width: 600px;
+  aspect-ratio: 3 / 1;
+  height: auto;
+  position: relative;
+  justify-self: center;
+  margin: -10px 0 0;
   overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--profile-base-border);
+}
+.ps-appearance-preview.has-profile-color .ps-appearance-preview-banner {
   background: linear-gradient(135deg, var(--pa), var(--ps));
+  border-color: color-mix(in srgb, var(--pa) 24%, var(--border));
 }
 .ps-appearance-preview-banner img {
   width: 100%;
   height: 100%;
+  position: absolute;
+  inset: 0;
   object-fit: cover;
 }
 .ps-appearance-preview.is-banner-contain .ps-appearance-preview-banner img {
   object-fit: contain;
   background: color-mix(in srgb, var(--surface-2) 80%, transparent);
 }
-.ps-appearance-preview.is-banner-soft .ps-appearance-preview-banner {
+.ps-appearance-preview.has-profile-color.is-banner-soft .ps-appearance-preview-banner {
   background:
     radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--pa) 82%, transparent), transparent 48%),
     radial-gradient(circle at 82% 30%, color-mix(in srgb, var(--ps) 68%, transparent), transparent 48%);
@@ -4021,20 +4051,14 @@ video.dm-media {
 }
 .ps-appearance-preview.is-layout-showcase {
   grid-template-columns: minmax(0, 1.5fr) minmax(110px, 0.5fr);
-  grid-template-rows: 98px auto auto;
-}
-.ps-appearance-preview.is-layout-showcase .ps-appearance-preview-banner {
-  height: 98px;
+  grid-template-rows: auto auto auto;
 }
 .ps-appearance-preview.is-layout-showcase .ps-appearance-preview-cards {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .ps-appearance-preview.is-layout-compact {
-  grid-template-rows: 58px auto auto;
+  grid-template-rows: auto auto auto;
   gap: 5px 8px;
-}
-.ps-appearance-preview.is-layout-compact .ps-appearance-preview-banner {
-  height: 58px;
 }
 .ps-appearance-preview.is-layout-compact .ps-appearance-preview-cards > .ps-preview-card {
   min-height: 32px;
@@ -4131,12 +4155,15 @@ video.dm-media {
   margin-top: 16px;
 }
 .profile-cover {
+  background: var(--bg);
+}
+.profile-page.has-profile-color .profile-cover {
   background: linear-gradient(135deg, var(--pa, var(--surface-2)), var(--ps, var(--surface)));
 }
 .profile-cover.is-contain img {
   object-fit: contain;
 }
-.profile-cover.is-soft {
+.profile-page.has-profile-color .profile-cover.is-soft {
   background:
     radial-gradient(circle at 18% 15%, color-mix(in srgb, var(--pa) 78%, transparent), transparent 48%),
     radial-gradient(circle at 82% 20%, color-mix(in srgb, var(--ps) 68%, transparent), transparent 44%),
@@ -4161,18 +4188,12 @@ video.dm-media {
   pointer-events: none;
   background: var(--bg);
 }
-.profile-page.has-custom-appearance::before {
+.profile-page.has-profile-color::before {
   background:
     radial-gradient(700px circle at 12% 8%, color-mix(in srgb, var(--pa) 12%, transparent), transparent 58%),
     radial-gradient(650px circle at 88% 18%, color-mix(in srgb, var(--ps) 10%, transparent), transparent 62%);
 }
-.profile-page.is-layout-showcase .profile-cover {
-  height: 260px;
-}
 @media (max-width: 719px) {
-  .profile-page.is-layout-showcase .profile-cover {
-    height: 200px;
-  }
   .profile-page.is-layout-showcase .profile-id {
     margin-top: -38px;
   }
@@ -4187,10 +4208,7 @@ video.dm-media {
   }
   .ps-appearance-preview.is-layout-showcase {
     grid-template-columns: 58px minmax(0, 1fr);
-    grid-template-rows: 76px auto auto auto;
-  }
-  .ps-appearance-preview.is-layout-showcase .ps-appearance-preview-banner {
-    height: 76px;
+    grid-template-rows: auto auto auto auto;
   }
   .ps-appearance-preview.is-layout-showcase .ps-appearance-preview-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4205,10 +4223,7 @@ video.dm-media {
 @media (min-width: 640px) and (max-width: 899px) {
   .ps-appearance-preview.is-layout-showcase {
     grid-template-columns: 58px minmax(0, 1fr);
-    grid-template-rows: 88px auto auto auto;
-  }
-  .ps-appearance-preview.is-layout-showcase .ps-appearance-preview-banner {
-    height: 88px;
+    grid-template-rows: auto auto auto auto;
   }
   .ps-appearance-preview.is-layout-showcase .ps-appearance-preview-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4233,7 +4248,7 @@ video.dm-media {
   }
 }
 .profile-page.is-layout-compact .profile-cover {
-  height: 112px;
+  aspect-ratio: 3 / 1;
 }
 .profile-page.is-layout-compact .profile-id {
   margin-top: -34px;
@@ -4432,7 +4447,7 @@ body {
   inset: var(--topbar-offset) 0 calc(var(--bottombar-h) + var(--safe-bottom));
   background: var(--bg);
 }
-.app .profile-page.has-custom-appearance::before {
+.app .profile-page.has-profile-color::before {
   background:
     radial-gradient(640px circle at 15% 6%, color-mix(in srgb, var(--pa, transparent) 18%, transparent), transparent 56%),
     radial-gradient(580px circle at 88% 22%, color-mix(in srgb, var(--ps, transparent) 14%, transparent), transparent 60%),
@@ -4515,16 +4530,16 @@ body {
     inset: var(--topbar-offset) 0 0 var(--sidebar-w);
     background: var(--bg);
   }
-  .app .profile-page.has-custom-appearance::before {
+  .app .profile-page.has-profile-color::before {
     background:
       radial-gradient(760px circle at 18% 8%, color-mix(in srgb, var(--pa, transparent) 18%, transparent), transparent 58%),
       radial-gradient(680px circle at 88% 20%, color-mix(in srgb, var(--ps, transparent) 14%, transparent), transparent 62%),
       var(--bg);
   }
 
-  /* Exploitation complète de l'espace ordinateur sur les pages Profil */
+  /* Largeur resserrée et bannière alignée sur le contenu du profil */
   .app .main.profile-page {
-    max-width: min(1160px, 100%);
+    max-width: min(1080px, 100%);
     padding: 20px clamp(20px, 3vw, 36px) 56px;
     display: grid;
     grid-template-columns: minmax(0, 1.18fr) minmax(300px, 0.82fr);
@@ -4533,19 +4548,13 @@ body {
   }
   .app .main.profile-page > .profile-cover {
     grid-column: 1 / -1;
-    height: 230px;
+    justify-self: center;
     border-radius: 16px;
     border: 1px solid color-mix(in srgb, var(--pa, var(--border)) 24%, var(--border));
   }
-  .app .main.profile-page.is-layout-showcase > .profile-cover {
-    height: 285px;
-  }
-  .app .main.profile-page.is-layout-compact > .profile-cover {
-    height: 144px;
-  }
   .app .main.profile-page > .profile-id {
     grid-column: 1 / -1;
-    margin-top: -52px;
+    margin-top: -44px;
     padding: 0 20px;
   }
   .app .main.profile-page > .profile-id .avatar {
@@ -4803,4 +4812,66 @@ body {
   .app .bottombar button {
     font-size: 10px;
   }
+}
+
+/* Thème XERA1 neutre : seules les bordures suivent le contraste du thème UI. */
+.profile-page:not(.has-profile-color) .profile-cover {
+  background: var(--bg);
+  border: 1px solid var(--profile-base-border, var(--text));
+}
+.profile-page:not(.has-profile-color).is-layout-showcase .profile-name {
+  border-bottom-color: var(--profile-base-border, var(--text));
+}
+.profile-page:not(.has-profile-color).is-panel-glass .profile-bio,
+.profile-page:not(.has-profile-color).is-panel-glass .profile-counts,
+.profile-page:not(.has-profile-color).is-panel-glass .profile-badges,
+.profile-page:not(.has-profile-color).is-panel-glass .fata-strip,
+.profile-page:not(.has-profile-color).is-panel-glass .github-calendar,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-bio,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-counts,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-badges,
+.profile-page:not(.has-profile-color).is-panel-solid .fata-strip,
+.profile-page:not(.has-profile-color).is-panel-solid .github-calendar,
+.profile-page:not(.has-profile-color).is-panel-glass .profile-content .card,
+.profile-page:not(.has-profile-color).is-panel-glass .arc-grid > *,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-content .card,
+.profile-page:not(.has-profile-color).is-panel-solid .arc-grid > * {
+  border-color: var(--profile-base-border, var(--text));
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.profile-page:not(.has-profile-color).is-panel-glass .profile-bio,
+.profile-page:not(.has-profile-color).is-panel-glass .profile-counts,
+.profile-page:not(.has-profile-color).is-panel-glass .profile-badges,
+.profile-page:not(.has-profile-color).is-panel-glass .fata-strip,
+.profile-page:not(.has-profile-color).is-panel-glass .github-calendar,
+.profile-page:not(.has-profile-color).is-panel-glass .profile-content .card,
+.profile-page:not(.has-profile-color).is-panel-glass .arc-grid > * {
+  background: var(--surface);
+}
+.profile-page:not(.has-profile-color).is-panel-solid .profile-bio,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-counts,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-badges,
+.profile-page:not(.has-profile-color).is-panel-solid .fata-strip,
+.profile-page:not(.has-profile-color).is-panel-solid .github-calendar,
+.profile-page:not(.has-profile-color).is-panel-solid .profile-content .card,
+.profile-page:not(.has-profile-color).is-panel-solid .arc-grid > * {
+  background: var(--surface-2);
+}
+.ps-preview:not(.has-profile-color) .ps-preview-banner,
+.ps-appearance-preview:not(.has-profile-color) .ps-appearance-preview-banner {
+  background: var(--bg);
+  border-color: var(--profile-base-border, var(--text));
+}
+.ps-appearance-preview:not(.has-profile-color) {
+  border-color: var(--profile-base-border, var(--text));
+}
+.ps-appearance-preview:not(.has-profile-color).is-panel-glass {
+  background: var(--surface);
+}
+.ps-appearance-preview:not(.has-profile-color).is-panel-solid {
+  background: var(--surface-2);
+}
+.ps-appearance-preview:not(.has-profile-color).is-panel-minimal {
+  background: transparent;
 }

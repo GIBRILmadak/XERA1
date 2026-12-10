@@ -1,6 +1,6 @@
-/** Préférences de profil — mêmes valeurs que normalizeProfilePreferences (ancienne interface). */
+/** Préférences d’apparence et de confidentialité du profil. */
 export const PROFILE_THEMES = {
-  xera: { label: 'XERA1', accent: '#10b981', secondary: '#f59e0b' },
+  xera: { label: 'XERA1', accent: '#ffffff', secondary: '#ffffff' },
   aurora: { label: 'Aurora', accent: '#14b8a6', secondary: '#8b5cf6' },
   ember: { label: 'Ember', accent: '#f97316', secondary: '#ef4444' },
   ocean: { label: 'Ocean', accent: '#38bdf8', secondary: '#2563eb' },
@@ -29,7 +29,30 @@ export const SOCIALS = [
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? v : d);
 
-export function normalizePrefs(raw = {}, { allowAdvanced = true } = {}) {
+export function profileBaseColor(uiTheme = 'dark') {
+  return uiTheme === 'light' ? '#000000' : '#ffffff';
+}
+
+export function profileBaseBorder(uiTheme = 'dark') {
+  return uiTheme === 'light' ? '#000000' : '#666666';
+}
+
+export function getProfileThemeColors(theme, uiTheme = 'dark') {
+  const selectedTheme = PROFILE_THEMES[theme] ? theme : 'xera';
+  const preset = PROFILE_THEMES[selectedTheme];
+  if (selectedTheme !== 'xera') return preset;
+  const base = profileBaseColor(uiTheme);
+  return { ...preset, accent: base, secondary: base };
+}
+
+export function hasProfileColors(appearance, uiTheme = 'dark') {
+  if (!appearance?.enabled) return false;
+  const base = profileBaseColor(uiTheme);
+  return String(appearance.accent || '').toLowerCase() !== base
+    || String(appearance.secondary || '').toLowerCase() !== base;
+}
+
+export function normalizePrefs(raw = {}, { allowAdvanced = true, uiTheme = 'dark' } = {}) {
   const ap = raw?.appearance || {};
   const pr = raw?.privacy || {};
   const enabled = allowAdvanced
@@ -37,14 +60,27 @@ export function normalizePrefs(raw = {}, { allowAdvanced = true } = {}) {
     && ap.customizationEnabled !== false;
   const activeAppearance = enabled ? ap : {};
   const theme = enabled && PROFILE_THEMES[activeAppearance.theme] ? activeAppearance.theme : 'xera';
-  const preset = PROFILE_THEMES[theme];
+  const preset = getProfileThemeColors(theme, uiTheme);
+  const storedAccent = String(activeAppearance.accent || '').toLowerCase();
+  const storedSecondary = String(activeAppearance.secondary || '').toLowerCase();
+  const legacyXeraPalettes = [
+    ['#10b981', '#f59e0b'],
+    ['#8b5cf6', '#a78bfa'],
+    ['#ffffff', '#ffffff'],
+    ['#000000', '#000000'],
+  ];
+  const usesBaseXeraColors = theme === 'xera' && (
+    (!storedAccent && !storedSecondary)
+    || legacyXeraPalettes.some(([accent, secondary]) => storedAccent === accent && storedSecondary === secondary)
+  );
+  const base = profileBaseColor(uiTheme);
   return {
     ...(raw || {}),
     appearance: {
       enabled,
       theme,
-      accent: enabled ? hex(activeAppearance.accent, preset.accent) : PROFILE_THEMES.xera.accent,
-      secondary: enabled ? hex(activeAppearance.secondary, preset.secondary) : PROFILE_THEMES.xera.secondary,
+      accent: enabled ? (usesBaseXeraColors ? base : hex(activeAppearance.accent, preset.accent)) : base,
+      secondary: enabled ? (usesBaseXeraColors ? base : hex(activeAppearance.secondary, preset.secondary)) : base,
       layout: enabled ? pick(activeAppearance.layout, ['balanced', 'showcase', 'compact'], 'balanced') : 'balanced',
       bannerStyle: enabled ? pick(activeAppearance.bannerStyle, ['cover', 'contain', 'soft'], 'cover') : 'cover',
       panelStyle: enabled ? pick(activeAppearance.panelStyle, ['glass', 'solid', 'minimal'], 'glass') : 'glass',

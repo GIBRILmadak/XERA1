@@ -10,7 +10,7 @@ import Shell, { TopBar } from './components/Shell';
 import { EmptyState } from './components/ui';
 
 import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
-import { normalizePrefs } from './lib/profilePrefs';
+import { hasProfileColors, normalizePrefs } from './lib/profilePrefs';
 
 const Home = lazy(() => import('./pages/Home'));
 const Explore = lazy(() => import('./pages/Explore'));
@@ -41,13 +41,14 @@ const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
 
 function AccountAmbientTheme() {
   const { user } = useAuth();
+  const { theme: uiTheme } = useUi();
 
   useEffect(() => {
     const eligible = canUseAdvancedProfileCustomization(user);
-    const prefs = normalizePrefs(user?.profile_preferences, { allowAdvanced: eligible });
+    const prefs = normalizePrefs(user?.profile_preferences, { allowAdvanced: eligible, uiTheme });
     const root = document.documentElement;
 
-    if (eligible && prefs.appearance.enabled) {
+    if (eligible && hasProfileColors(prefs.appearance, uiTheme)) {
       root.style.setProperty('--profile-ambient-primary', prefs.appearance.accent);
       root.style.setProperty('--profile-ambient-secondary', prefs.appearance.secondary);
       root.classList.add('has-profile-ambient');
@@ -62,7 +63,7 @@ function AccountAmbientTheme() {
       root.style.removeProperty('--profile-ambient-secondary');
       root.classList.remove('has-profile-ambient');
     };
-  }, [user]);
+  }, [user, uiTheme]);
 
   return null;
 }

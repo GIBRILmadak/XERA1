@@ -44,8 +44,8 @@ test('profiles without an eligible plan render default appearance but retain pri
   assert.deepEqual(prefs.appearance, {
     enabled: false,
     theme: 'xera',
-    accent: '#10b981',
-    secondary: '#f59e0b',
+    accent: '#ffffff',
+    secondary: '#ffffff',
     layout: 'balanced',
     bannerStyle: 'cover',
     panelStyle: 'glass',
@@ -86,7 +86,7 @@ test('eligible profiles can disable customization while preserving stored choice
   const off = normalizePrefs(raw, { allowAdvanced: true });
   assert.equal(off.appearance.enabled, false);
   assert.equal(off.appearance.theme, 'xera');
-  assert.equal(off.appearance.accent, '#10b981');
+  assert.equal(off.appearance.accent, '#ffffff');
   assert.equal(off.appearance.layout, 'balanced');
 
   const reenabled = normalizePrefs(
@@ -124,8 +124,8 @@ test('ineligible profiles do not expose stored custom appearance', () => {
     },
     {
       theme: 'xera',
-      accent: '#10b981',
-      secondary: '#f59e0b',
+      accent: '#ffffff',
+      secondary: '#ffffff',
       layout: 'balanced',
       bannerStyle: 'cover',
       panelStyle: 'glass',
@@ -139,7 +139,7 @@ test('profile settings and public profile share appearance layout classes and pr
   const profile = fs.readFileSync(new URL('../client/src/pages/Profile.jsx', import.meta.url), 'utf8');
   const styles = fs.readFileSync(new URL('../client/src/styles/pages.css', import.meta.url), 'utf8');
 
-  assert.match(settings, /ps-appearance-preview is-layout-\$\{a\.layout\} is-panel-\$\{a\.panelStyle\} is-banner-\$\{a\.bannerStyle\}/);
+  assert.match(settings, /ps-appearance-preview\$\{hasColors \? ' has-profile-color' : ''\} is-layout-\$\{a\.layout\} is-panel-\$\{a\.panelStyle\} is-banner-\$\{a\.bannerStyle\}/);
   assert.match(profile, /is-layout-\$\{prefs\.appearance\.layout\} is-panel-\$\{prefs\.appearance\.panelStyle\}/);
   assert.match(profile, /profile-cover is-\$\{prefs\.appearance\.bannerStyle\}/);
   assert.match(settings, /profile_preferences: advancedCustomizationEnabled[\s\S]*appearance: user\.profile_preferences\?\.appearance/);
@@ -192,7 +192,7 @@ test('app-wide atmosphere and database guard include enable state and entitlemen
   assert.match(app, /function AccountAmbientTheme/);
   assert.match(app, /--profile-ambient-primary/);
   assert.match(app, /--profile-ambient-secondary/);
-  assert.match(app, /prefs\.appearance\.enabled/);
+  assert.match(app, /hasProfileColors\(prefs\.appearance, uiTheme\)/);
   assert.match(settings, /label="Utiliser ma personnalisation de profil"/);
   assert.match(settings, /\.\.\.rawAppearance/);
   assert.match(base, /--profile-ambient-primary/);
