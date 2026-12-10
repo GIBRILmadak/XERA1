@@ -170,6 +170,7 @@ test('appearance preview includes representative bio stats and GitHub graph styl
   assert.match(settings, /ps-appearance-preview-stats/);
   assert.match(settings, /ps-preview-contribution-grid is-\$\{a\.githubGraphStyle\}/);
   assert.match(settings, /scrollIntoView/);
+  assert.match(styles, /\.ps-appearance-preview \.avatar\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*1;/);
   assert.match(styles, /\.ps-nav[\s\S]*overflow-x:\s*auto/);
   assert.match(styles, /@media \(max-width: 719px\)[\s\S]*is-layout-showcase/);
 });

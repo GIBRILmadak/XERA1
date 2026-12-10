@@ -411,7 +411,7 @@
 .profile-cover {
   width: 100%;
   max-width: none;
-  aspect-ratio: 3 / 1;
+  aspect-ratio: 10 / 3;
   height: auto;
   margin: 0 auto;
   background: var(--surface-2);
@@ -3517,6 +3517,7 @@ video.dm-media {
 }
 .ps-panel {
   animation: fade-up var(--dur-3) var(--ease-out);
+  background-color: var(--surface);
 }
 .ps-two {
   display: grid;
@@ -3858,7 +3859,7 @@ video.dm-media {
 .ps-preview-banner {
   width: 100%;
   max-width: 600px;
-  aspect-ratio: 3 / 1;
+  aspect-ratio: 10 / 3;
   height: auto;
   position: relative;
   border-radius: var(--r-md);
@@ -3907,7 +3908,7 @@ video.dm-media {
   grid-column: 1 / -1;
   width: min(100%, 600px);
   max-width: 600px;
-  aspect-ratio: 3 / 1;
+  aspect-ratio: 10 / 3;
   height: auto;
   position: relative;
   justify-self: center;
@@ -3944,6 +3945,8 @@ video.dm-media {
   -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
 }
 .ps-appearance-preview .avatar {
+  position: relative;
+  z-index: 1;
   align-self: end;
   margin-top: -44px;
   border: 3px solid var(--surface);
@@ -4248,14 +4251,14 @@ video.dm-media {
   }
 }
 .profile-page.is-layout-compact .profile-cover {
-  aspect-ratio: 3 / 1;
+  aspect-ratio: 10 / 3;
 }
 .profile-page.is-layout-compact .profile-id {
   margin-top: -34px;
 }
 .profile-page.is-layout-compact .profile-id .avatar {
-  width: 76px !important;
-  height: 76px !important;
+  width: 84px !important;
+  height: 84px !important;
 }
 .profile-page.is-layout-compact .profile-name,
 .profile-page.is-layout-compact .profile-bio,
@@ -4558,18 +4561,18 @@ body {
     padding: 0 20px;
   }
   .app .main.profile-page > .profile-id .avatar {
-    width: 104px !important;
-    height: 104px !important;
+    width: 112px !important;
+    height: 112px !important;
     border-width: 5px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
   }
   .app .main.profile-page.is-layout-showcase > .profile-id .avatar {
-    width: 112px !important;
-    height: 112px !important;
+    width: 120px !important;
+    height: 120px !important;
   }
   .app .main.profile-page.is-layout-compact > .profile-id .avatar {
-    width: 82px !important;
-    height: 82px !important;
+    width: 90px !important;
+    height: 90px !important;
   }
   .app .main.profile-page > .profile-name,
   .app .main.profile-page > .profile-badges,
@@ -4805,8 +4808,8 @@ body {
     margin-top: -36px;
   }
   .profile-id .avatar {
-    width: 76px !important;
-    height: 76px !important;
+    width: 84px !important;
+    height: 84px !important;
   }
   .app .bottombar a,
   .app .bottombar button {

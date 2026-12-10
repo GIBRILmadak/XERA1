@@ -661,7 +661,7 @@ export default function ProfileSettings() {
                     );
                   })}
                 </div>
-                <p className="muted" style={{ fontSize: 13 }}>Aperçu de vos couleurs : <span className="ps-swatch" style={{ background: theme ? a.accent : undefined }} /> <span className="ps-swatch" style={{ background: a.secondary }} /></p>
+                <p className="muted" style={{ fontSize: 13 }}>Aperçu de vos couleurs : <span className="ps-swatch" style={{ background: a.accent }} /> <span className="ps-swatch" style={{ background: a.secondary }} /></p>
               </>
             )}
 

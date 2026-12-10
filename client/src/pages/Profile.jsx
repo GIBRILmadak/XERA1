@@ -343,7 +343,7 @@ export default function Profile() {
           {visibleBanner && <img src={visibleBanner} alt="" />}
         </div>
         <div className="profile-id">
-          <Avatar user={{ ...profile, avatar: visibleAvatar }} size={92} />
+          <Avatar user={{ ...profile, avatar: visibleAvatar }} size={100} />
           {isMe && (
             <div className="profile-actions">
               <Button icon="edit" onClick={() => navigate('/reglages/profil')}>
