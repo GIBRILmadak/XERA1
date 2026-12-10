@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar } from './ui';
 import { compact } from '../lib/format';
+import LinkifiedText from './LinkifiedText';
 
 /** Visionneuse immersive partagée par le feed et les couvertures de parcours. */
 export default function MediaViewer({
@@ -13,6 +14,7 @@ export default function MediaViewer({
   alt = '',
   title = '',
   caption = '',
+  mentions = [],
   author = null,
   authorName = '',
   authorHref = '',
@@ -99,8 +101,8 @@ export default function MediaViewer({
             </div>
           )}
 
-          {title && <h2 className="viewer-title">{title}</h2>}
-          {caption && <p className="viewer-caption">{caption}</p>}
+          {title && <h2 className="viewer-title"><LinkifiedText>{title}</LinkifiedText></h2>}
+          {caption && <p className="viewer-caption"><LinkifiedText mentions={mentions}>{caption}</LinkifiedText></p>}
 
           {encouragements !== null && (
             <div className="viewer-engagements">

@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { recordInteraction } from '../services/feedAlgo';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
+import MentionField from './MentionField';
 import { Avatar, Badge, Button, IconButton, Sheet, UserName } from './ui';
 import { compact, displayName, STATE_META, timeAgo } from '../lib/format';
-import { countView, deleteContent, fetchArcCollaborators, isEncouraged, toggleEncouragement, updateContent } from '../services/data';
+import { countView, deleteContent, fetchArcCollaborators, isEncouraged, notifyMentionedContent, toggleEncouragement, updateContent } from '../services/data';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { PUBLIC_SITE } from '../services/api';
@@ -17,6 +18,7 @@ import C2PABadge from './C2PABadge';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
 import { useBadgeSets } from './Badges';
+import LinkifiedText from './LinkifiedText';
 
 export function StateBadge({ state }) {
   const meta = STATE_META[state];
@@ -127,8 +129,10 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   async function saveEdit(e) {
     e.preventDefault();
     try {
-      await updateContent(content.id, { title: editing.title.trim(), description: editing.description.trim(), state: editing.state });
-      setLocal({ title: editing.title.trim(), description: editing.description.trim(), state: editing.state });
+      const metadata = { ...(content.metadata || {}), mentions: editing.mentions || [] };
+      await updateContent(content.id, { title: editing.title.trim(), description: editing.description.trim(), state: editing.state, metadata });
+      await notifyMentionedContent(content.id, editing.mentions || []);
+      setLocal({ title: editing.title.trim(), description: editing.description.trim(), state: editing.state, metadata });
       setEditing(null);
       toast('success', 'Preuve modifiée');
     } catch (err) {
@@ -380,8 +384,8 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       </div>
 
       <div className="post-body">
-        {content.title && <h3>{content.title}</h3>}
-        {content.description && <p className={long && !expanded ? 'clamp' : ''}>{content.description}</p>}
+        {content.title && <h3><LinkifiedText>{content.title}</LinkifiedText></h3>}
+        {content.description && <p className={long && !expanded ? 'clamp' : ''}><LinkifiedText mentions={content.metadata?.mentions}>{content.description}</LinkifiedText></p>}
         {long && (
           <button className="more" onClick={() => setExpanded((v) => !v)}>
             {expanded ? 'Voir moins' : 'Voir plus'}
@@ -451,6 +455,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         alt={content.title || 'Preuve'}
         title={content.title}
         caption={content.description}
+        mentions={content.metadata?.mentions}
         author={author}
         authorName={authorName}
         authorHref={authorLink}
@@ -541,7 +546,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
           {mine && (
             <>
               <div className="post-options-sep" />
-              <button className="list-item" onClick={() => { setMenu(false); setEditing({ title: content.title || '', description: content.description || '', state: content.state || 'success' }); }}>
+              <button className="list-item" onClick={() => { setMenu(false); setEditing({ title: content.title || '', description: content.description || '', state: content.state || 'success', mentions: content.metadata?.mentions || [] }); }}>
                 <Icon name="edit" /> <span className="grow">Modifier ma preuve</span>
               </button>
               <button className="list-item is-danger" onClick={remove}>
@@ -609,7 +614,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
                 ))}
               </div>
               <input className="input" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} maxLength={120} required aria-label="Titre" />
-              <textarea className="textarea" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={3000} aria-label="Texte" />
+              <MentionField className="textarea" value={editing.description} onChange={(description) => setEditing((current) => ({ ...current, description }))} onMentionsChange={(mentions) => setEditing((current) => ({ ...current, mentions }))} initialMentions={editing.mentions} userId={user.id} maxLength={3000} aria-label="Texte" />
               <Button variant="primary" block icon="save">Enregistrer</Button>
             </form>
           )}

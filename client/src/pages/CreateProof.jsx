@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
+import MentionField from '../components/MentionField';
 import MediaPicker from '../components/MediaPicker';
 import { Button } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -20,6 +21,7 @@ export default function CreateProof() {
   const [state, setState] = useState('success');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [mentions, setMentions] = useState([]);
   const [media, setMedia] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -58,6 +60,7 @@ export default function CreateProof() {
         state,
         title,
         description,
+        mentions,
         media_url: media?.url,
         media_type: media?.type,
         metadata: media?.c2pa
@@ -132,7 +135,7 @@ export default function CreateProof() {
           </div>
           <div className="field">
             <label htmlFor="p-desc">Ce que vous avez fait</label>
-            <textarea id="p-desc" className="textarea" placeholder="Racontez l’avancée, l’obstacle ou la pause, avec des détails concrets." value={description} onChange={(e) => setDescription(e.target.value)} maxLength={3000} />
+            <MentionField id="p-desc" className="textarea" placeholder="Racontez l’avancée, l’obstacle ou la pause, avec des détails concrets." value={description} onChange={setDescription} onMentionsChange={setMentions} userId={user.id} maxLength={3000} />
             <span className="hint">Une preuve avec média et description compte pour le challenge Fata.</span>
           </div>
 

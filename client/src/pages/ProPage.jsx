@@ -3,9 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ArcCard from '../components/ArcCard';
+import MentionField from '../components/MentionField';
 import MediaPicker from '../components/MediaPicker';
 import { Avatar, Badge, Button, CardSkeleton, EmptyState, Sheet, UserName } from '../components/ui';
 import { useBadgeSets } from '../components/Badges';
+import LinkifiedText from '../components/LinkifiedText';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { compact, timeAgo } from '../lib/format';
@@ -42,7 +44,7 @@ function PostCard({ post }) {
           </Badge>
           {post.metadata?.c2pa?.isAI === true && <Badge tone="violet">IA</Badge>}
         </div>
-        <h3>{post.title}</h3>
+        <h3><LinkifiedText>{post.title}</LinkifiedText></h3>
         {event && (post.metadata?.event_date || post.metadata?.location) && (
           <p className="page-post-meta">
             {post.metadata.event_date && (
@@ -57,7 +59,7 @@ function PostCard({ post }) {
             )}
           </p>
         )}
-        <p className="muted" style={{ whiteSpace: 'pre-line' }}>{post.description}</p>
+        <p className="muted" style={{ whiteSpace: 'pre-line' }}><LinkifiedText mentions={post.metadata?.mentions}>{post.description}</LinkifiedText></p>
         <small className="muted">{timeAgo(post.created_at)}</small>
       </div>
     </article>
@@ -69,16 +71,18 @@ function PostSheet({ open, onClose, page, onCreated }) {
   const { toast } = useUi();
   const [kind, setKind] = useState('news');
   const [f, setF] = useState({ title: '', description: '', media: null, date: '', time: '', location: '' });
+  const [mentions, setMentions] = useState([]);
   const [busy, setBusy] = useState(false);
   async function submit(e) {
     e.preventDefault();
     if (!f.title.trim() || !f.description.trim()) return toast('error', 'Titre et texte requis');
     setBusy(true);
     try {
-      const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, media_url: f.media?.url, c2pa: f.media?.c2pa || null, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
+      const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, mentions, media_url: f.media?.url, c2pa: f.media?.c2pa || null, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
       onCreated(post);
       toast('success', kind === 'event' ? 'Événement publié' : 'Actualité publiée');
       setF({ title: '', description: '', media: null, date: '', time: '', location: '' });
+      setMentions([]);
       onClose();
     } catch (err) {
       toast('error', 'Publication impossible', err.message);
@@ -107,7 +111,7 @@ function PostSheet({ open, onClose, page, onCreated }) {
             <input className="input" placeholder="Lieu ou lien de visio" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} aria-label="Lieu" />
           </>
         )}
-        <textarea className="textarea" placeholder={kind === 'event' ? 'Détails, agenda, intervenants…' : 'Votre annonce officielle…'} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={3000} aria-label="Texte" />
+        <MentionField className="textarea" placeholder={kind === 'event' ? 'Détails, agenda, intervenants…' : 'Votre annonce officielle…'} value={f.description} onChange={(description) => setF({ ...f, description })} onMentionsChange={setMentions} userId={user.id} maxLength={3000} aria-label="Texte" />
         {kind === 'news' && <MediaPicker value={f.media} onChange={(v) => setF({ ...f, media: v })} folder="pages" label="Ajouter une image (facultatif)" />}
         <Button variant="primary" block loading={busy} icon="send">Publier maintenant</Button>
       </form>

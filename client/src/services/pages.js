@@ -6,6 +6,7 @@
 import { supabase } from './supabase';
 import { USER_BADGE_COLUMNS } from './badges';
 import { DEMO } from './demo';
+import { notifyMentionedContent } from './data';
 
 export const CERT_TYPES = [
   ['employee', 'Employé'],
@@ -168,11 +169,13 @@ export async function createPagePost(page, userId, post) {
         ? { sub_type: 'event', event_date: post.eventDate || null, location: post.location || null }
         : { sub_type: 'news' }),
       ...(post.c2pa ? { c2pa: post.c2pa } : {}),
+      ...(post.mentions?.length ? { mentions: post.mentions } : {}),
     },
   };
   if (DEMO) return { id: `pp${Date.now()}`, ...payload, created_at: new Date().toISOString() };
   const { data, error } = await supabase.from('content').insert(payload).select(CONTENT_COLS).single();
   if (error) throw new Error(error.message);
+  await notifyMentionedContent(data.id, post.mentions);
   return data;
 }
 

@@ -22,6 +22,7 @@ const TYPE = {
   live: { icon: 'sensors', tone: 'live' },
   live_start: { icon: 'sensors', tone: 'live' },
   collaboration: { icon: 'handshake', tone: 'success' },
+  mention: { icon: 'alternate_email', tone: 'violet' },
   badge: { icon: 'verified', tone: 'gold' },
   payment: { icon: 'payments', tone: 'success' },
 };
@@ -164,7 +165,7 @@ export default function Notifications() {
             ))}
           </div>
         ) : shown.length === 0 ? (
-          <EmptyState art="empty" icon="notifications" title="Tout est calme" text="Les encouragements, abonnements et lives apparaîtront ici." />
+          <EmptyState art="empty" icon="notifications" title="Tout est calme" text="Les mentions, encouragements, abonnements et lives apparaîtront ici." />
         ) : (
           shown.map(([label, list]) => (
             <section key={label} className="notif-group">

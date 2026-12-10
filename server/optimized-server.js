@@ -11,6 +11,7 @@ dotenv.config();
 
 const oauthHandler = require("./oauth-handler");
 const { createFataApiRouter } = require("./fata-api-routes");
+const { notifyPostMentions } = require("./mention-notifications");
 
 const {
     APP_BASE_URL = "http://localhost:3000",
@@ -667,6 +668,26 @@ async function attachAuthenticatedUser(req, res, next) {
 // API Routes
 app.get("/api/auth/me", attachAuthenticatedUser, (req, res) => {
     res.json({ ok: true, user: req.user });
+});
+
+app.post("/api/mentions/notify", async (req, res) => {
+    const token = getBearerToken(req);
+    if (!token) return res.status(401).json({ error: "Session requise." });
+    try {
+        const { data: authData, error: authError } = await supabase.auth.getUser(token);
+        if (authError || !authData?.user?.id) {
+            return res.status(401).json({ error: "Session invalide." });
+        }
+        const result = await notifyPostMentions({
+            supabase,
+            contentId: req.body?.contentId,
+            actorId: authData.user.id,
+        });
+        return res.json({ ok: true, ...result });
+    } catch (error) {
+        console.warn("Post mention notification error:", error?.message || error);
+        return res.status(error.status || 500).json({ error: error.message || "Notification impossible." });
+    }
 });
 
 app.post(

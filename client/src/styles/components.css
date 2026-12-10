@@ -186,6 +186,95 @@
   display: none;
 }
 
+.post-text-link {
+  color: var(--violet);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.post-text-link:hover {
+  text-decoration-thickness: 2px;
+}
+.post-mention-link {
+  color: var(--violet);
+  font-weight: 650;
+  text-decoration: none;
+}
+.post-mention-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mention-field {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+}
+.mention-hint {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.mention-suggestions {
+  position: absolute;
+  z-index: 12;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 7px);
+  max-height: min(260px, 44dvh);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+}
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  color: var(--text);
+  transition: background var(--dur-1) var(--ease);
+}
+.mention-option:hover,
+.mention-option.is-active {
+  background: var(--surface-2);
+}
+.mention-option-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.mention-option-copy strong,
+.mention-option-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-option-copy strong {
+  font-size: 13px;
+}
+.mention-option-copy small {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.mention-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

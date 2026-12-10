@@ -33,6 +33,7 @@ const {
     fetchGitHubContributionCalendar,
 } = require("./github-contributions");
 const { searchOpenMapLocations } = require("./location-search");
+const { notifyPostMentions } = require("./mention-notifications");
 
 dotenv.config();
 
@@ -8441,6 +8442,12 @@ app.post("/api/notifications/create", async (req, res) => {
                 .status(400)
                 .json({ success: false, error: "Missing parameters" });
         }
+        if (String(type).toLowerCase() === "mention") {
+            return res.status(403).json({
+                success: false,
+                error: "Les mentions doivent provenir d’une publication enregistrée.",
+            });
+        }
 
         const created = await createNotificationRecord({
             userId: user_id,
@@ -8461,6 +8468,24 @@ app.post("/api/notifications/create", async (req, res) => {
     } catch (err) {
         console.warn("/api/notifications/create error:", err);
         return res.status(500).json({ success: false, error: String(err) });
+    }
+});
+
+app.post("/api/mentions/notify", async (req, res) => {
+    const authResult = await authenticateRequest(req);
+    if (authResult.error) {
+        return res.status(authResult.error.status).json({ error: authResult.error.message });
+    }
+    try {
+        const result = await notifyPostMentions({
+            supabase,
+            contentId: req.body?.contentId,
+            actorId: authResult.user.id,
+        });
+        return res.json({ ok: true, ...result });
+    } catch (error) {
+        console.warn("Post mention notification error:", error?.message || error);
+        return res.status(error.status || 500).json({ error: error.message || "Notification impossible." });
     }
 });
 

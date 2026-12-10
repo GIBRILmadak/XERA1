@@ -4,6 +4,7 @@
  * (arcs, content, arc_milestone_validations) restent la source de vérité.
  */
 import { supabase } from './supabase';
+import { apiFetch } from './api';
 import { prepareUpload } from '../lib/compress';
 import { USER_BADGE_COLUMNS } from './badges';
 import {
@@ -452,6 +453,7 @@ export async function createProof(userId, proof) {
       media_urls: proof.media_url ? [proof.media_url] : [],
       created_at: new Date().toISOString(),
       ...proof,
+      metadata: { ...(proof.metadata || {}), ...(proof.mentions?.length ? { mentions: proof.mentions } : {}) },
     };
     demoContent.unshift({
       ...created,
@@ -472,9 +474,11 @@ export async function createProof(userId, proof) {
     description: proof.description?.trim() || '',
     media_url: proof.media_url || null,
     media_urls: proof.media_url ? [proof.media_url] : [],
-    metadata: proof.metadata || {},
+    metadata: { ...(proof.metadata || {}), ...(proof.mentions?.length ? { mentions: proof.mentions } : {}) },
   };
-  return unwrap(await supabase.from('content').insert(payload).select('id, created_at').single());
+  const created = unwrap(await supabase.from('content').insert(payload).select('id, created_at').single());
+  await notifyMentionedContent(created.id, proof.mentions);
+  return created;
 }
 
 export async function validateMilestone({ arcId, contentId, validatorId, isOwner, comment }) {
@@ -682,6 +686,43 @@ export async function search(term) {
     supabase.from('arcs').select(`id, title, goal, status, milestones, media_url, user_id, users(${USER_BADGE_COLUMNS})`).ilike('title', like).limit(12),
   ]);
   return { users: users.data || [], arcs: arcs.data || [] };
+}
+
+/** Recherche de profils et de Pages Pro pour les mentions dans une publication. */
+export async function searchMentionTargets(query, excludeUserId) {
+  const term = String(query || '').trim().replace(/[\\%_]/g, '\\$&');
+  if (DEMO) {
+    const people = demoUsers
+      .filter((u) => u.id !== excludeUserId && (!term || u.name.toLowerCase().includes(term.toLowerCase())))
+      .map((u) => ({ type: 'user', id: u.id, name: u.name, avatar: u.avatar, detail: u.title || 'Compte XERA1' }));
+    const demoPage = { type: 'page', id: 'p1', owner_id: 'u2', slug: 'studio-lumbi', name: 'Studio Lumbi', avatar: demoUsers[1]?.avatar };
+    const pages = (!term || demoPage.name.toLowerCase().includes(term.toLowerCase())) && demoPage.owner_id !== excludeUserId ? [demoPage] : [];
+    return [...people, ...pages].slice(0, 8);
+  }
+
+  const pattern = `%${term}%`;
+  const [usersResult, pagesResult] = await Promise.all([
+    supabase.from('users').select('id, name, avatar, title').not('is_bot', 'is', true).ilike('name', pattern).order('created_at', { ascending: false }).limit(6),
+    supabase.from('professional_pages').select('id, owner_id, slug, name, avatar_url').ilike('name', pattern).order('created_at', { ascending: false }).limit(6),
+  ]);
+  const people = (usersResult.data || [])
+    .filter((u) => u.id !== excludeUserId && String(u.name || '').trim())
+    .map((u) => ({ type: 'user', id: u.id, name: u.name, avatar: u.avatar, detail: u.title || 'Compte XERA1' }));
+  const pages = (pagesResult.data || [])
+    .filter((page) => page.owner_id !== excludeUserId && String(page.name || '').trim())
+    .map((page) => ({ type: 'page', id: page.id, owner_id: page.owner_id, slug: page.slug, name: page.name, avatar: page.avatar_url }));
+  return [...people, ...pages].slice(0, 8);
+}
+
+/** Envoie les notifications après l’enregistrement effectif de la publication. */
+export async function notifyMentionedContent(contentId, mentions = []) {
+  if (DEMO || !contentId || !mentions.length) return;
+  try {
+    await apiFetch('/api/mentions/notify', { method: 'POST', body: { contentId } });
+  } catch (error) {
+    // La publication est déjà créée : éviter de la faire republier pour une panne de notification.
+    console.warn('Les notifications de mention n’ont pas pu être envoyées.', error?.message || error);
+  }
 }
 
 export async function fetchSuggestedUsers(excludeId) {
