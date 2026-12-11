@@ -6,7 +6,6 @@ import { inspectC2PAFile } from '../services/c2pa';
 import { LIMITS, formatBytes } from '../lib/compress';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
-import C2PABadge from './C2PABadge';
 import { isGifProfilePhoto, isSupportedProfilePhoto, profilePhotoAccept } from '../lib/profileMedia';
 
 /** Choix d'une image/vidéo, envoi vers Supabase Storage et aperçu. */
@@ -64,7 +63,6 @@ export default function MediaPicker({ value, onChange, folder = 'content', label
     return (
       <div className="media-preview">
         {value.type === 'video' ? <video src={value.url} controls playsInline /> : <img src={value.url} alt="Aperçu" />}
-        {value.c2pa && value.c2pa.isAI !== true && <C2PABadge value={value.c2pa} />}
         {value.c2paError && <p className="c2pa-warning" role="status">C2PA non vérifié. Le fichier original a été conservé.</p>}
         <IconButton icon="close" label="Retirer le média" onClick={() => onChange(null)} type="button" />
       </div>

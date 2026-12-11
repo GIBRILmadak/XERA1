@@ -14,7 +14,6 @@ import { openSupport } from '../services/payments';
 import { setTraceValidation } from '../services/pages';
 import { useMyPages } from '../hooks/useMyPages';
 import MediaViewer from './MediaViewer';
-import C2PABadge from './C2PABadge';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
 import { useBadgeSets } from './Badges';
@@ -199,6 +198,12 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     content.metadata?.aiGenerated === true ||
     c2paMetadata?.isAI === true ||
     c2paMetadata?.is_ai === true,
+  );
+  const hasAiBadge = Boolean(
+    aiGenerated ||
+    c2paMetadata?.hasC2PA ||
+    c2paMetadata?.provenance ||
+    c2paMetadata?.source,
   );
   const cardRef = useRef();
   const url = `${PUBLIC_SITE}/share/${content.id}`;
@@ -389,7 +394,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
             <Badge tone="success" icon="handshake">Collaboration</Badge>
           </div>
         )}
-        {aiGenerated ? <Badge tone="violet">IA</Badge> : <C2PABadge value={c2paMetadata} />}
+        {hasAiBadge && <Badge tone="violet">IA</Badge>}
       </div>
 
       <div className="post-body">
