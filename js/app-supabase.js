@@ -5230,11 +5230,11 @@ function renderC2PABadgeHtml(placement = "feed-card", content = null) {
         <button
             type="button"
             class="c2pa-badge ${placementClass}"
-            title="Contenu certifié C2PA / AI"
+            title="Contenu généré par IA · détails C2PA"
             onclick="event.stopPropagation(); window.openC2PAModal(${safePayload});"
-            aria-label="Afficher les détails C2PA"
+            aria-label="Afficher les détails de l’origine IA (C2PA)"
         >
-            AI
+            IA
         </button>
     `;
 }
@@ -5302,7 +5302,7 @@ window.openC2PAModal = function (payload) {
     body.innerHTML = `
         <div class="xera-c2pa-modal__content">
             <div class="xera-c2pa-modal__summary">
-                <span class="xera-c2pa-modal__pill">AI detected</span>
+                <span class="xera-c2pa-modal__pill">Origine IA détectée</span>
                 <span class="xera-c2pa-modal__value">${state.isAI ? "Confirmé" : "Non confirmé"}</span>
             </div>
             <dl class="xera-c2pa-modal__list">

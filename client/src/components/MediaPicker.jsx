@@ -64,7 +64,7 @@ export default function MediaPicker({ value, onChange, folder = 'content', label
     return (
       <div className="media-preview">
         {value.type === 'video' ? <video src={value.url} controls playsInline /> : <img src={value.url} alt="Aperçu" />}
-        {value.c2pa && <C2PABadge value={value.c2pa} />}
+        {value.c2pa && value.c2pa.isAI !== true && <C2PABadge value={value.c2pa} />}
         {value.c2paError && <p className="c2pa-warning" role="status">C2PA non vérifié. Le fichier original a été conservé.</p>}
         <IconButton icon="close" label="Retirer le média" onClick={() => onChange(null)} type="button" />
       </div>
@@ -91,7 +91,11 @@ export default function MediaPicker({ value, onChange, folder = 'content', label
     >
       {busy ? <span className="spinner" style={{ width: 30, height: 30 }} /> : <Icon name="add_photo_alternate" />}
       <strong>{busy ? (phase === 'inspection' ? 'Vérification C2PA…' : progress != null ? `Compression… ${Math.round(progress * 100)} %` : 'Envoi en cours…') : label}</strong>
-      <span style={{ fontSize: 12.5 }}>Compression si nécessaire ; les médias C2PA sont conservés sans modification (maximum {formatBytes(LIMITS.videoMaxBytes)}).</span>
+      <span style={{ fontSize: 12.5 }}>
+        {imageOnly
+          ? `Photos : JPG, PNG, WebP ou AVIF${allowGif ? ', GIF' : ''}.`
+          : 'Images et vidéos acceptées. Vidéos : 5 min maximum ; les fichiers volumineux peuvent être compressés à l’envoi.'}
+      </span>
       <input
         ref={input}
         type="file"

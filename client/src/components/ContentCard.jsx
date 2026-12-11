@@ -191,6 +191,15 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         ...collaborators.filter((member) => member.id !== arc?.user_id),
       ]
     : [];
+  const c2paMetadata = content.metadata?.c2pa || content.metadata?.C2PA;
+  const aiGenerated = Boolean(
+    content.metadata?.is_ai === true ||
+    content.metadata?.isAI === true ||
+    content.metadata?.ai_generated === true ||
+    content.metadata?.aiGenerated === true ||
+    c2paMetadata?.isAI === true ||
+    c2paMetadata?.is_ai === true,
+  );
   const cardRef = useRef();
   const url = `${PUBLIC_SITE}/share/${content.id}`;
 
@@ -380,7 +389,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
             <Badge tone="success" icon="handshake">Collaboration</Badge>
           </div>
         )}
-        <C2PABadge value={content.metadata?.c2pa || content.metadata?.C2PA} />
+        {aiGenerated ? <Badge tone="violet">IA</Badge> : <C2PABadge value={c2paMetadata} />}
       </div>
 
       <div className="post-body">
