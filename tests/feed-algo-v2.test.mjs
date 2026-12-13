@@ -36,6 +36,23 @@ test('records the same interaction only once and fully reverses a removed encour
   assert.equal(prefs.interactionCount, 0);
 });
 
+test('ignores self engagement and prunes local event details after 90 days', () => {
+  const selfPost = { ...post, id: 'self-post', user_id: 'self-viewer' };
+  assert.equal(recordInteraction('self-viewer', selfPost, 'view', { eventId: 'self-view' }), false);
+  assert.equal(recordInteraction('self-viewer', selfPost, 'like', { eventId: 'self-like' }), false);
+  assert.equal(loadPrefs('self-viewer').interactionCount, 0);
+
+  const now = Date.now();
+  storage.set('immersive_prefs_v1:old-events', JSON.stringify({
+    updatedAt: now,
+    events: {
+      recent: { active: true, weight: 1, at: now, dimensions: { content: 'recent', tags: [] } },
+      expired: { active: true, weight: 1, at: now - 91 * 864e5, dimensions: { content: 'expired', tags: [] } },
+    },
+  }));
+  assert.deepEqual(Object.keys(loadPrefs('old-events').events), ['recent']);
+});
+
 test('bookmark and follow removal reverse their weights; repeated views with a session key do not accumulate', () => {
   const followedProfile = { id: 'author-2', user_id: 'author-2', type: 'profile', tags: [] };
   assert.equal(recordInteraction(viewer, followedProfile, 'follow', { eventId: 'follow:author-2' }), true);
@@ -187,6 +204,7 @@ test('distribution caps every rolling ten-card window at two posts per author an
 
 test('event migration enforces auth identity, bounded batches, idempotency and 90-day retention', () => {
   const sql = fs.readFileSync(new URL('../sql/20261213100000_feed_v2_events.sql', import.meta.url), 'utf8');
+  const client = fs.readFileSync(new URL('../client/src/services/feedEvents.js', import.meta.url), 'utf8');
   assert.match(sql, /v_viewer uuid := auth\.uid\(\)/i);
   assert.match(sql, /UNIQUE \(viewer_id, event_id\)/i);
   assert.match(sql, /v_batch_size > 50/i);
@@ -198,6 +216,10 @@ test('event migration enforces auth identity, bounded batches, idempotency and 9
   assert.match(sql, /SECURITY DEFINER/i);
   assert.doesNotMatch(sql, /GRANT SELECT, INSERT ON TABLE public\.feed_v2_events TO authenticated/i);
   assert.match(sql, /c\.user_id = v_viewer/i);
+  assert.match(client, /VITE_FEED_ALGO_V2 \|\| ''\)\.toLowerCase\(\) === 'true'/i);
+  assert.match(client, /MAX_PENDING = 1200/i);
+  assert.match(client, /MAX_CACHED_SESSIONS = 50/i);
+  assert.match(client, /MAX_CACHED_EVENT_IDS = 1200/i);
 });
 
 test('event migration has a matching rollback that drops only its own objects', () => {

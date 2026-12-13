@@ -5,6 +5,9 @@ export const FEED_ALGO_V2_ENABLED = !DEMO && String(import.meta.env?.VITE_FEED_A
 
 const RPC_NAME = 'xera1_record_feed_events_v2';
 const MAX_BATCH = 50;
+const MAX_PENDING = 1200;
+const MAX_CACHED_SESSIONS = 50;
+const MAX_CACHED_EVENT_IDS = 1200;
 const FLUSH_AFTER_MS = 1200;
 const FEED_SESSION_TTL_MS = 12 * 3600000;
 const ALLOWED_EVENTS = new Set([
@@ -60,7 +63,18 @@ export function getFeedSessionId(userId, mode = 'for_you', filter = 'all') {
     id = newUuid();
     createdAt = Date.now();
   }
-  sessionIds.set(scope, { id, createdAt });
+  if (sessionIds.size >= MAX_CACHED_SESSIONS) {
+    const oldestScope = sessionIds.keys().next().value;
+    const oldest = sessionIds.get(oldestScope);
+    sessionIds.delete(oldestScope);
+    try {
+      sessionStorage.removeItem(oldest.storageKey);
+      sessionStorage.removeItem(oldest.createdKey);
+    } catch {
+      /* session cache eviction is best effort */
+    }
+  }
+  sessionIds.set(scope, { id, createdAt, storageKey, createdKey });
   return id;
 }
 
@@ -79,7 +93,15 @@ export function getFeedEventId(viewerId, sessionId, eventType, referenceId) {
   } catch {
     id = newUuid();
   }
-  if (eventIds.size >= 1200) eventIds.delete(eventIds.keys().next().value);
+  if (eventIds.size >= MAX_CACHED_EVENT_IDS) {
+    const oldestScope = eventIds.keys().next().value;
+    eventIds.delete(oldestScope);
+    try {
+      sessionStorage.removeItem(`xera1-feed-event:${oldestScope}`);
+    } catch {
+      /* session cache eviction is best effort */
+    }
+  }
   eventIds.set(scope, id);
   return id;
 }
@@ -121,6 +143,7 @@ export function queueFeedEvent(viewerId, event) {
   };
   const dedupeKey = `${viewerId}:${id}`;
   if (pendingKeys.has(dedupeKey)) return false;
+  if (pending.length >= MAX_PENDING) return false;
   pendingKeys.add(dedupeKey);
   pending.push({ viewerId, dedupeKey, payload });
   if (pending.length >= MAX_BATCH) flushFeedEvents();

@@ -137,13 +137,41 @@ the VAPID warning is from the existing placeholder configuration. Tests use
 synthetic rankings and static migration contract checks; they do not execute
 PostgreSQL or prove the live RLS policies. `psql` is not installed here.
 
-## Remaining implementation phases
+## Phase 5 reliability and anti-abuse
 
-5. Reliability and anti-abuse — self-engagement exclusion, bounded event and
-   snapshot creation, explicit fallbacks, and document checks blocked by
-   unavailable schema/traffic evidence.
-6. Measurement — count the agreed feed outcomes and operational errors behind
-   the flag; keep A/B activation off unless traffic is sufficient.
+Self-authored content interactions do not change local preferences, and the
+event RPC drops self-authored content and self-target events using the
+authenticated identity. Event insertion is available only through the fixed
+search-path RPC, with a 50-event batch ceiling, idempotency, and a serialized
+120-new-event/minute limit. The client queue is capped at 1,200 pending entries;
+session and event-ID caches are bounded, and local event detail is pruned after
+90 days (600 details maximum).
+
+Snapshot rows are keyed by viewer/session/mode/filter, RLS-scoped, immutable to
+the client, limited to 200 IDs, and expire after 48 hours. The insert trigger
+allows at most 10 snapshots per hour and 100 rows per viewer. The ordered IDs
+remain isolated by viewer. The Home page logs V2 failures, restarts with recent
+content, and leaves non-V2 filters on their existing paths.
+
+Mutual-engagement circles and coordinated accounts are not automatically
+penalized. Events are client-reported and there is no verified abuse label or
+traffic baseline in this checkout; thresholds based on them could suppress
+legitimate collaboration. Phase 6 adds aggregate diagnostics only. A database
+operator must verify the schema/function owner and policies from the read-only
+queries above before applying the `SECURITY DEFINER` event writer.
+
+Phase 5 checks: `npm.cmd test` exited 0 (all suites passed; 13 feed tests),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1, 543.97 kB main
+chunk warning). Full tests used the temporary dummy Supabase URL/service key;
+the existing placeholder VAPID warning remains. No PostgreSQL instance or
+`psql` is available, so migration behavior and rate checks remain unexecuted
+against a database.
+
+## Remaining implementation phase
+
+6. Measurement — count feed outcomes and operational errors behind the flag;
+   keep A/B activation off unless traffic is sufficient.
 
 ## Phase 2 candidate pool
 

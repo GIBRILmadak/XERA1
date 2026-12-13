@@ -92,12 +92,15 @@ export function loadPrefs(userId) {
   }
   prefs.seen = prefs.seen && typeof prefs.seen === 'object' && !Array.isArray(prefs.seen) ? prefs.seen : {};
   const rawEvents = prefs.events && typeof prefs.events === 'object' && !Array.isArray(prefs.events) ? prefs.events : {};
+  const now = Date.now();
+  const eventCutoff = now - 90 * 864e5;
   prefs.events = Object.fromEntries(Object.entries(rawEvents).filter(([, event]) =>
     event && typeof event === 'object' && Number.isFinite(Number(event.weight)) &&
+    Number.isFinite(Number(event.at)) && Number(event.at) >= eventCutoff && Number(event.at) <= now + 60000 &&
     event.dimensions && typeof event.dimensions === 'object' && Array.isArray(event.dimensions.tags),
   ));
+  if (Object.keys(prefs.events).length !== Object.keys(rawEvents).length) save(userId, prefs);
   prefs.interactionCount = Math.max(0, Number(prefs.interactionCount) || 0);
-  const now = Date.now();
   const elapsed = Math.max(0, now - (Number(prefs.updatedAt) || now));
   if (elapsed < FEED_RANKING_CONFIG.preferenceUpdateIntervalHours * 3600e3) return prefs;
   const factor = 0.5 ** (elapsed / 3600e3 / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
@@ -147,11 +150,12 @@ function applyContribution(prefs, event, direction) {
 /** Apprentissage : encouragement (« like »), vue prolongée (« view »). */
 export function recordInteraction(userId, content, action, { eventId, reverseEventId } = {}) {
   if (!userId || !content || !action) return false;
+  const inverse = INVERSE_ACTION[action];
+  if (content.user_id && content.user_id === userId && !inverse) return false;
   const contentKey = String(content.id || content.user_id || '');
   if (!contentKey) return false;
   const prefs = loadPrefs(userId);
   const now = Date.now();
-  const inverse = INVERSE_ACTION[action];
   if (inverse) {
     const sourceId = reverseEventId || `${inverse}:${contentKey}`;
     const previous = prefs.events[sourceId];
