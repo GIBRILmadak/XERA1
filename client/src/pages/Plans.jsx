@@ -43,11 +43,11 @@ const PLANS = [
     icon: 'workspace_premium',
     tag: 'Recommandé',
     featured: true,
-    text: 'Le palier créateur : visibilité ×5 dans le feed, badge Gold, streaming HD et lives privés.',
+    text: 'Le palier créateur : visibilité ×3 dans le feed, badge Gold, streaming HD et lives privés.',
     features: [
       'Tous les avantages Medium',
       'Réception des soutiens dès l’activation du plan, sans seuil d’abonnés',
-      'Score de visibilité dans le feed multiplié par 5',
+      'Score de visibilité dans le feed multiplié par 3',
       'Badge de vérification Gold',
       'Qualité de lives en HD',
       'Lives privés réservés aux followers',
@@ -63,7 +63,7 @@ const PAGE_VERIFICATION = {
   text: 'Vérification premium pour Pages Pro : plus de visibilité, plus de crédibilité, badge de vérification et accès aux meilleurs profils.',
   features: [
     'Badge de vérification officiel sur la page',
-    'Jusqu’à 10 fois plus de visibilité dans Discover et les recommandations',
+    'Jusqu’à 5 fois plus de visibilité dans Discover, le fil et les recommandations',
     'Crédibilité renforcée auprès des talents et partenaires',
     'Accès prioritaire aux meilleurs profils du réseau',
   ],

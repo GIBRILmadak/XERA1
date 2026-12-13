@@ -22,7 +22,8 @@ export const FEED_RANKING_CONFIG = Object.freeze({
   candidateLimit: 200,
 });
 export const FATA_BOOST = 5;
-export const PLAN_BOOST = Object.freeze({ pro: 5, medium: 1.5, standard: 1.125 });
+export const PAGE_BOOST = 5;
+export const PLAN_BOOST = Object.freeze({ pro: 3, medium: 1.5, standard: 1.125 });
 export const FEED_SIGNAL_WEIGHTS = Object.freeze({
   follow: 8,
   bookmark: 6,
@@ -455,7 +456,14 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
   const baseScore = Object.values(contributions).reduce((sum, contribution) => sum + contribution, 0);
   const fataMultiplier = badgeSets?.fata?.has?.(content.user_id) ? FATA_BOOST : 1;
   const plan = String(content.users?.plan || '').toLowerCase();
-  const planMultiplier = content.users?.plan_status === 'active' ? PLAN_BOOST[plan] || 1 : 1;
+  const planStatus = String(content.users?.plan_status || '').toLowerCase();
+  const isProfessionalPagePost = String(content.author_type || '').toUpperCase() === 'PAGE_PRO' || Boolean(content.page_id);
+  const planMultiplier = !isProfessionalPagePost && planStatus === 'active' ? PLAN_BOOST[plan] || 1 : 1;
+  const pageMultiplier = isProfessionalPagePost
+    && plan === 'page_verification'
+    && planStatus === 'active'
+    ? PAGE_BOOST
+    : 1;
   return {
     affinity,
     engagement,
@@ -476,7 +484,8 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
     baseScore,
     fataMultiplier,
     planMultiplier,
-    finalScore: baseScore * fataMultiplier * planMultiplier,
+    pageMultiplier,
+    finalScore: baseScore * fataMultiplier * planMultiplier * pageMultiplier,
   };
 }
 

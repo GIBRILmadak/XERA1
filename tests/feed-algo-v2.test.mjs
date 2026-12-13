@@ -289,12 +289,12 @@ test('uses age-aware engagement confidence and preserves Fata and plan multiplie
   assert.equal(details.old.freshness, 0.5);
   assert.ok(details.old.engagement < details.fresh.engagement);
   assert.equal(details['fata-pro'].fataMultiplier, FATA_BOOST);
-  assert.equal(details['fata-pro'].planMultiplier, 5);
-  assert.equal(details['fata-pro'].finalScore, details['fata-pro'].baseScore * 25);
+  assert.equal(details['fata-pro'].planMultiplier, 3);
+  assert.equal(details['fata-pro'].finalScore, details['fata-pro'].baseScore * 15);
   assert.equal(Object.values(details.fresh.contributions).reduce((sum, value) => sum + value, 0), details.fresh.baseScore);
   assert.equal(FEED_RANKING_CONFIG.freshnessHalfLifeHours, 72);
   assert.equal(FEED_RANKING_CONFIG.engagementEvidenceHalfLifeHours, 168);
-  assert.deepEqual(PLAN_BOOST, { pro: 5, medium: 1.5, standard: 1.125 });
+  assert.deepEqual(PLAN_BOOST, { pro: 3, medium: 1.5, standard: 1.125 });
 
   const counters = rankFeedDetailed([
     { ...fresh, id: 'capped', encouragements_count: 10 },

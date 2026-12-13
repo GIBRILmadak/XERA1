@@ -10,6 +10,14 @@ legacy Supabase feed. The viewer-profile RPC added in the performance pass is
 also called only from this V2 candidate path. No SQL in this repository is run
 automatically by the client or server.
 
+## Current visibility multipliers
+
+The tuning on `main` keeps Challenge Fata at ×5, changes an active Pro plan to
+×3 for user-authored posts, and gives a paid, active Page Pro verification ×5
+for page-authored posts. The Pro and Page Pro multipliers do not stack on one
+post. Medium remains ×1.5 and Standard ×1.125. The paid-plan boosts affect the
+ranking score; they do not guarantee a fixed number of impressions.
+
 Phases 1–6 are implemented and committed on `feed-algo-v2`. Verification uses
 synthetic tests and the repository's client lint/build; no database connection
 or SQL execution was used. Full tests need temporary dummy Supabase server env
@@ -262,12 +270,12 @@ Quick skips and repeated exposure add bounded penalties; invalid or absent
 values map to finite defaults. Follower counts and revenue are not read by the
 score.
 
-Fata and paid-plan multipliers retain their exact values as exported
-configuration constants: Fata 5, Pro 5, Medium 1.5, Standard 1.125. Score
-details (normalized factors, contributions, penalties, multipliers, and final
-score) are returned by `rankFeedDetailed`. Set `VITE_FEED_DEBUG=true` in a dev
-build to inspect `window.__XERA1_FEED_SCORE_DETAILS__`; the flag has no effect in
-production builds.
+At the original Phase 3 implementation, the configured multipliers were Fata
+5, Pro 5, Medium 1.5, and Standard 1.125. The current tuning is listed above.
+Score details (normalized factors, contributions, penalties, multipliers, and
+final score) are returned by `rankFeedDetailed`. Set `VITE_FEED_DEBUG=true` in a
+dev build to inspect `window.__XERA1_FEED_SCORE_DETAILS__`; the flag has no
+effect in production builds.
 
 Phase 3 checks: full `npm.cmd test` passed (9 feed algorithm tests),
 `npm.cmd --prefix client run lint` exited 0 with existing warnings, and
@@ -276,8 +284,9 @@ warning. Database score parity is not yet present; Phase 4 persists the
 client-computed order for stable cursor pages, and V2 remains disabled by
 default.
 
-Fata ×5 and plan boosts remain `5`, `5`, `1.5`, and `1.125` as currently
-configured. Their behavior is not changed by this implementation.
+Fata remains ×5. The later tuning changes the Pro multiplier from ×5 to ×3 and
+adds a separate ×5 multiplier for active Page Pro verification. Medium remains
+×1.5 and Standard ×1.125.
 
 ## Migration order
 
@@ -516,7 +525,8 @@ the effective lifetime views and reactions decaying together over a configured
 168-hour half-life based on post age. This shrinks old aggregate rates toward
 the prior as evidence gets stale; it does not pretend that the schema has
 time-stamped impressions. Viewer-specific event signals still use their own
-72-hour event decay. Fata ×5 and all plan multipliers are unchanged.
+72-hour event decay. Fata ×5 remains unchanged. The current plan multipliers are
+Pro ×3, Medium ×1.5, Standard ×1.125, and Page Pro verification ×5.
 
 Tests compare same-rate fresh and old content, verify that reactions above view
 count are capped, and reassert deterministic ordering and the configured

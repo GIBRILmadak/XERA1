@@ -76,7 +76,7 @@ assert.match(featureText(plans.medium), /personnalisation avancée/i);
 assert.match(featureText(plans.medium), /feed multiplié par 1,5/i);
 assert.match(featureText(plans.pro), /sans seuil d’abonnés/i);
 assert.match(featureText(plans.pro), /tous les avantages medium/i);
-assert.match(featureText(plans.pro), /feed multiplié par 5/i);
+assert.match(featureText(plans.pro), /feed multiplié par 3/i);
 assert.match(featureText(plans.pro), /HD/i);
 assert.equal(
     planContext.window.XeraSubscriptionPlansData.getVisibilityMultiplier(
@@ -86,7 +86,7 @@ assert.equal(
 );
 assert.equal(
     planContext.window.XeraSubscriptionPlansData.getVisibilityMultiplier("pro"),
-    5,
+    3,
 );
 assert.match(featureText(plans.pro), /lives privés/i);
 assert.doesNotMatch(
@@ -121,7 +121,7 @@ const boostFunction = appSource.match(
 );
 assert.ok(boostFunction, "feed plan boost function exists");
 assert.match(boostFunction[0], /case "medium":\s*return 1\.5/);
-assert.match(boostFunction[0], /case "pro":\s*return 5\.0/);
+assert.match(boostFunction[0], /case "pro":\s*return 3\.0/);
 assert.match(staticHtml, /data-plan-id="standard"/);
 assert.match(staticHtml, /data-plan-id="medium"/);
 assert.match(staticHtml, /data-plan-id="pro"/);
@@ -130,7 +130,7 @@ assert.match(
     /réception des soutiens dès l’activation de\s+l’abonnement/i,
 );
 assert.match(staticHtml, /feed multiplié par\s*1,5/i);
-assert.match(staticHtml, /feed multiplié par 5/i);
+assert.match(staticHtml, /feed multiplié par 3/i);
 assert.doesNotMatch(staticHtml, /Soutiens :\s*Medium dès 1 000 abonnés/i);
 assert.match(staticHtml, /commission de 25%/i);
 

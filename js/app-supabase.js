@@ -13746,8 +13746,16 @@ window.recordSearchPreference = recordSearchPreference;
  * Free: 1.0 (pas de boost)
  * Standard: 1.125 (+12.5% du score)
  * Medium: 1.5 (+50% du score)
- * Pro: 5.0 (+400% du score)
+ * Pro: 3.0 (+200% du score)
  */
+const FEED_PLAN_VISIBILITY_BOOSTS = Object.freeze({
+    standard: 1.125,
+    medium: 1.5,
+    pro: 3.0,
+});
+const PAGE_VERIFICATION_VISIBILITY_BOOST = 5.0;
+const FATA_VISIBILITY_BOOST = 5.0;
+
 function getPlanBoostMultiplier(userId) {
     if (!userId || typeof allUsers === "undefined") return 1.0;
 
@@ -13755,22 +13763,38 @@ function getPlanBoostMultiplier(userId) {
         ? allUsers.find((u) => u.id === userId)
         : null;
 
-    if (!creator) return 1.0;
+    if (!creator || String(creator.plan_status || "").toLowerCase() !== "active") return 1.0;
 
     const plan = String(creator.plan || "")
         .toLowerCase()
         .trim();
 
-    switch (plan) {
-        case "pro":
-            return 5.0; // Score de visibilité multiplié par 5
-        case "medium":
-            return 1.5; // Score de visibilité multiplié par 1,5
-        case "standard":
-            return 1.125; // +12.5%
-        default:
-            return 1.0; // Pas de boost pour Free
-    }
+    return FEED_PLAN_VISIBILITY_BOOSTS[plan] || 1.0;
+}
+
+function getPageVisibilityBoostMultiplier(content) {
+    if (!content || typeof allUsers === "undefined") return 1.0;
+    const authorType = String(
+        content.authorType || content.author_type || "",
+    ).toUpperCase();
+    const pageId = content.pageId || content.page_id || null;
+    if (authorType !== "PAGE_PRO" && !pageId) return 1.0;
+
+    const userId = content.userId || content.user_id || null;
+    const owner = Array.isArray(allUsers)
+        ? allUsers.find((user) => user.id === userId)
+        : null;
+    return String(owner?.plan || "").toLowerCase().trim() === "page_verification"
+        && String(owner?.plan_status || "").toLowerCase() === "active"
+        ? PAGE_VERIFICATION_VISIBILITY_BOOST
+        : 1.0;
+}
+
+function isProfessionalPagePost(content) {
+    const authorType = String(
+        content?.authorType || content?.author_type || "",
+    ).toUpperCase();
+    return authorType === "PAGE_PRO" || Boolean(content?.pageId || content?.page_id);
 }
 
 /**
@@ -13840,8 +13864,12 @@ function scoreContentForRecommendation(content, prefs) {
     }
 
     // Appliquer le boost basé sur le plan du créateur
-    const planBoost = getPlanBoostMultiplier(content.userId);
-    score *= planBoost;
+    const authorId = content.userId || content.user_id;
+    const planBoost = isProfessionalPagePost(content)
+        ? 1.0
+        : getPlanBoostMultiplier(authorId);
+    const pageBoost = getPageVisibilityBoostMultiplier(content);
+    score *= planBoost * pageBoost;
 
     return score;
 }
@@ -14158,9 +14186,18 @@ function scoreImmersiveContent(content, context) {
     const fataMultiplier =
         typeof context.isFataUserId === "function" &&
         context.isFataUserId(content.userId)
-            ? 5
+            ? FATA_VISIBILITY_BOOST
             : 1;
-    const score = (base + Math.random() * 0.08) * fataMultiplier;
+    const authorId = content.userId || content.user_id;
+    const planMultiplier = isProfessionalPagePost(content)
+        ? 1.0
+        : getPlanBoostMultiplier(authorId);
+    const pageMultiplier = getPageVisibilityBoostMultiplier(content);
+    const score =
+        (base + Math.random() * 0.08) *
+        fataMultiplier *
+        planMultiplier *
+        pageMultiplier;
     return { score, preferenceScore };
 }
 
@@ -20911,7 +20948,7 @@ async function showProfessionalPagePostUpsell(pageId) {
             </div>
             <p class="post-publish-upsell__eyebrow">Publication en ligne</p>
             <h2 id="page-post-publish-upsell-title">Donnez à ${escapeHtml(page.name || "votre Page Pro")} une portée supérieure.</h2>
-            <p>Votre actualité est publiée. La vérification Page Pro peut lui offrir jusqu’à <strong>10 fois plus de visibilité</strong> dans Discover et les recommandations.</p>
+            <p>Votre actualité est publiée. La vérification Page Pro peut lui offrir jusqu’à <strong>5 fois plus de visibilité</strong> dans Discover, le fil et les recommandations.</p>
             <div class="page-post-publish-upsell__proof"><i class="fas fa-chart-line"></i><span>Badge officiel, confiance renforcée et portée amplifiée.</span></div>
             <button type="button" class="post-publish-upsell__cta">Renforcer la visibilité</button>
         </section>`;

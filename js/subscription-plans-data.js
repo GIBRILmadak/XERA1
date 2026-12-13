@@ -103,8 +103,14 @@
         }),
         pro: Object.freeze({
             id: "pro",
-            visibilityMultiplier: 5,
+            visibilityMultiplier: 3,
             includes: ["medium", "standard"],
+            features: Object.freeze([]),
+        }),
+        page_verification: Object.freeze({
+            id: "page_verification",
+            visibilityMultiplier: 5,
+            includes: [],
             features: Object.freeze([]),
         }),
     });
@@ -141,7 +147,7 @@
             cardClassName: "pro recommended",
             monthlyPrice: 14.99,
             description:
-                "Le palier créateur : score de visibilité multiplié par 5 dans le feed, badge Gold, streaming HD et lives privés.",
+                "Le palier créateur : score de visibilité multiplié par 3 dans le feed, badge Gold, streaming HD et lives privés.",
             buttonLabel: "Choisir Pro",
             badgeLabel: "",
             features: Object.freeze([
@@ -155,7 +161,7 @@
                 }),
                 Object.freeze({
                     iconClass: "fas fa-chart-line",
-                    text: "Score de visibilité dans le feed multiplié par 5",
+                    text: "Score de visibilité dans le feed multiplié par 3",
                 }),
                 Object.freeze({
                     iconClass: "fas fa-crown",
@@ -192,7 +198,7 @@
                 }),
                 Object.freeze({
                     iconClass: "fas fa-check",
-                    text: "Jusqu'à 10 fois plus de visibilité sur les posts dans Discover et les recommandations",
+                    text: "Jusqu'à 5 fois plus de visibilité sur les posts dans Discover, le fil et les recommandations",
                 }),
                 Object.freeze({
                     iconClass: "fas fa-check",

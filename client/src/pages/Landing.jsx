@@ -344,7 +344,7 @@ export default function Landing() {
                 </li>
                 <li>
                   <img src="/icons/verify-personal-gold.svg" alt="" />
-                  <div><strong>Pro · Gold</strong><span>Plan Pro actif : badge Gold, soutiens sans seuil, visibilité ×5, lives HD.</span></div>
+                  <div><strong>Pro · Gold</strong><span>Plan Pro actif : badge Gold, soutiens sans seuil, visibilité ×3, lives HD.</span></div>
                 </li>
                 <li>
                   <img src="/icons/verify-com.svg" alt="" />
