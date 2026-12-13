@@ -132,6 +132,21 @@
   display: grid;
   gap: 14px;
 }
+.feed-list--virtual {
+  overflow-anchor: none;
+}
+.feed-window-item {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.feed-window-placeholder {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
 .feed-list .post + .post { margin-top: 0; }
 .feed-more {
   display: grid;

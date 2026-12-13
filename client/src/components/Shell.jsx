@@ -5,6 +5,7 @@ import { Avatar, Button, IconButton, Sheet } from './ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUnread } from '../hooks/useUnread';
 import FataCelebration from './FataCelebration';
+import { isFeedScrollTrackingActive, pauseFeedScrollTracking, resumeFeedScrollTracking } from '../services/feedViewState';
 
 const NAV = [
   { to: '/', icon: 'home', label: 'Accueil', end: true },
@@ -104,9 +105,10 @@ export function TopBar({ title, back, actions, brand = false }) {
   );
 }
 
-function CreateSheet({ open, onClose }) {
+function CreateSheet({ open, onClose, feedUserId }) {
   const navigate = useNavigate();
   const go = (path) => {
+    if (feedUserId) pauseFeedScrollTracking(feedUserId, window.scrollY);
     onClose();
     navigate(path);
   };
@@ -154,10 +156,17 @@ export default function Shell() {
   const unread = useUnread(user);
   const [createOpen, setCreateOpen] = useState(false);
   const meHref = user ? `/u/${user.id}` : '/connexion';
+  const previousPath = useRef(location.pathname);
 
   useEffect(() => {
-    window.scrollTo({ top: 0 });
-  }, [location.pathname]);
+    if (previousPath.current === '/' && location.pathname !== '/' && isFeedScrollTrackingActive()) {
+      pauseFeedScrollTracking(user?.id, window.scrollY);
+    } else if (location.pathname === '/') {
+      resumeFeedScrollTracking();
+    }
+    previousPath.current = location.pathname;
+    if (location.pathname !== '/') window.scrollTo({ top: 0 });
+  }, [location.pathname, user?.id]);
 
   const requireAuth = (fn) => () => (user ? fn() : null);
 
@@ -292,7 +301,11 @@ export default function Shell() {
         </NavLink>
       </nav>
 
-      <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      <CreateSheet
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        feedUserId={location.pathname === '/' ? user?.id : null}
+      />
       {user && <FataCelebration />}
     </div>
   );

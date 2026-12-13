@@ -2,6 +2,7 @@
 // to storage because a feed snapshot can contain private content.
 const feedViews = new Map();
 const feedScrollPositions = new Map();
+let feedScrollTracking = true;
 
 function userKey(userId) {
   return userId ? String(userId) : 'guest';
@@ -23,4 +24,17 @@ export function readFeedScrollPosition(userId) {
 export function saveFeedScrollPosition(userId, position) {
   const y = Number(position);
   if (Number.isFinite(y) && y >= 0) feedScrollPositions.set(userKey(userId), y);
+}
+
+export function pauseFeedScrollTracking(userId, position) {
+  saveFeedScrollPosition(userId, position);
+  feedScrollTracking = false;
+}
+
+export function resumeFeedScrollTracking() {
+  feedScrollTracking = true;
+}
+
+export function isFeedScrollTrackingActive() {
+  return feedScrollTracking;
 }

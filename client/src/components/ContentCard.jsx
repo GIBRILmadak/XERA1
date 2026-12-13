@@ -45,16 +45,23 @@ function FeedVideo({ src, poster, onOpen, onPlaybackEvent }) {
   const [muted, setMuted] = useState(true);
   useEffect(() => {
     const v = ref.current;
-    if (!v || !('IntersectionObserver' in window)) return undefined;
-    const io = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting && e.intersectionRatio >= 0.6) v.play().catch(() => {});
-        else v.pause();
-      },
-      { threshold: [0, 0.6] },
-    );
-    io.observe(v);
-    return () => io.disconnect();
+    if (!v) return undefined;
+    const io = 'IntersectionObserver' in window
+      ? new IntersectionObserver(
+          ([e]) => {
+            if (e.isIntersecting && e.intersectionRatio >= 0.6) v.play().catch(() => {});
+            else v.pause();
+          },
+          { threshold: [0, 0.6] },
+        )
+      : null;
+    io?.observe(v);
+    return () => {
+      io?.disconnect();
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    };
   }, []);
   return (
     <div className="post-video">
