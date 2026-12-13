@@ -34,6 +34,11 @@ const {
 } = require("./github-contributions");
 const { searchOpenMapLocations } = require("./location-search");
 const { notifyPostMentions } = require("./mention-notifications");
+const {
+    createPartnerApiAdminRouter,
+    createPartnerApiRouter,
+    createPartnerSubmissionRouter,
+} = require("./partner-api");
 
 dotenv.config();
 
@@ -1985,6 +1990,13 @@ async function authenticateSuperAdmin(req) {
     }
     return authResult;
 }
+
+app.use("/api/v1", createPartnerApiRouter({ supabase }));
+app.use("/api/partner-submissions", createPartnerSubmissionRouter({ supabase }));
+app.use(
+    "/api/admin/partner-api",
+    createPartnerApiAdminRouter({ supabase, authenticateSuperAdmin }),
+);
 
 function getCachedAppQueryValue(cacheKey) {
     if (!cacheKey) return null;

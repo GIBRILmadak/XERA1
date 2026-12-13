@@ -7,6 +7,7 @@ import MediaViewer from '../components/MediaViewer';
 import { Avatar, Badge, Button, CardSkeleton, EmptyState, IconLink, Sheet, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
+import { apiFetch } from '../services/api';
 import { ARC_STAGES, ARC_STATUS, stageLabel } from '../lib/format';
 import {
   deleteArc,
@@ -171,6 +172,72 @@ function ValidateSheet({ open, onClose, arc, proofs, isOwner, onDone }) {
   );
 }
 
+function FindInSubmissionSheet({ open, onClose, arc, submission, onSubmitted }) {
+  const { toast } = useUi();
+  const [note, setNote] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setNote(submission?.creator_note || '');
+      setAcknowledged(false);
+    }
+  }, [open, submission]);
+  if (!open) return null;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!acknowledged) return;
+    setBusy(true);
+    try {
+      const response = await apiFetch('/api/partner-submissions', {
+        method: 'POST',
+        body: { project_id: arc.id, note: note.trim() },
+      });
+      onSubmitted(response.submission);
+      toast('success', 'Projet transmis', 'FindInRDC pourra examiner ce projet et décider de sa publication.');
+      onClose();
+    } catch (error) {
+      toast('error', 'Transmission impossible', error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Transmettre à FindInRDC">
+      <form className="stack" onSubmit={submit}>
+        <div className="card card--pad stack" style={{ gap: 8 }}>
+          <div className="row"><Badge icon="handshake">Partenariat XERA1 × FindInRDC</Badge></div>
+          <p style={{ margin: 0 }}>FindInRDC pourra examiner <strong>{arc.title}</strong> et décider de le publier. Un projet encore en développement peut aussi être présenté pour recevoir du soutien.</p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>La décision de publication appartient à FindInRDC. XERA1 reste la référence pour l’avancement et les preuves de construction. Le statut de ton projet dans XERA1 ne change pas.</p>
+        </div>
+        <label className="field">
+          <span>Message pour l’équipe FindInRDC <span className="muted">(facultatif)</span></span>
+          <textarea className="textarea" rows={4} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Présente le contexte, le public visé ou ce que tu aimerais voir mis en avant." />
+        </label>
+        <label className="row card card--pad" style={{ alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+          <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+          <span className="muted" style={{ fontSize: 13 }}>J’autorise le partage avec FindInRDC du titre, de la description, de l’objectif, de l’état d’avancement, des jalons, de l’image publique de ce projet et du message facultatif ci-dessus pour son examen éditorial.</span>
+        </label>
+        <Button type="submit" variant="primary" icon="send" loading={busy} disabled={!acknowledged}>
+          {submission ? 'Renvoyer le projet' : 'Transmettre mon projet'}
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
+const FINDIN_SUBMISSION_STATUS = {
+  submitted: ['Transmis à FindInRDC', 'schedule'],
+  under_review: ['En cours d’examen', 'rate_review'],
+  approved: ['Approuvé par FindInRDC', 'verified'],
+  changes_requested: ['Modifications demandées', 'edit_note'],
+  rejected: ['Non retenu par FindInRDC', 'info'],
+  published: ['Publié par FindInRDC', 'public'],
+  withdrawn: ['Retiré', 'undo'],
+};
+
 export default function ArcDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -183,6 +250,10 @@ export default function ArcDetail() {
   const [collabStatus, setCollabStatus] = useState(null);
   const [collaborators, setCollaborators] = useState([]);
   const [collabBusy, setCollabBusy] = useState(false);
+  const [findinSubmission, setFindinSubmission] = useState(null);
+  const [findinAvailable, setFindinAvailable] = useState(false);
+  const [findinSheet, setFindinSheet] = useState(false);
+  const [findinBusy, setFindinBusy] = useState(false);
   const { toast } = useUi();
 
   const load = useCallback(async () => {
@@ -204,6 +275,20 @@ export default function ArcDetail() {
       ]);
       setCollabStatus(status);
       setCollaborators(members);
+      if (a && user?.id === a.user_id && !a.page_id) {
+        apiFetch(`/api/partner-submissions/${encodeURIComponent(a.id)}`)
+          .then((response) => {
+            setFindinAvailable(response.available === true);
+            setFindinSubmission(response.submission || null);
+          })
+          .catch(() => {
+            setFindinAvailable(false);
+            setFindinSubmission(null);
+          });
+      } else {
+        setFindinAvailable(false);
+        setFindinSubmission(null);
+      }
     } catch (error) {
       setCollabStatus(null);
       setCollaborators([]);
@@ -265,6 +350,20 @@ export default function ArcDetail() {
     }
   }
 
+  async function withdrawFindInSubmission() {
+    if (!window.confirm('Retirer cette transmission de FindInRDC ? Le statut de ton projet XERA1 ne changera pas.')) return;
+    setFindinBusy(true);
+    try {
+      const response = await apiFetch(`/api/partner-submissions/${encodeURIComponent(arc.id)}/withdraw`, { method: 'POST' });
+      setFindinSubmission(response.submission);
+      toast('success', 'Transmission retirée');
+    } catch (error) {
+      toast('error', 'Retrait impossible', error.message);
+    } finally {
+      setFindinBusy(false);
+    }
+  }
+
   return (
     <>
       <TopBar
@@ -274,12 +373,16 @@ export default function ArcDetail() {
           (isOwner || isCollaborator) && (
             <>
               {canContribute && <IconLink to={`/creer/preuve?arc=${arc.id}`} icon="add_photo_alternate" label="Ajouter une preuve" />}
+              {isOwner && !arc.page_id && findinAvailable && (
+                <button className="icon-btn" onClick={() => setFindinSheet(true)} aria-label="Transmettre à FindInRDC" title="Transmettre à FindInRDC"><Icon name="send" /></button>
+              )}
               {isOwner && <button className="icon-btn" onClick={() => setEditArc(true)} aria-label="Modifier le projet"><Icon name="edit" /></button>}
             </>
           )
         }
       />
       {isOwner && <ArcEditSheet open={editArc} onClose={() => setEditArc(false)} arc={arc} onSaved={(saved) => setArc((a) => ({ ...a, ...saved }))} />}
+      {isOwner && findinAvailable && <FindInSubmissionSheet open={findinSheet} onClose={() => setFindinSheet(false)} arc={arc} submission={findinSubmission} onSubmitted={setFindinSubmission} />}
       <main className="main">
         <section className="arc-hero">
           <div className="cover" onClick={() => arc.media_url && setViewer(arc.media_url)} role={arc.media_url ? 'button' : undefined} aria-label={arc.media_url ? 'Voir la couverture en grand' : undefined}>
@@ -303,6 +406,20 @@ export default function ArcDetail() {
         </div>
 
         {arc.description && <p style={{ color: 'var(--text-2)', marginTop: 16, whiteSpace: 'pre-line' }}>{arc.description}</p>}
+
+        {isOwner && findinSubmission && (
+          <section className="card card--pad stack" style={{ gap: 8, marginTop: 16 }} aria-label="État de transmission FindInRDC">
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <strong className="row" style={{ gap: 8 }}><Icon name={FINDIN_SUBMISSION_STATUS[findinSubmission.status]?.[1] || 'handshake'} />{FINDIN_SUBMISSION_STATUS[findinSubmission.status]?.[0] || 'Transmission FindInRDC'}</strong>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                {['changes_requested', 'rejected', 'withdrawn'].includes(findinSubmission.status) && <Button size="sm" variant="primary" icon="send" onClick={() => setFindinSheet(true)}>Renvoyer</Button>}
+                {['submitted', 'under_review', 'changes_requested', 'approved'].includes(findinSubmission.status) && <Button size="sm" variant="ghost" className="btn--danger" icon="undo" loading={findinBusy} onClick={withdrawFindInSubmission}>Retirer</Button>}
+              </div>
+            </div>
+            {findinSubmission.review_note && <p className="muted" style={{ margin: 0, whiteSpace: 'pre-line' }}>{findinSubmission.review_note}</p>}
+            {findinSubmission.external_reference && <span className="muted" style={{ fontSize: 12 }}>Référence FindInRDC : {findinSubmission.external_reference}</span>}
+          </section>
+        )}
 
         {!isOwner && user && (
           <section className="card card--pad stack" aria-label="Collaboration" style={{ marginTop: 18 }}>
