@@ -6,6 +6,7 @@ export const FEED_ALGO_V2_ENABLED = !DEMO && String(import.meta.env?.VITE_FEED_A
 const RPC_NAME = 'xera1_record_feed_events_v2';
 const MAX_BATCH = 50;
 const FLUSH_AFTER_MS = 1200;
+const FEED_SESSION_TTL_MS = 12 * 3600000;
 const ALLOWED_EVENTS = new Set([
   'delivered', 'visible', 'engaged_view', 'video_completion', 'video_replay',
   'open_post', 'open_profile', 'open_arc', 'encouragement', 'encouragement_removed',
@@ -37,19 +38,29 @@ function newUuid() {
 /** One stable id per authenticated user, feed mode and filter in this tab. */
 export function getFeedSessionId(userId, mode = 'for_you', filter = 'all') {
   const scope = `${userId || 'guest'}:${mode}:${filter}`;
-  if (sessionIds.has(scope)) return sessionIds.get(scope);
   const storageKey = `xera1-feed-session:${scope}`;
+  const createdKey = `${storageKey}:created-at`;
+  const cached = sessionIds.get(scope);
+  if (cached && Date.now() - cached.createdAt < FEED_SESSION_TTL_MS) return cached.id;
+  sessionIds.delete(scope);
   let id = null;
+  let createdAt = Date.now();
   try {
     id = sessionStorage.getItem(storageKey);
-    if (!UUID_RE.test(id || '')) {
+    const storedAt = Number(sessionStorage.getItem(createdKey));
+    if (!UUID_RE.test(id || '') || !Number.isFinite(storedAt) || Date.now() - storedAt >= FEED_SESSION_TTL_MS) {
       id = newUuid();
+      createdAt = Date.now();
       sessionStorage.setItem(storageKey, id);
+      sessionStorage.setItem(createdKey, String(createdAt));
+    } else {
+      createdAt = storedAt;
     }
   } catch {
     id = newUuid();
+    createdAt = Date.now();
   }
-  sessionIds.set(scope, id);
+  sessionIds.set(scope, { id, createdAt });
   return id;
 }
 

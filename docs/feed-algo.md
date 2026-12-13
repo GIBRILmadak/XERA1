@@ -9,11 +9,10 @@ and applied manually. The application catches RPC failure and falls back to the
 legacy Supabase feed. No SQL in this repository is run automatically by the
 client or server.
 
-Phases 1–3 are implemented and committed. Phases 4–6 are pending.
-Verification for Phase 1: full `npm.cmd test` passed (with temporary dummy
-Supabase server env values because several legacy tests import the server);
-client lint passed with existing warnings; client build passed with the
-existing large-chunk warning. No database connection or SQL execution was used.
+Phases 1–4 are implemented and committed. Phases 5–6 remain. The current
+verification uses synthetic tests and the repository's client lint/build; no
+database connection or SQL execution was used. Full tests need temporary dummy
+Supabase server env values because legacy tests import the server.
 
 The schema was not available from the implementation environment. Every
 database assumption below is based only on selects and RPC calls already in the
@@ -56,10 +55,11 @@ local.
 The batch RPC derives the viewer from `auth.uid()`, accepts at most 50 entries
 per call, serializes the per-user quota check, and rejects more than 120 new
 events in one minute. The unique `(viewer_id, event_id)` constraint makes
-retries idempotent. Self-target follow/profile events are dropped; self-authored
-content events must also be excluded from recommendation scoring because this
-RPC intentionally does not bypass the content table's RLS to inspect authors.
-Client event values such as visibility, duration, and completion are
+retries idempotent. Authenticated users have no direct table `INSERT` grant;
+the fixed-search-path RPC is the write path. It derives identity from
+`auth.uid()`, drops self-target follow/profile events and self-authored content
+events, and returns only the inserted count. Client event values such as
+visibility, duration, and completion are
 self-reported signals, not verified facts. A client can still fabricate them;
 the batch bound and rate limit only constrain abuse.
 
@@ -84,13 +84,66 @@ The pre-existing local preference aggregates do not identify which old totals
 came from a particular like or view. They are retained as-is; only interactions
 recorded after this update can be reversed exactly.
 
+## Phase 4 distribution and pagination
+
+`distributeFeed` uses a stable hash of `(session_id, content_id)` to choose
+roughly 15% of the candidates from the lower 75% of the ranked pool. No
+uncontrolled random source is used. Exploration candidate IDs are exposed in
+score details. Distribution applies a strict limit of two posts by an author
+in every rolling ten-card window, then prefers different formats, states and
+ARCs when eligible candidates allow it. If a candidate pool has too few
+authors, the strict author rule can shorten the displayed order.
+
+The first « Pour vous » page creates or reuses a snapshot keyed by authenticated
+viewer, tab session, mode and filter. The RPC stores at most 200 ordered UUIDs
+for 48 hours and returns 20 at a time. `SECURITY INVOKER` and `content` RLS
+filter candidates on creation and on every page read. Deleted or newly
+invisible items are skipped while the stored offset still advances, so a page
+can contain fewer than 20 cards if visibility changes. The client also reapplies
+its local hidden-author/content filters immediately before rendering. Snapshot
+data contains only IDs; it is isolated with RLS and cleaned up after expiry.
+
+The client falls back to the legacy recent feed if candidate loading, snapshot
+creation or snapshot paging fails. A paging failure restarts from the legacy
+feed; a manual refresh or filter change retries V2. The flag is still false by
+default. Demo, Recent, Following, state, video and Saved filters keep their
+existing paths. Ads remain interleaved after ranking.
+
+The requested first-cohort exposure and adaptive expansion for new posts are
+not enabled: this checkout has no verified shared exposure/engagement read
+model or traffic baseline to set cohort sizes and expansion thresholds. New
+posts enter the bounded recent candidate pool, but their exposure is not
+centrally expanded based on measured rates. Set this only after Phase 6 data
+and live schema review provide safe thresholds.
+
+Phase 4 migration assumptions: the live `content` table has UUID `id` and
+boolean `is_deleted`, authenticated users can select the eligible content rows
+through existing RLS, and `auth.users(id)` is the identity reference. The
+snapshot table itself is new. The snapshot cleanup job follows the optional
+`pg_cron` pattern from Phase 1; verify that the job runs or schedule
+`xera1_purge_feed_v2_snapshots()` externally before relying on cleanup.
+Snapshot retention is 48 hours; event retention remains 90 days.
+New snapshots are limited to 10 creations per viewer per hour and 100 retained
+rows per viewer, with a serialized trigger check. Clients can read only their
+own snapshot rows and cannot update or delete them; insert privileges exclude
+the expiry fields, which use server defaults. Expired snapshots are removed by
+the cleanup job.
+
+Phase 4 checks: `npm.cmd test` exited 0 (all suites passed; 12 feed tests),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1, 543.51 kB main
+chunk warning). Full tests used the temporary dummy Supabase URL/service key;
+the VAPID warning is from the existing placeholder configuration. Tests use
+synthetic rankings and static migration contract checks; they do not execute
+PostgreSQL or prove the live RLS policies. `psql` is not installed here.
+
 ## Remaining implementation phases
 
-1. Distribution — deterministic session exploration, author diversity and
-   one immutable ordered candidate snapshot paginated in 20-item slices.
-2. Reliability — event quotas, retention job, exclusions and explicit fallback.
-3. Measurement — feature flag remains off by default; report only measured
-   results and do not enable an A/B test unless traffic is sufficient.
+5. Reliability and anti-abuse — self-engagement exclusion, bounded event and
+   snapshot creation, explicit fallbacks, and document checks blocked by
+   unavailable schema/traffic evidence.
+6. Measurement — count the agreed feed outcomes and operational errors behind
+   the flag; keep A/B activation off unless traffic is sufficient.
 
 ## Phase 2 candidate pool
 
@@ -151,9 +204,101 @@ configured. Their behavior is not changed by this implementation.
 ## Migration order
 
 1. `sql/20261213100000_feed_v2_events.sql`
-2. Later feed candidate/scoring migration(s), only after their assumptions are
-   checked against the installed schema.
+2. `sql/20261213110000_feed_v2_snapshots.sql`
 
-Rollback for step 1:
-`sql/20261213100000_feed_v2_events.down.sql`. Disable the V2 flag before any
-rollback. Never run the down migration while the V2 client is active.
+Roll back in reverse order after disabling the V2 flag:
+
+1. `sql/20261213110000_feed_v2_snapshots.down.sql`
+2. `sql/20261213100000_feed_v2_events.down.sql`
+
+Do not apply either forward migration until its live-schema assumptions, RLS,
+function grants and purge schedule have been reviewed. Do not run rollback SQL
+while a V2 client is active.
+
+## Read-only live-schema audit queries
+
+No live database connection was available in this workspace. Before applying
+the migrations, run these read-only queries in the Supabase SQL editor and
+review the results for `content`, `followers`, `feedback_inbox`, and linked
+tables/functions. They do not change data or schema.
+
+```sql
+-- Columns, exact types, nullability, defaults and generated expressions.
+SELECT table_name, ordinal_position, column_name, data_type, udt_name,
+       is_nullable, column_default, is_generated, generation_expression
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name = ANY (ARRAY[
+      'content', 'followers', 'feedback_inbox', 'users', 'arcs',
+      'professional_pages', 'verified_badges', 'content_encouragements',
+      'arc_milestone_validations'
+  ])
+ORDER BY table_name, ordinal_position;
+
+-- Primary/unique/foreign/check constraints and their exact definitions.
+SELECT t.relname AS table_name, c.conname, c.contype,
+       pg_get_constraintdef(c.oid, true) AS definition
+FROM pg_catalog.pg_constraint c
+JOIN pg_catalog.pg_class t ON t.oid = c.conrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
+WHERE n.nspname = 'public'
+  AND t.relname = ANY (ARRAY[
+      'content', 'followers', 'feedback_inbox', 'users', 'arcs',
+      'professional_pages', 'verified_badges', 'content_encouragements',
+      'arc_milestone_validations'
+  ])
+ORDER BY t.relname, c.conname;
+
+-- Index definitions, including partial predicates and uniqueness.
+SELECT tablename, indexname, indexdef
+FROM pg_catalog.pg_indexes
+WHERE schemaname = 'public'
+  AND tablename = ANY (ARRAY[
+      'content', 'followers', 'feedback_inbox', 'users', 'arcs',
+      'professional_pages', 'verified_badges', 'content_encouragements',
+      'arc_milestone_validations'
+  ])
+ORDER BY tablename, indexname;
+
+-- RLS enabled/forced state and all policies.
+SELECT n.nspname AS schema_name, c.relname AS table_name,
+       c.relrowsecurity AS rls_enabled, c.relforcerowsecurity AS rls_forced
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relname = ANY (ARRAY[
+      'content', 'followers', 'feedback_inbox', 'users', 'arcs',
+      'professional_pages', 'verified_badges', 'content_encouragements',
+      'arc_milestone_validations'
+  ])
+ORDER BY c.relname;
+
+SELECT schemaname, tablename, policyname, permissive, roles,
+       cmd, qual, with_check
+FROM pg_catalog.pg_policies
+WHERE schemaname = 'public'
+  AND tablename = ANY (ARRAY[
+      'content', 'followers', 'feedback_inbox', 'users', 'arcs',
+      'professional_pages', 'verified_badges', 'content_encouragements',
+      'arc_milestone_validations'
+  ])
+ORDER BY tablename, policyname;
+
+-- Installed function definitions, owners, SECURITY DEFINER state and ACLs.
+SELECT n.nspname AS schema_name, p.proname,
+       pg_get_function_identity_arguments(p.oid) AS arguments,
+       pg_get_function_result(p.oid) AS result,
+       pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS security_definer,
+       p.proacl AS acl, pg_get_functiondef(p.oid) AS definition
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname = ANY (ARRAY['increment_views', 'toggle_courage'])
+ORDER BY p.proname, arguments;
+```
+
+At minimum, verify `content.id`/`content.user_id`/`content.is_deleted` types,
+the snapshot RPC's need to select `content` through authenticated RLS,
+`feedback_inbox` sender checks, and the installed `increment_views` and
+`toggle_courage` bodies/grants. The implementation has not been validated
+against those live results.

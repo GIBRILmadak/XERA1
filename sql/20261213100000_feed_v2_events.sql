@@ -49,7 +49,7 @@ CREATE INDEX feed_v2_events_target_type_created_idx
 ALTER TABLE public.feed_v2_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feed_v2_events FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.feed_v2_events FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT ON TABLE public.feed_v2_events TO authenticated;
+GRANT SELECT ON TABLE public.feed_v2_events TO authenticated;
 
 CREATE POLICY feed_v2_events_select_own
     ON public.feed_v2_events FOR SELECT TO authenticated
@@ -62,7 +62,7 @@ CREATE OR REPLACE FUNCTION public.xera1_record_feed_events_v2(p_events jsonb)
 RETURNS integer
 LANGUAGE plpgsql
 VOLATILE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $function$
 DECLARE
@@ -150,7 +150,11 @@ BEGIN
     ), eligible AS (
         SELECT i.*
         FROM incoming i
-        WHERE i.target_user_id IS NULL OR i.target_user_id <> v_viewer
+        WHERE (i.target_user_id IS NULL OR i.target_user_id <> v_viewer)
+          AND (i.content_id IS NULL OR NOT EXISTS (
+              SELECT 1 FROM public.content c
+              WHERE c.id = i.content_id AND c.user_id = v_viewer
+          ))
     )
     INSERT INTO public.feed_v2_events (
         viewer_id, event_id, session_id, event_type, content_id,

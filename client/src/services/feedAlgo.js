@@ -395,3 +395,89 @@ export function rankFeedDetailed(items, { user, followedIds = new Set(), badgeSe
 export function rankFeed(items, context = {}) {
   return rankFeedDetailed(items, context).items;
 }
+
+function stableHash(value) {
+  let hash = 2166136261;
+  for (const char of String(value)) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** Session-seeded exploration and a strict rolling 2-per-10 author limit. */
+export function distributeFeed(items, details = [], { sessionId = 'cold-start', explorationRate = FEED_RANKING_CONFIG.explorationRate } = {}) {
+  if (!Array.isArray(items) || items.length === 0) return { items: [], details: [], exploratoryIds: [] };
+  const rate = clamp(finiteNumber(explorationRate, FEED_RANKING_CONFIG.explorationRate), 0, 0.5);
+  const detailById = new Map((Array.isArray(details) ? details : []).map((detail) => [detail.contentId, detail]));
+  const ranked = items.filter((content) => content?.id).map((content, index) => ({
+    content,
+    detail: detailById.get(content.id) || { contentId: content.id, finalScore: items.length - index },
+    index,
+  }));
+  const exploreCount = Math.floor(ranked.length * rate);
+  const exploreStart = Math.floor(ranked.length * 0.25);
+  const exploration = ranked.slice(exploreStart).sort((a, b) =>
+    stableHash(`${sessionId}:${a.content.id}`) - stableHash(`${sessionId}:${b.content.id}`)
+      || String(a.content.id).localeCompare(String(b.content.id)),
+  ).slice(0, exploreCount);
+  const explorationIds = new Set(exploration.map(({ content }) => content.id));
+  const explorationPool = [...exploration];
+  const rankingPool = ranked.filter(({ content }) => !explorationIds.has(content.id));
+  const out = [];
+  const exploratoryIds = [];
+
+  const canAdd = (entry) => {
+    const authorId = entry.content.user_id || `unknown:${entry.content.id}`;
+    return out.slice(-9).filter((item) => (item.user_id || `unknown:${item.id}`) === authorId).length < 2;
+  };
+  const takeBest = (pool, requireVariety = false) => {
+    const eligible = pool.filter(canAdd);
+    if (!eligible.length) return null;
+    const variationScore = (content) => [
+      out.slice(-2).filter((item) => item.type === content.type).length >= 2 ? 1 : 0,
+      content.state && out.slice(-4).filter((item) => item.state === content.state).length >= 3 ? 1 : 0,
+      content.arc_id && out.slice(-5).filter((item) => item.arc_id === content.arc_id).length >= 3 ? 1 : 0,
+    ];
+    const typeVaried = eligible.filter(({ content }) => variationScore(content)[0] === 0);
+    if (requireVariety && !typeVaried.length) return null;
+    const choices = requireVariety ? typeVaried : eligible;
+    let selected = choices[0];
+    let selectedScore = variationScore(selected.content);
+    for (const entry of choices.slice(1)) {
+      const score = variationScore(entry.content);
+      if (score[0] < selectedScore[0]
+        || (score[0] === selectedScore[0] && score[1] < selectedScore[1])
+        || (score[0] === selectedScore[0] && score[1] === selectedScore[1] && score[2] < selectedScore[2])) {
+        selected = entry;
+        selectedScore = score;
+      }
+    }
+    pool.splice(pool.indexOf(selected), 1);
+    return selected;
+  };
+
+  while (out.length < ranked.length) {
+    const position = out.length;
+    const explorationSlot = Math.floor((position + 1) * rate) > Math.floor(position * rate);
+    const preferredPool = explorationSlot ? explorationPool : rankingPool;
+    const otherPool = explorationSlot ? rankingPool : explorationPool;
+    const selected = (explorationSlot && takeBest(explorationPool, true))
+      || takeBest(rankingPool, true)
+      || takeBest(explorationPool, true)
+      || takeBest(preferredPool)
+      || takeBest(otherPool);
+    if (!selected) break;
+    out.push(selected.content);
+    if (explorationIds.has(selected.content.id)) exploratoryIds.push(selected.content.id);
+  }
+
+  return {
+    items: out,
+    details: out.map((content) => ({
+      ...(detailById.get(content.id) || { contentId: content.id }),
+      exploratory: explorationIds.has(content.id),
+    })),
+    exploratoryIds,
+  };
+}

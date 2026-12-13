@@ -63,6 +63,50 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
   };
 }
 
+/** Create/reuse the immutable V2 order and return one bounded cursor page. */
+export async function fetchFeedV2SnapshotPage({ sessionId, mode = 'for_you', filter = 'all', candidateIds = null, offset = 0, limit = 20 } = {}) {
+  if (!sessionId || !Number.isInteger(offset) || offset < 0 || offset > 200 || !Number.isInteger(limit) || limit < 1 || limit > 20) {
+    throw new Error('Invalid feed snapshot page request.');
+  }
+  if (mode !== 'for_you' || filter !== 'all') throw new Error('Unsupported feed snapshot scope.');
+  if (candidateIds !== null && !Array.isArray(candidateIds)) throw new Error('Invalid feed snapshot candidate order.');
+  if (DEMO) {
+    const start = Math.max(0, offset);
+    const contentIds = demoContent.slice(start, start + Math.min(20, limit)).map((content) => content.id);
+    const nextOffset = start + contentIds.length;
+    return { contentIds, total: demoContent.length, nextOffset, hasMore: nextOffset < demoContent.length };
+  }
+  if (!Array.isArray(candidateIds) && offset === 0) throw new Error('Feed snapshot requires an initial candidate order.');
+  if (candidateIds && candidateIds.length > 200) throw new Error('Feed snapshot candidate limit exceeded.');
+  const { data, error } = await supabase.rpc('xera1_get_feed_v2_page', {
+    p_session_id: sessionId,
+    p_feed_mode: mode,
+    p_filter: filter,
+    p_candidate_ids: candidateIds,
+    p_offset: offset,
+    p_limit: limit,
+  });
+  if (error) throw error;
+  const result = Array.isArray(data) ? data[0] : data;
+  if (!result || !Array.isArray(result.content_ids)) throw new Error('Invalid feed snapshot response.');
+  return {
+    contentIds: result.content_ids.filter((id) => typeof id === 'string'),
+    total: Math.max(0, Number(result.total) || 0),
+    nextOffset: Math.max(0, Number(result.next_offset) || 0),
+    hasMore: result.has_more === true,
+  };
+}
+
+/** Fetch a page's card data in one query, then restore snapshot order. */
+export async function fetchFeedByIds(ids) {
+  const uniqueIds = [...new Set((ids || []).filter(Boolean))].slice(0, 20);
+  if (!uniqueIds.length) return [];
+  if (DEMO) return uniqueIds.map((id) => demoContent.find((content) => content.id === id)).filter(Boolean);
+  const rows = await fetchFeed({ ids: uniqueIds, limit: uniqueIds.length });
+  const byId = new Map(rows.map((content) => [content.id, content]));
+  return uniqueIds.map((id) => byId.get(id)).filter(Boolean);
+}
+
 /** Nombre de preuves publiées après `since` (bandeau « nouvelles preuves »). */
 export async function countNewer(since) {
   if (DEMO || !since) return 0;

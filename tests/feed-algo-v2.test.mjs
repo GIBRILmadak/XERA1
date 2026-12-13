@@ -8,6 +8,7 @@ import {
   getFeedInterestSeeds,
   loadPrefs,
   mergeFeedCandidates,
+  distributeFeed,
   rankFeedDetailed,
   recordInteraction,
 } from '../client/src/services/feedAlgo.js';
@@ -92,17 +93,18 @@ test('uses a deterministic 72-hour freshness half-life and preserves Fata and pl
 });
 
 test('personalizes by positive interests and lowers a quickly skipped post', () => {
-  const now = Date.now();
+  const personalizationViewer = 'personalization-test';
+  const now = Date.now() + 5000;
   const preferred = { ...post, id: 'preferred', created_at: new Date(now).toISOString() };
   const other = { ...preferred, id: 'other', user_id: 'author-2', type: 'text', state: 'pause', tags: ['unrelated'] };
-  recordInteraction(viewer, preferred, 'bookmark', { eventId: 'rank-bookmark:preferred' });
-  const personalized = rankFeedDetailed([other, preferred], { user: { id: viewer }, now });
+  recordInteraction(personalizationViewer, preferred, 'bookmark', { eventId: 'rank-bookmark:preferred' });
+  const personalized = rankFeedDetailed([other, preferred], { user: { id: personalizationViewer }, now });
   assert.equal(personalized.items[0].id, 'preferred');
   const ordinaryScore = personalized.details.find((detail) => detail.contentId === 'preferred').finalScore;
 
   const skipped = { ...preferred, id: 'skipped' };
-  recordInteraction(viewer, skipped, 'quick_skip', { eventId: 'rank-skip:skipped' });
-  const withNegative = rankFeedDetailed([preferred, skipped], { user: { id: viewer }, now });
+  recordInteraction(personalizationViewer, skipped, 'quick_skip', { eventId: 'rank-skip:skipped' });
+  const withNegative = rankFeedDetailed([preferred, skipped], { user: { id: personalizationViewer }, now });
   const skippedDetail = withNegative.details.find((detail) => detail.contentId === 'skipped');
   const preferredDetail = withNegative.details.find((detail) => detail.contentId === 'preferred');
   assert.ok(skippedDetail.penalties > preferredDetail.penalties);
@@ -133,6 +135,56 @@ test('handles invalid and absent content fields with finite normalized score det
   }
 });
 
+test('distribution is stable per session and exposes a deterministic 15 percent exploration set', () => {
+  const candidates = Array.from({ length: 100 }, (_, index) => ({
+    id: `explore-${index}`,
+    user_id: `author-${index}`,
+    type: index % 2 ? 'video' : 'image',
+  }));
+  const details = candidates.map((content, index) => ({ contentId: content.id, finalScore: 100 - index }));
+  const first = distributeFeed(candidates, details, { sessionId: 'session-a' });
+  const repeat = distributeFeed(candidates, details, { sessionId: 'session-a' });
+  const otherSession = distributeFeed(candidates, details, { sessionId: 'session-b' });
+
+  assert.deepEqual(first.items.map((content) => content.id), repeat.items.map((content) => content.id));
+  assert.deepEqual(first.exploratoryIds, repeat.exploratoryIds);
+  assert.equal(first.exploratoryIds.length, 15);
+  assert.notDeepEqual(first.exploratoryIds, otherSession.exploratoryIds);
+  assert.equal(first.details.filter((detail) => detail.exploratory).length, 15);
+});
+
+test('distribution caps every rolling ten-card window at two posts per author and avoids long type runs', () => {
+  const candidates = Array.from({ length: 80 }, (_, index) => ({
+    id: `post-${index}`,
+    user_id: `author-${index}`,
+    type: ['video', 'image', 'text'][Math.floor(index / 4) % 3],
+    state: ['success', 'pause', 'failure'][Math.floor(index / 8) % 3],
+    arc_id: `arc-${Math.floor(index / 12) % 3}`,
+  }));
+  const distributed = distributeFeed(candidates, [], { sessionId: 'diverse-session' });
+
+  assert.equal(distributed.items.length, candidates.length);
+  const repeatedAuthors = Array.from({ length: 80 }, (_, index) => ({ id: `repeat-${index}`, user_id: `repeat-author-${index % 20}` }));
+  const authorLimited = distributeFeed(repeatedAuthors, [], { sessionId: 'author-cap-session' }).items;
+  assert.ok(authorLimited.length >= 10);
+  for (let index = 0; index + 10 <= authorLimited.length; index += 1) {
+    const counts = new Map();
+    for (const content of authorLimited.slice(index, index + 10)) {
+      counts.set(content.user_id, (counts.get(content.user_id) || 0) + 1);
+    }
+    assert.ok(Math.max(...counts.values()) <= 2);
+  }
+  let typeRun = 1;
+  let maxTypeRun = 1;
+  for (let index = 1; index < distributed.items.length; index += 1) {
+    typeRun = distributed.items[index - 1].type === distributed.items[index].type ? typeRun + 1 : 1;
+    maxTypeRun = Math.max(maxTypeRun, typeRun);
+  }
+  assert.ok(maxTypeRun < 4);
+  assert.ok(new Set(distributed.items.slice(0, 20).map((content) => content.state)).size > 1);
+  assert.ok(new Set(distributed.items.slice(0, 20).map((content) => content.arc_id)).size > 1);
+});
+
 test('event migration enforces auth identity, bounded batches, idempotency and 90-day retention', () => {
   const sql = fs.readFileSync(new URL('../sql/20261213100000_feed_v2_events.sql', import.meta.url), 'utf8');
   assert.match(sql, /v_viewer uuid := auth\.uid\(\)/i);
@@ -143,6 +195,9 @@ test('event migration enforces auth identity, bounded batches, idempotency and 9
   assert.match(sql, /ENABLE ROW LEVEL SECURITY/i);
   assert.match(sql, /FORCE ROW LEVEL SECURITY/i);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.xera1_record_feed_events_v2\(jsonb\) TO authenticated/i);
+  assert.match(sql, /SECURITY DEFINER/i);
+  assert.doesNotMatch(sql, /GRANT SELECT, INSERT ON TABLE public\.feed_v2_events TO authenticated/i);
+  assert.match(sql, /c\.user_id = v_viewer/i);
 });
 
 test('event migration has a matching rollback that drops only its own objects', () => {
@@ -150,4 +205,26 @@ test('event migration has a matching rollback that drops only its own objects', 
   assert.match(sql, /DROP FUNCTION IF EXISTS public\.xera1_purge_feed_events_v2/i);
   assert.match(sql, /DROP FUNCTION IF EXISTS public\.xera1_record_feed_events_v2/i);
   assert.match(sql, /DROP TABLE IF EXISTS public\.feed_v2_events/i);
+});
+
+test('snapshot migration isolates immutable orders by authenticated viewer and paginates in saved order', () => {
+  const sql = fs.readFileSync(new URL('../sql/20261213110000_feed_v2_snapshots.sql', import.meta.url), 'utf8');
+  assert.match(sql, /SECURITY INVOKER/i);
+  assert.match(sql, /auth\.uid\(\)/i);
+  assert.match(sql, /UNIQUE \(viewer_id, session_id, feed_mode, filter_key\)/i);
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/i);
+  assert.match(sql, /FORCE ROW LEVEL SECURITY/i);
+  assert.match(sql, /USING \(viewer_id = auth\.uid\(\)\)/i);
+  assert.match(sql, /WITH ORDINALITY/i);
+  assert.match(sql, /v_snapshot\.content_ids\[p_offset \+ 1:v_page_end\]/i);
+  assert.match(sql, /expires_at <= now\(\)/i);
+  assert.match(sql, /cardinality\(p_candidate_ids\) > 200/i);
+  assert.match(sql, /p_limit < 1 OR p_limit > 20/i);
+  assert.match(sql, /feed_v2_snapshots_rate_limit/i);
+  assert.match(sql, /v_recent_creations >= 10 OR v_existing_snapshots >= 100/i);
+  assert.match(sql, /GRANT INSERT \(viewer_id, session_id, feed_mode, filter_key, content_ids\)/i);
+
+  const rollback = fs.readFileSync(new URL('../sql/20261213110000_feed_v2_snapshots.down.sql', import.meta.url), 'utf8');
+  assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_get_feed_v2_page/i);
+  assert.match(rollback, /DROP TABLE IF EXISTS public\.feed_v2_snapshots/i);
 });
