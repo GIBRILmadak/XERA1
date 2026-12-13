@@ -172,30 +172,63 @@ function ValidateSheet({ open, onClose, arc, proofs, isOwner, onDone }) {
   );
 }
 
-function FindInSubmissionSheet({ open, onClose, arc, submission, onSubmitted }) {
+const PARTNER_SHARE_FIELDS = [
+  ['project_core', 'Informations principales du projet', 'Titre, objectif et description. Indispensable au partage.'],
+  ['project_progress', 'Progression et jalons XERA1', 'Statut, étape, jalons et date de mise à jour.'],
+  ['project_media', 'Image de couverture', 'Couverture publique du projet.'],
+  ['creator_profile', 'Mon profil public XERA1', 'Nom public, avatar et lien vers mon profil.'],
+  ['creator_message', 'Message pour ce partenaire', 'Un message facultatif que vous écrivez pour cette transmission.'],
+];
+
+function PartnerSharingSheet({ open, onClose, arc, partners, onSubmitted }) {
   const { toast } = useUi();
+  const [partner, setPartner] = useState(null);
   const [note, setNote] = useState('');
+  const [sharedFields, setSharedFields] = useState(['project_core']);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     if (open) {
-      setNote(submission?.creator_note || '');
+      setPartner(null);
+      setNote('');
+      setSharedFields(['project_core']);
       setAcknowledged(false);
     }
-  }, [open, submission]);
+  }, [open, arc?.id]);
+
   if (!open) return null;
+
+  function choosePartner(item) {
+    const allowed = item.requested_data_fields || ['project_core'];
+    setPartner(item);
+    setNote(item.submission?.creator_note || '');
+    setSharedFields(['project_core', ...(item.submission?.shared_fields || []).filter((field) => allowed.includes(field) && field !== 'project_core')]);
+    setAcknowledged(false);
+  }
+
+  function toggleField(field, checked) {
+    setSharedFields((current) => field === 'project_core' ? current
+      : checked ? [...new Set([...current, field])] : current.filter((item) => item !== field));
+  }
 
   async function submit(event) {
     event.preventDefault();
-    if (!acknowledged) return;
+    if (!partner || !acknowledged) return;
     setBusy(true);
     try {
       const response = await apiFetch('/api/partner-submissions', {
         method: 'POST',
-        body: { project_id: arc.id, note: note.trim() },
+        body: {
+          project_id: arc.id,
+          integration_slug: partner.integration_slug,
+          shared_fields: sharedFields,
+          consent_version: partner.consent_version,
+          note: sharedFields.includes('creator_message') ? note.trim() : '',
+        },
       });
-      onSubmitted(response.submission);
-      toast('success', 'Projet transmis', 'FindInRDC pourra examiner ce projet et décider de sa publication.');
+      onSubmitted(partner.integration_slug, response.submission);
+      toast('success', 'Projet transmis', 'Votre partage avec ' + partner.name + ' et la version du consentement sont enregistrés.');
       onClose();
     } catch (error) {
       toast('error', 'Transmission impossible', error.message);
@@ -204,37 +237,74 @@ function FindInSubmissionSheet({ open, onClose, arc, submission, onSubmitted }) 
     }
   }
 
+  const visiblePartners = partners.filter((item) => item.available || item.submission);
   return (
-    <Sheet open={open} onClose={onClose} title="Transmettre à FindInRDC">
-      <form className="stack" onSubmit={submit}>
-        <div className="card card--pad stack" style={{ gap: 8 }}>
-          <div className="row"><Badge icon="handshake">Partenariat XERA1 × FindInRDC</Badge></div>
-          <p style={{ margin: 0 }}>FindInRDC pourra examiner <strong>{arc.title}</strong> et décider de le publier. Un projet encore en développement peut aussi être présenté pour recevoir du soutien.</p>
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>La décision de publication appartient à FindInRDC. XERA1 reste la référence pour l’avancement et les preuves de construction. Le statut de ton projet dans XERA1 ne change pas.</p>
+    <Sheet open={open} onClose={onClose} title={partner ? 'Partager avec ' + partner.name : 'Partenaires XERA1'}>
+      {!partner ? (
+        <div className="stack">
+          <p className="muted" style={{ marginTop: 0 }}>Choisissez à qui transmettre « {arc.title} ». Chaque partenaire indique sa finalité, sa politique de confidentialité et les données qu’il demande.</p>
+          {visiblePartners.length === 0 ? <EmptyState art="verified" title="Aucun partenaire disponible" text="Aucun partenaire n’accepte actuellement les projets transmis par les créateurs." /> : visiblePartners.map((item) => (
+            <article key={item.integration_slug} className="card card--pad stack" style={{ gap: 10 }}>
+              <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
+                {item.logo_url ? <img src={item.logo_url} alt="" width="44" height="44" loading="lazy" referrerPolicy="no-referrer" style={{ objectFit: 'contain', borderRadius: 10 }} /> : <span className="lead-icon"><Icon name="handshake" /></span>}
+                <div className="stack grow" style={{ gap: 4 }}>
+                  <strong>{item.name}</strong>
+                  {item.website_url && <a href={item.website_url} target="_blank" rel="noreferrer">Site officiel</a>}
+                  <span className="muted" style={{ fontSize: 13 }}>{item.sharing_purpose || item.description || 'Partenaire de l’écosystème XERA1.'}</span>
+                </div>
+                {item.submission && <Badge icon="history">{PARTNER_SUBMISSION_STATUS[item.submission.status]?.[0] || item.submission.status}</Badge>}
+              </div>
+              {item.available ? <Button variant="primary" icon="send" onClick={() => choosePartner(item)}>{item.submission ? 'Relire et renvoyer' : 'Choisir et voir le consentement'}</Button> : <span className="muted" style={{ fontSize: 13 }}>Ce partenaire n’accepte plus de nouvelles transmissions.</span>}
+            </article>
+          ))}
         </div>
-        <label className="field">
-          <span>Message pour l’équipe FindInRDC <span className="muted">(facultatif)</span></span>
-          <textarea className="textarea" rows={4} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Présente le contexte, le public visé ou ce que tu aimerais voir mis en avant." />
-        </label>
-        <label className="row card card--pad" style={{ alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
-          <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-          <span className="muted" style={{ fontSize: 13 }}>J’autorise le partage avec FindInRDC du titre, de la description, de l’objectif, de l’état d’avancement, des jalons, de l’image publique de ce projet et du message facultatif ci-dessus pour son examen éditorial.</span>
-        </label>
-        <Button type="submit" variant="primary" icon="send" loading={busy} disabled={!acknowledged}>
-          {submission ? 'Renvoyer le projet' : 'Transmettre mon projet'}
-        </Button>
-      </form>
+      ) : (
+        <form className="stack" onSubmit={submit}>
+          <Button type="button" variant="ghost" icon="arrow_back" onClick={() => setPartner(null)}>Retour aux partenaires</Button>
+          <div className="card card--pad stack" style={{ gap: 8 }}>
+            <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+              {partner.logo_url && <img src={partner.logo_url} alt="" width="40" height="40" loading="lazy" referrerPolicy="no-referrer" style={{ objectFit: 'contain', borderRadius: 8 }} />}
+              <Badge icon="handshake">{partner.name} · consentement v{partner.consent_version}</Badge>
+            </div>
+            <p style={{ margin: 0 }}>Vous allez transmettre <strong>{arc.title}</strong>.</p>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>{partner.sharing_purpose || partner.description || 'Le partenaire examinera les informations que vous sélectionnez.'}</p>
+            {partner.privacy_policy_url && <a href={partner.privacy_policy_url} target="_blank" rel="noreferrer">Lire la politique de confidentialité de {partner.name}</a>}
+          </div>
+          <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: 8 }}>
+            <legend style={{ fontWeight: 700, marginBottom: 8 }}>Choisissez précisément les données transmises</legend>
+            {PARTNER_SHARE_FIELDS.filter(([field]) => (partner.requested_data_fields || []).includes(field)).map(([field, label, description]) => (
+              <label key={field} className="row card card--pad" style={{ alignItems: 'flex-start', gap: 10, cursor: field === 'project_core' ? 'default' : 'pointer' }}>
+                <input type="checkbox" checked={sharedFields.includes(field)} disabled={field === 'project_core'} onChange={(event) => toggleField(field, event.target.checked)} />
+                <span className="stack grow" style={{ gap: 3 }}><strong>{label}{field === 'project_core' ? ' · toujours transmis' : ''}</strong><span className="muted" style={{ fontSize: 13 }}>{description}</span></span>
+              </label>
+            ))}
+          </fieldset>
+          {sharedFields.includes('creator_message') && <label className="field"><span>Message pour {partner.name} <span className="muted">(facultatif)</span></span><textarea className="textarea" rows={4} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ajoutez un contexte utile pour cette transmission." /></label>}
+          <div className="card card--pad row" style={{ alignItems: 'center', gap: 10 }}>
+            <img src="https://xera1.xyz/icons/logo.png" alt="Logo XERA1" width="32" height="32" style={{ objectFit: 'contain' }} />
+            <span className="muted" style={{ fontSize: 13 }}>Le partenaire est informé que ce projet provient de XERA1. La réponse de l’API fournit notre nom, logo et lien d’attribution.</span>
+          </div>
+          <label className="row card card--pad" style={{ alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+            <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} required />
+            <span className="muted" style={{ fontSize: 13 }}>J’autorise {partner.name} à traiter les champs sélectionnés ci-dessus pour la finalité indiquée. J’ai consulté sa politique de confidentialité. Je peux demander le retrait de cette transmission depuis XERA1.</span>
+          </label>
+          <Button type="submit" variant="primary" icon="send" loading={busy} disabled={!acknowledged || sharedFields.length === 0}>
+            {partner.submission ? 'Enregistrer mon nouveau consentement et renvoyer' : 'Transmettre mon projet'}
+          </Button>
+        </form>
+      )}
     </Sheet>
   );
 }
 
-const FINDIN_SUBMISSION_STATUS = {
-  submitted: ['Transmis à FindInRDC', 'schedule'],
+const PARTNER_SUBMISSION_STATUS = {
+  submitted: ['Transmis au partenaire', 'schedule'],
   under_review: ['En cours d’examen', 'rate_review'],
-  approved: ['Approuvé par FindInRDC', 'verified'],
+  approved: ['Approuvé', 'verified'],
   changes_requested: ['Modifications demandées', 'edit_note'],
-  rejected: ['Non retenu par FindInRDC', 'info'],
-  published: ['Publié par FindInRDC', 'public'],
+  rejected: ['Non retenu', 'info'],
+  published: ['Publié par le partenaire', 'public'],
+  withdrawal_requested: ['Retrait demandé au partenaire', 'hourglass_top'],
   withdrawn: ['Retiré', 'undo'],
 };
 
@@ -250,10 +320,9 @@ export default function ArcDetail() {
   const [collabStatus, setCollabStatus] = useState(null);
   const [collaborators, setCollaborators] = useState([]);
   const [collabBusy, setCollabBusy] = useState(false);
-  const [findinSubmission, setFindinSubmission] = useState(null);
-  const [findinAvailable, setFindinAvailable] = useState(false);
-  const [findinSheet, setFindinSheet] = useState(false);
-  const [findinBusy, setFindinBusy] = useState(false);
+  const [partnerDirectory, setPartnerDirectory] = useState([]);
+  const [partnerSheet, setPartnerSheet] = useState(false);
+  const [withdrawBusy, setWithdrawBusy] = useState('');
   const { toast } = useUi();
 
   const load = useCallback(async () => {
@@ -276,18 +345,11 @@ export default function ArcDetail() {
       setCollabStatus(status);
       setCollaborators(members);
       if (a && user?.id === a.user_id && !a.page_id) {
-        apiFetch(`/api/partner-submissions/${encodeURIComponent(a.id)}`)
-          .then((response) => {
-            setFindinAvailable(response.available === true);
-            setFindinSubmission(response.submission || null);
-          })
-          .catch(() => {
-            setFindinAvailable(false);
-            setFindinSubmission(null);
-          });
+        apiFetch(`/api/partner-submissions?project_id=${encodeURIComponent(a.id)}`)
+          .then((response) => setPartnerDirectory(response.partners || []))
+          .catch(() => setPartnerDirectory([]));
       } else {
-        setFindinAvailable(false);
-        setFindinSubmission(null);
+        setPartnerDirectory([]);
       }
     } catch (error) {
       setCollabStatus(null);
@@ -350,17 +412,17 @@ export default function ArcDetail() {
     }
   }
 
-  async function withdrawFindInSubmission() {
-    if (!window.confirm('Retirer cette transmission de FindInRDC ? Le statut de ton projet XERA1 ne changera pas.')) return;
-    setFindinBusy(true);
+  async function withdrawPartnerSubmission(partner) {
+    if (!window.confirm(`Demander à ${partner.name} le retrait des données partagées ? L’accès de ce partenaire à cette transmission sera immédiatement masqué par l’API XERA1.`)) return;
+    setWithdrawBusy(partner.integration_slug);
     try {
-      const response = await apiFetch(`/api/partner-submissions/${encodeURIComponent(arc.id)}/withdraw`, { method: 'POST' });
-      setFindinSubmission(response.submission);
-      toast('success', 'Transmission retirée');
+      const response = await apiFetch(`/api/partner-submissions/${encodeURIComponent(partner.integration_slug)}/${encodeURIComponent(arc.id)}/withdraw`, { method: 'POST' });
+      setPartnerDirectory((items) => items.map((item) => item.integration_slug === partner.integration_slug ? { ...item, submission: response.submission } : item));
+      toast('success', 'Demande de retrait envoyée', 'Le partenaire doit supprimer les copies conservées de son côté.');
     } catch (error) {
       toast('error', 'Retrait impossible', error.message);
     } finally {
-      setFindinBusy(false);
+      setWithdrawBusy('');
     }
   }
 
@@ -373,8 +435,8 @@ export default function ArcDetail() {
           (isOwner || isCollaborator) && (
             <>
               {canContribute && <IconLink to={`/creer/preuve?arc=${arc.id}`} icon="add_photo_alternate" label="Ajouter une preuve" />}
-              {isOwner && !arc.page_id && findinAvailable && (
-                <button className="icon-btn" onClick={() => setFindinSheet(true)} aria-label="Transmettre à FindInRDC" title="Transmettre à FindInRDC"><Icon name="send" /></button>
+              {isOwner && !arc.page_id && (
+                <button className="icon-btn" onClick={() => setPartnerSheet(true)} aria-label="Partager avec un partenaire" title="Partager avec un partenaire"><Icon name="send" /></button>
               )}
               {isOwner && <button className="icon-btn" onClick={() => setEditArc(true)} aria-label="Modifier le projet"><Icon name="edit" /></button>}
             </>
@@ -382,7 +444,7 @@ export default function ArcDetail() {
         }
       />
       {isOwner && <ArcEditSheet open={editArc} onClose={() => setEditArc(false)} arc={arc} onSaved={(saved) => setArc((a) => ({ ...a, ...saved }))} />}
-      {isOwner && findinAvailable && <FindInSubmissionSheet open={findinSheet} onClose={() => setFindinSheet(false)} arc={arc} submission={findinSubmission} onSubmitted={setFindinSubmission} />}
+      {isOwner && <PartnerSharingSheet open={partnerSheet} onClose={() => setPartnerSheet(false)} arc={arc} partners={partnerDirectory} onSubmitted={(slug, submission) => setPartnerDirectory((items) => items.map((item) => item.integration_slug === slug ? { ...item, submission } : item))} />}
       <main className="main">
         <section className="arc-hero">
           <div className="cover" onClick={() => arc.media_url && setViewer(arc.media_url)} role={arc.media_url ? 'button' : undefined} aria-label={arc.media_url ? 'Voir la couverture en grand' : undefined}>
@@ -407,19 +469,25 @@ export default function ArcDetail() {
 
         {arc.description && <p style={{ color: 'var(--text-2)', marginTop: 16, whiteSpace: 'pre-line' }}>{arc.description}</p>}
 
-        {isOwner && findinSubmission && (
-          <section className="card card--pad stack" style={{ gap: 8, marginTop: 16 }} aria-label="État de transmission FindInRDC">
-            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <strong className="row" style={{ gap: 8 }}><Icon name={FINDIN_SUBMISSION_STATUS[findinSubmission.status]?.[1] || 'handshake'} />{FINDIN_SUBMISSION_STATUS[findinSubmission.status]?.[0] || 'Transmission FindInRDC'}</strong>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                {['changes_requested', 'rejected', 'withdrawn'].includes(findinSubmission.status) && <Button size="sm" variant="primary" icon="send" onClick={() => setFindinSheet(true)}>Renvoyer</Button>}
-                {['submitted', 'under_review', 'changes_requested', 'approved'].includes(findinSubmission.status) && <Button size="sm" variant="ghost" className="btn--danger" icon="undo" loading={findinBusy} onClick={withdrawFindInSubmission}>Retirer</Button>}
+        {isOwner && partnerDirectory.filter((partner) => partner.submission).map((partner) => {
+          const submission = partner.submission;
+          const statusInfo = PARTNER_SUBMISSION_STATUS[submission.status];
+          return (
+            <section key={partner.integration_slug} className="card card--pad stack" style={{ gap: 8, marginTop: 16 }} aria-label={`Transmission à ${partner.name}`}>
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <strong className="row" style={{ gap: 8 }}><Icon name={statusInfo?.[1] || 'handshake'} />{partner.name} · {statusInfo?.[0] || submission.status}</strong>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  {partner.available && ['changes_requested', 'rejected', 'withdrawn'].includes(submission.status) && <Button size="sm" variant="primary" icon="send" onClick={() => setPartnerSheet(true)}>Renvoyer</Button>}
+                  {!['withdrawal_requested', 'withdrawn'].includes(submission.status) && <Button size="sm" variant="ghost" className="btn--danger" icon="undo" loading={withdrawBusy === partner.integration_slug} onClick={() => withdrawPartnerSubmission(partner)}>Demander le retrait</Button>}
+                </div>
               </div>
-            </div>
-            {findinSubmission.review_note && <p className="muted" style={{ margin: 0, whiteSpace: 'pre-line' }}>{findinSubmission.review_note}</p>}
-            {findinSubmission.external_reference && <span className="muted" style={{ fontSize: 12 }}>Référence FindInRDC : {findinSubmission.external_reference}</span>}
-          </section>
-        )}
+              <span className="muted" style={{ fontSize: 12 }}>Champs partagés : {(submission.shared_fields || ['project_core']).map((field) => PARTNER_SHARE_FIELDS.find(([key]) => key === field)?.[1] || field).join(' · ')} · consentement v{submission.consent_version || 'legacy'}</span>
+              {submission.consented_at && <span className="muted" style={{ fontSize: 12 }}>Accord enregistré le {new Date(submission.consented_at).toLocaleString('fr-FR')}</span>}
+              {submission.review_note && <p className="muted" style={{ margin: 0, whiteSpace: 'pre-line' }}>{submission.review_note}</p>}
+              {submission.external_reference && <span className="muted" style={{ fontSize: 12 }}>Référence du partenaire : {submission.external_reference}</span>}
+            </section>
+          );
+        })}
 
         {!isOwner && user && (
           <section className="card card--pad stack" aria-label="Collaboration" style={{ marginTop: 18 }}>
