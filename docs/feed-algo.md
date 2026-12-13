@@ -200,9 +200,12 @@ Read a fourteen-day aggregate after applying all migrations with:
 `SELECT public.xera1_feed_v2_metrics(now() - interval '14 days');`
 The longer window lets the seven-day publisher-return cohort mature.
 Run it in a trusted SQL editor context with the required function privilege.
-Event, snapshot, metric, and viewer-profile RPCs remain behind
-`VITE_FEED_ALGO_V2`; turning the flag on requires a frontend rebuild. Keep it
-unset (or anything other than the string `true`) for the legacy feed.
+The optional operator-only duration report is:
+`SELECT public.xera1_feed_v2_watch_metrics(now() - interval '14 days');`
+Event, snapshot, and viewer-profile RPC calls are made only by the
+`VITE_FEED_ALGO_V2` path; turning the flag on requires a frontend rebuild. Keep
+it unset (or anything other than the string `true`) for the legacy feed.
+Aggregate metric functions are operator-only and are not called by the client.
 
 The metrics scan uses the existing `created_at` event index. No additional
 index was added without live row counts and an `EXPLAIN (ANALYZE, BUFFERS)`.
@@ -282,13 +285,15 @@ configured. Their behavior is not changed by this implementation.
 2. `sql/20261213110000_feed_v2_snapshots.sql`
 3. `sql/20261213120000_feed_v2_metrics.sql`
 4. `sql/20261213130000_feed_v2_profile.sql`
+5. `sql/20261213140000_feed_v2_watch_metrics.sql` (optional; operator diagnostics)
 
 Roll back in reverse order after disabling the V2 flag:
 
-1. `sql/20261213130000_feed_v2_profile.down.sql`
-2. `sql/20261213120000_feed_v2_metrics.down.sql`
-3. `sql/20261213110000_feed_v2_snapshots.down.sql`
-4. `sql/20261213100000_feed_v2_events.down.sql`
+1. `sql/20261213140000_feed_v2_watch_metrics.down.sql`
+2. `sql/20261213130000_feed_v2_profile.down.sql`
+3. `sql/20261213120000_feed_v2_metrics.down.sql`
+4. `sql/20261213110000_feed_v2_snapshots.down.sql`
+5. `sql/20261213100000_feed_v2_events.down.sql`
 
 Do not apply any forward migration until its live-schema assumptions, RLS,
 function grants and purge schedule have been reviewed. Do not run rollback SQL
@@ -571,3 +576,25 @@ values), `npm.cmd --prefix client run lint` exited 0 (22 existing warnings),
 `npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; 547.07 kB main chunk
 warning), and `npm.cmd run eval:feed-v2` exited 0 with the metrics above. The
 full test run emitted the existing placeholder VAPID warning.
+
+## Performance follow-up — watch-time diagnostics
+
+The optional `xera1_feed_v2_watch_metrics(timestamptz)` function returns only
+aggregate visible/engaged counts, engaged-view duration total/average/median/p95,
+the engaged duration per visible event, five-second engaged views, and video
+completion/watch-duration aggregates. The input window is clamped to 90 days.
+It is `SECURITY DEFINER`, returns no viewer/content identifiers, and is
+executable only by `service_role`. It does not perform cohort assignment or
+prove watch-time causality; the durations are client-reported. Apply it after
+the event table migration if operator reporting is needed. Its down migration
+drops only this function.
+
+Watch-time diagnostics checks: the SQL contract test verifies the aggregate
+fields, retention clamp, service-role-only grant, and matching rollback. The
+SQL has not been executed against PostgreSQL, and no database migration was
+applied. The full `npm.cmd test` exited 0 (all suites passed; 25 feed algorithm
+tests plus one offline evaluation test), `npm.cmd --prefix client run lint`
+exited 0 (22 existing warnings), and `npm.cmd --prefix client run build` exited
+0 (Vite 8.2.1; 547.07 kB main chunk warning). `npm.cmd run eval:feed-v2` exited
+0 with NDCG@10 0.9533 and precision@10 1.00 on the synthetic fixture. The test
+run emitted the existing placeholder VAPID warning.

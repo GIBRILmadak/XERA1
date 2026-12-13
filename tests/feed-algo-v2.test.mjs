@@ -503,6 +503,24 @@ test('viewer profile RPC derives private cross-device features under caller RLS'
   assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_get_feed_v2_profile\(integer\)/i);
 });
 
+test('watch-time diagnostics are aggregate-only, bounded to 90 days, and service_role-only', () => {
+  const metrics = fs.readFileSync(new URL('../sql/20261213140000_feed_v2_watch_metrics.sql', import.meta.url), 'utf8');
+  assert.match(metrics, /RETURNS jsonb/i);
+  assert.match(metrics, /SECURITY DEFINER/i);
+  assert.match(metrics, /now\(\) - interval '90 days'/i);
+  assert.match(metrics, /engaged_duration_ms_per_visible/i);
+  assert.match(metrics, /engaged_duration_ms_p50/i);
+  assert.match(metrics, /engaged_duration_ms_p95/i);
+  assert.match(metrics, /video_completion_rate_avg/i);
+  assert.doesNotMatch(metrics, /e\.(viewer_id|content_id|target_user_id)/i);
+  assert.match(metrics, /GRANT EXECUTE ON FUNCTION public\.xera1_feed_v2_watch_metrics\(timestamptz\) TO service_role/i);
+  assert.match(metrics, /FROM PUBLIC, anon, authenticated/i);
+  assert.doesNotMatch(metrics, /GRANT EXECUTE ON FUNCTION public\.xera1_feed_v2_watch_metrics\(timestamptz\) TO authenticated/i);
+
+  const rollback = fs.readFileSync(new URL('../sql/20261213140000_feed_v2_watch_metrics.down.sql', import.meta.url), 'utf8');
+  assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_feed_v2_watch_metrics\(timestamptz\)/i);
+});
+
 test('the V2 loader invokes the legacy loader on failure and surfaces fallback errors', async () => {
   const failure = new Error('snapshot RPC unavailable');
   let loggedError = null;
