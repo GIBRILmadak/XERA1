@@ -17,6 +17,7 @@ import { loadBadgeSets } from '../services/badges';
 import { countNewer, feedPrefs, fetchActiveAds, fetchFeedByIds, fetchFeedPage, fetchFeedV2SnapshotPage, fetchForYouCandidates, fetchSavedContent, interleaveAds } from '../services/feed';
 import { FEED_ALGO_V2_ENABLED, getFeedEventId, getFeedSessionId, queueFeedEvent } from '../services/feedEvents';
 import { runFeedWithFallback } from '../services/feedFallback';
+import { readFeedScrollPosition, readFeedView, saveFeedScrollPosition, saveFeedView } from '../services/feedViewState';
 import { displayName } from '../lib/format';
 
 /** Filtres du fil. `ranked` : classé par l'algorithme XERA1 (sinon chronologique). */
@@ -56,7 +57,7 @@ export default function Home() {
   const { user: me, loading } = useAuth();
   if (loading) return <main className="main" aria-busy="true" />;
   if (!me) return <Landing />;
-  return <Feed />;
+  return <Feed key={me.id} />;
 }
 
 /** Bloc « Quoi de neuf ? » en tête du fil (façon LinkedIn, vocabulaire XERA1). */
@@ -94,23 +95,27 @@ function Feed() {
   const userId = user?.id;
   const { toast } = useUi();
   const unread = useUnread(user);
-  const [filter, setFilter] = useState('all');
-  const [items, setItems] = useState(null);
-  const [cursor, setCursor] = useState(null);
-  const [hasMore, setHasMore] = useState(false);
+  const initialView = useRef(readFeedView(userId)).current;
+  const canRestoreView = Array.isArray(initialView?.items) && FILTERS.some(({ key }) => key === initialView.filter);
+  const [filter, setFilter] = useState(canRestoreView ? initialView.filter : 'all');
+  const [items, setItems] = useState(canRestoreView ? initialView.items : null);
+  const [cursor, setCursor] = useState(canRestoreView ? initialView.cursor : null);
+  const [hasMore, setHasMore] = useState(canRestoreView ? initialView.hasMore : false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [encouraged, setEncouraged] = useState(new Set());
   const [ads, setAds] = useState([]);
   const [hiddenAds, setHiddenAds] = useState(new Set());
-  const [fresh, setFresh] = useState(0);
+  const [fresh, setFresh] = useState(canRestoreView ? initialView.fresh || 0 : 0);
   const [reload, setReload] = useState(0);
   const followed = useRef([]);
-  const feedSnapshot = useRef(null);
+  const feedSnapshot = useRef(canRestoreView ? initialView.snapshot || null : null);
   const v2Fallback = useRef(false);
   const previousFilter = useRef(filter);
+  const restoringView = useRef(canRestoreView ? initialView : null);
+  const viewReady = useRef(canRestoreView);
   const sentinel = useRef();
   const topRef = useRef();
-  const newestAt = useRef(null);
+  const newestAt = useRef(canRestoreView ? initialView.newestAt || null : null);
   const meta = FILTERS.find((f) => f.key === filter) || FILTERS[0];
 
   /** Retire du fil ce que l'utilisateur a masqué (preuves, auteurs). */
@@ -137,9 +142,43 @@ function Feed() {
     fetchActiveAds().then(setAds).catch(() => setAds([]));
   }, []);
 
+  useEffect(() => {
+    if (!restoringView.current) return undefined;
+    withEncouraged(restoringView.current.items);
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: readFeedScrollPosition(userId) });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [userId, withEncouraged]);
+
+  useEffect(() => {
+    const savePosition = () => saveFeedScrollPosition(userId, window.scrollY);
+    window.addEventListener('scroll', savePosition, { passive: true });
+    return () => {
+      savePosition();
+      window.removeEventListener('scroll', savePosition);
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!viewReady.current || !Array.isArray(items)) return;
+    saveFeedView(userId, {
+      filter,
+      items,
+      cursor,
+      hasMore,
+      snapshot: feedSnapshot.current,
+      fresh,
+      newestAt: newestAt.current,
+    });
+  }, [userId, filter, items, cursor, hasMore, fresh]);
+
   // Première page (à chaque filtre).
   useEffect(() => {
     let alive = true;
+    if (restoringView.current && restoringView.current.filter === filter && reload === 0) return undefined;
+    restoringView.current = null;
+    viewReady.current = false;
     if (previousFilter.current !== filter) {
       previousFilter.current = filter;
       v2Fallback.current = false;
@@ -238,6 +277,7 @@ function Feed() {
           list = visible(raw);
         }
         if (!alive) return;
+        viewReady.current = true;
         setItems(list);
         const timestamps = raw.map((content) => content.created_at).filter(Boolean);
         const oldest = timestamps.length ? timestamps.reduce((min, value) => (!min || value < min ? value : min), null) : null;
@@ -247,6 +287,7 @@ function Feed() {
         withEncouraged(list);
       } catch {
         if (alive) {
+          viewReady.current = true;
           setItems([]);
           toast('error', 'Fil indisponible', 'Vérifiez votre connexion puis réessayez.');
         }
