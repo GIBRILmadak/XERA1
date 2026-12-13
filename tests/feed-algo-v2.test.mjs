@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { runFeedWithFallback } from '../client/src/services/feedFallback.js';
+import { restoreSnapshotOrder } from '../client/src/services/feedOrder.js';
 import {
   FEED_RANKING_CONFIG,
   FATA_BOOST,
@@ -249,4 +251,60 @@ test('snapshot migration isolates immutable orders by authenticated viewer and p
   const rollback = fs.readFileSync(new URL('../sql/20261213110000_feed_v2_snapshots.down.sql', import.meta.url), 'utf8');
   assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_get_feed_v2_page/i);
   assert.match(rollback, /DROP TABLE IF EXISTS public\.feed_v2_snapshots/i);
+});
+
+test('measurement RPC returns bounded aggregate diagnostics to service_role only', () => {
+  const metrics = fs.readFileSync(new URL('../sql/20261213120000_feed_v2_metrics.sql', import.meta.url), 'utf8');
+  const events = fs.readFileSync(new URL('../sql/20261213100000_feed_v2_events.sql', import.meta.url), 'utf8');
+  const home = fs.readFileSync(new URL('../client/src/pages/Home.jsx', import.meta.url), 'utf8');
+
+  assert.match(metrics, /SECURITY DEFINER/i);
+  assert.match(metrics, /now\(\) - interval '90 days'/i);
+  assert.match(metrics, /GRANT EXECUTE ON FUNCTION public\.xera1_feed_v2_metrics\(timestamptz\) TO service_role/i);
+  assert.match(metrics, /REVOKE ALL ON FUNCTION public\.xera1_feed_v2_metrics\(timestamptz\) FROM PUBLIC, anon, authenticated/i);
+  assert.match(metrics, /delivered_authors/i);
+  assert.match(metrics, /new_content_delivered/i);
+  assert.match(metrics, /creators_returned_within_7d/i);
+  assert.match(metrics, /mutual_exchange_pairs_10plus/i);
+  assert.match(metrics, /near_rate_limit_minutes_100plus/i);
+  assert.match(events, /'candidate_fetch', 'snapshot_page',\s*'feed_load', 'feed_fallback'/i);
+  assert.match(home, /recordFeedTiming\(userId, sessionId, 'candidate_fetch'/i);
+  assert.match(home, /recordFeedTiming\(userId, snapshot\.sessionId, 'snapshot_page'/i);
+  assert.match(home, /recordFeedTiming\(userId, sessionId, 'feed_fallback'/i);
+
+  const rollback = fs.readFileSync(new URL('../sql/20261213120000_feed_v2_metrics.down.sql', import.meta.url), 'utf8');
+  assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_feed_v2_metrics\(timestamptz\)/i);
+});
+
+test('the V2 loader invokes the legacy loader on failure and surfaces fallback errors', async () => {
+  const failure = new Error('snapshot RPC unavailable');
+  let loggedError = null;
+  let legacyCalls = 0;
+  const result = await runFeedWithFallback(
+    async () => { throw failure; },
+    async () => { legacyCalls += 1; return ['recent-post']; },
+    (error) => { loggedError = error; },
+  );
+  assert.equal(result.usedFallback, true);
+  assert.deepEqual(result.value, ['recent-post']);
+  assert.equal(legacyCalls, 1);
+  assert.equal(loggedError, failure);
+
+  const primary = await runFeedWithFallback(async () => 'v2-page', async () => { throw new Error('must not run'); });
+  assert.equal(primary.usedFallback, false);
+  assert.equal(primary.value, 'v2-page');
+  await assert.rejects(runFeedWithFallback(async () => { throw failure; }, async () => { throw new Error('legacy unavailable'); }), /legacy unavailable/);
+});
+
+test('snapshot card fetching restores page order while tolerating content hidden by RLS', () => {
+  const pageOneIds = ['a', 'b'];
+  const pageTwoIds = ['c', 'd'];
+  const pageOneRows = [{ id: 'b' }, { id: 'a' }];
+  const pageTwoRows = [{ id: 'd' }, { id: 'c' }];
+  const combined = [
+    ...restoreSnapshotOrder(pageOneIds, pageOneRows),
+    ...restoreSnapshotOrder(pageTwoIds, pageTwoRows),
+  ];
+  assert.deepEqual(combined.map((content) => content.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(restoreSnapshotOrder(['a', 'hidden', 'a'], [{ id: 'a' }]).map((content) => content.id), ['a']);
 });

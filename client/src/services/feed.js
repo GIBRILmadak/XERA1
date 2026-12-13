@@ -6,6 +6,7 @@ import { supabase } from './supabase';
 import { DEMO, demoContent } from './demo';
 import { fetchFeed } from './data';
 import { getFeedInterestSeeds, getViewerRole, mergeFeedCandidates } from './feedAlgo';
+import { restoreSnapshotOrder } from './feedOrder';
 
 // ---------------------------------------------------------------- Pagination
 
@@ -101,10 +102,9 @@ export async function fetchFeedV2SnapshotPage({ sessionId, mode = 'for_you', fil
 export async function fetchFeedByIds(ids) {
   const uniqueIds = [...new Set((ids || []).filter(Boolean))].slice(0, 20);
   if (!uniqueIds.length) return [];
-  if (DEMO) return uniqueIds.map((id) => demoContent.find((content) => content.id === id)).filter(Boolean);
+  if (DEMO) return restoreSnapshotOrder(uniqueIds, demoContent);
   const rows = await fetchFeed({ ids: uniqueIds, limit: uniqueIds.length });
-  const byId = new Map(rows.map((content) => [content.id, content]));
-  return uniqueIds.map((id) => byId.get(id)).filter(Boolean);
+  return restoreSnapshotOrder(uniqueIds, rows);
 }
 
 /** Nombre de preuves publiées après `since` (bandeau « nouvelles preuves »). */

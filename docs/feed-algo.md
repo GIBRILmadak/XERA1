@@ -9,10 +9,10 @@ and applied manually. The application catches RPC failure and falls back to the
 legacy Supabase feed. No SQL in this repository is run automatically by the
 client or server.
 
-Phases 1–4 are implemented and committed. Phases 5–6 remain. The current
-verification uses synthetic tests and the repository's client lint/build; no
-database connection or SQL execution was used. Full tests need temporary dummy
-Supabase server env values because legacy tests import the server.
+Phases 1–6 are implemented and committed on `feed-algo-v2`. Verification uses
+synthetic tests and the repository's client lint/build; no database connection
+or SQL execution was used. Full tests need temporary dummy Supabase server env
+values because legacy tests import the server.
 
 The schema was not available from the implementation environment. Every
 database assumption below is based only on selects and RPC calls already in the
@@ -168,10 +168,53 @@ the existing placeholder VAPID warning remains. No PostgreSQL instance or
 `psql` is available, so migration behavior and rate checks remain unexecuted
 against a database.
 
-## Remaining implementation phase
+## Phase 6 measurement
 
-6. Measurement — count feed outcomes and operational errors behind the flag;
-   keep A/B activation off unless traffic is sufficient.
+With V2 enabled, the client emits bounded, idempotent timings for candidate
+fetches, snapshot pages (including card fetch), full initial feed loads, and
+fallbacks. Durations are browser-reported and therefore useful for aggregate
+monitoring, not authoritative server timings. No exception text, user IDs,
+search strings, or arbitrary metadata are included in these telemetry events.
+
+`xera1_feed_v2_metrics(p_since)` returns aggregate counts only and is executable
+by `service_role` only. Its window is clamped to the latest 90 days. It reports
+engaged views, video completion, encouragement/bookmark/follow changes, hides
+and reports, delivered authors, content published in the seven days before
+delivery, client latency percentiles, and fallback counts. `delivered_authors`
+counts distinct authors observed in delivered events; `new_content_delivered`
+is a publication-age proxy, not new-author exposure. The creator return metric
+counts publishers with any recorded activity within seven days of a publication
+in the matured cohort; it is a return proxy, not proof that a creator returned
+to publish again.
+
+Two abuse indicators are diagnostic aggregates: bidirectional pairs with at
+least five follow/encouragement events in each direction, and viewer-minute
+buckets with at least 100 accepted events. They do not reveal account IDs and
+do not trigger automatic suppression. Self-reported events can be fabricated;
+review the metrics with the live schema and enough traffic before setting any
+policy. No baseline/control assignment or A/B test is implemented, and no
+ranking gains are claimed.
+
+Read a fourteen-day aggregate after applying all migrations with:
+`SELECT public.xera1_feed_v2_metrics(now() - interval '14 days');`
+The longer window lets the seven-day publisher-return cohort mature.
+Run it in a trusted SQL editor context with the required function privilege.
+Event, snapshot, and metric RPCs remain behind `VITE_FEED_ALGO_V2`; turning the
+flag on requires a frontend rebuild. Keep it unset (or anything other than the
+string `true`) for the legacy feed.
+
+The metrics scan uses the existing `created_at` event index. No additional
+index was added without live row counts and an `EXPLAIN (ANALYZE, BUFFERS)`.
+The migration contract test checks grants and expected metric names, but it does
+not execute PostgreSQL.
+
+Phase 6 checks: `npm.cmd test` exited 0 (all suites passed; 16 feed tests,
+including legacy fallback and snapshot order),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1, 543.97 kB main
+chunk warning). The full test command used temporary dummy Supabase server
+values and printed the existing placeholder VAPID warning. No migration or
+remote database query was executed.
 
 ## Phase 2 candidate pool
 
@@ -233,13 +276,15 @@ configured. Their behavior is not changed by this implementation.
 
 1. `sql/20261213100000_feed_v2_events.sql`
 2. `sql/20261213110000_feed_v2_snapshots.sql`
+3. `sql/20261213120000_feed_v2_metrics.sql`
 
 Roll back in reverse order after disabling the V2 flag:
 
-1. `sql/20261213110000_feed_v2_snapshots.down.sql`
-2. `sql/20261213100000_feed_v2_events.down.sql`
+1. `sql/20261213120000_feed_v2_metrics.down.sql`
+2. `sql/20261213110000_feed_v2_snapshots.down.sql`
+3. `sql/20261213100000_feed_v2_events.down.sql`
 
-Do not apply either forward migration until its live-schema assumptions, RLS,
+Do not apply any forward migration until its live-schema assumptions, RLS,
 function grants and purge schedule have been reviewed. Do not run rollback SQL
 while a V2 client is active.
 
@@ -311,6 +356,17 @@ WHERE schemaname = 'public'
       'arc_milestone_validations'
   ])
 ORDER BY tablename, policyname;
+
+-- Table grants to roles (including authenticated, anon and service_role).
+SELECT grantee, table_name, privilege_type, is_grantable
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND table_name = ANY (ARRAY[
+      'content', 'followers', 'feedback_inbox', 'users', 'arcs',
+      'professional_pages', 'verified_badges', 'content_encouragements',
+      'arc_milestone_validations'
+  ])
+ORDER BY table_name, grantee, privilege_type;
 
 -- Installed function definitions, owners, SECURITY DEFINER state and ACLs.
 SELECT n.nspname AS schema_name, p.proname,

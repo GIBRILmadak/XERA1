@@ -15,6 +15,7 @@ const ALLOWED_EVENTS = new Set([
   'open_post', 'open_profile', 'open_arc', 'encouragement', 'encouragement_removed',
   'bookmark', 'bookmark_removed', 'share', 'follow', 'unfollow', 'search',
   'search_result_open', 'quick_skip', 'hide_post', 'hide_author', 'report',
+  'candidate_fetch', 'snapshot_page', 'feed_load', 'feed_fallback',
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const pending = [];

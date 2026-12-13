@@ -14,7 +14,8 @@ CREATE TABLE public.feed_v2_events (
         'open_post', 'open_profile', 'open_arc', 'encouragement',
         'encouragement_removed', 'bookmark', 'bookmark_removed', 'share',
         'follow', 'unfollow', 'search', 'search_result_open', 'quick_skip',
-        'hide_post', 'hide_author', 'report'
+        'hide_post', 'hide_author', 'report', 'candidate_fetch', 'snapshot_page',
+        'feed_load', 'feed_fallback'
     )),
     content_id uuid,
     target_user_id uuid,
@@ -31,6 +32,8 @@ CREATE TABLE public.feed_v2_events (
         ) AND content_id IS NOT NULL)
         OR (event_type IN ('open_profile', 'follow', 'unfollow', 'hide_author')
             AND target_user_id IS NOT NULL)
+        OR (event_type IN ('candidate_fetch', 'snapshot_page', 'feed_load', 'feed_fallback')
+            AND duration_ms IS NOT NULL)
         OR event_type = 'search'
     )
 );
@@ -93,7 +96,8 @@ BEGIN
                 'open_post', 'open_profile', 'open_arc', 'encouragement',
                 'encouragement_removed', 'bookmark', 'bookmark_removed', 'share',
                 'follow', 'unfollow', 'search', 'search_result_open', 'quick_skip',
-                'hide_post', 'hide_author', 'report'
+                'hide_post', 'hide_author', 'report', 'candidate_fetch', 'snapshot_page',
+                'feed_load', 'feed_fallback'
            )
            OR coalesce(item->>'event_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
            OR coalesce(item->>'session_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
