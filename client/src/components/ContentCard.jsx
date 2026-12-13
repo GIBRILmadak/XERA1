@@ -16,6 +16,7 @@ import { useMyPages } from '../hooks/useMyPages';
 import MediaViewer from './MediaViewer';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
+import { getFeedEventId, getFeedSessionId, queueFeedEvent } from '../services/feedEvents';
 import { useBadgeSets } from './Badges';
 import LinkifiedText from './LinkifiedText';
 
@@ -33,8 +34,11 @@ export function StateBadge({ state }) {
 const STATE_TAG = { success: '#Victoire', failure: '#Bloqué', pause: '#Pause' };
 
 /** Vidéo du fil : se lance en muet quand elle est visible, se met en pause sinon. */
-function FeedVideo({ src, poster, onOpen }) {
+function FeedVideo({ src, poster, onOpen, onPlaybackEvent }) {
   const ref = useRef();
+  const lastTime = useRef(0);
+  const completedCycle = useRef(false);
+  const cycle = useRef(0);
   const [muted, setMuted] = useState(true);
   useEffect(() => {
     const v = ref.current;
@@ -51,7 +55,33 @@ function FeedVideo({ src, poster, onOpen }) {
   }, []);
   return (
     <div className="post-video">
-      <video ref={ref} src={src} poster={poster || undefined} muted={muted} loop playsInline preload="metadata" controls={!muted} onClick={(e) => e.stopPropagation()} />
+      <video
+        ref={ref}
+        src={src}
+        poster={poster || undefined}
+        muted={muted}
+        loop
+        playsInline
+        preload="metadata"
+        controls={!muted}
+        onClick={(e) => e.stopPropagation()}
+        onTimeUpdate={(event) => {
+          const video = event.currentTarget;
+          const duration = Number(video.duration);
+          const current = Number(video.currentTime);
+          if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(current)) return;
+          if (current + 0.5 < lastTime.current) {
+            cycle.current += 1;
+            completedCycle.current = false;
+            onPlaybackEvent?.('video_replay', { duration_ms: Math.round(duration * 1000), completion_rate: 0, cycle: cycle.current });
+          }
+          if (!completedCycle.current && current / duration >= 0.9) {
+            completedCycle.current = true;
+            onPlaybackEvent?.('video_completion', { duration_ms: Math.round(current * 1000), completion_rate: Math.min(1, current / duration), cycle: cycle.current });
+          }
+          lastTime.current = current;
+        }}
+      />
       <button type="button" className="post-video-sound" onClick={(e) => (e.stopPropagation(), setMuted((m) => !m))} aria-label={muted ? 'Activer le son' : 'Couper le son'}>
         <Icon name={muted ? 'volume_off' : 'volume_up'} size={18} />
       </button>
@@ -69,6 +99,7 @@ function FeedVideo({ src, poster, onOpen }) {
  */
 export default function ContentCard({ content, encouraged, milestone, index = 0, allowValidation = false, onHide }) {
   const { user } = useAuth();
+  const feedSessionId = user?.id ? getFeedSessionId(user.id) : null;
   const { toast } = useUi();
   const badgeSets = useBadgeSets();
   const navigate = useNavigate();
@@ -208,19 +239,54 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   const cardRef = useRef();
   const url = `${PUBLIC_SITE}/share/${content.id}`;
 
-  // Vue prolongée (60 % visible pendant 1,5 s) : signal « view » pour l'algorithme.
+  // Distingue la visibilité initiale, la vue engagée et le passage rapide.
   useEffect(() => {
     if (!user || !cardRef.current || !('IntersectionObserver' in window)) return undefined;
     let timer;
+    let visibleAt = null;
+    let engaged = false;
+    const sessionId = getFeedSessionId(user.id);
     const io = new IntersectionObserver(
       ([e]) => {
-        clearTimeout(timer);
-        if (e.isIntersecting) {
+        if (e.isIntersecting && visibleAt === null) {
+          visibleAt = Date.now();
+          queueFeedEvent(user.id, {
+            event_id: getFeedEventId(user.id, sessionId, 'visible', content.id),
+            session_id: sessionId,
+            event_type: 'visible',
+            content_id: content.id,
+            target_user_id: content.user_id,
+          });
           timer = setTimeout(() => {
+            engaged = true;
             countView(content.id);
-            recordInteraction(user.id, content, 'view');
-            io.disconnect();
+            const eventId = getFeedEventId(user.id, sessionId, 'engaged_view', content.id);
+            recordInteraction(user.id, content, 'view', { eventId });
+            queueFeedEvent(user.id, {
+              event_id: eventId,
+              session_id: sessionId,
+              event_type: 'engaged_view',
+              content_id: content.id,
+              target_user_id: content.user_id,
+              duration_ms: Date.now() - visibleAt,
+            });
           }, 1500);
+        } else if (!e.isIntersecting && visibleAt !== null) {
+          clearTimeout(timer);
+          const duration = Date.now() - visibleAt;
+          if (!engaged && duration >= 250) {
+            const eventId = getFeedEventId(user.id, sessionId, 'quick_skip', content.id);
+            recordInteraction(user.id, content, 'quick_skip', { eventId });
+            queueFeedEvent(user.id, {
+              event_id: eventId,
+              session_id: sessionId,
+              event_type: 'quick_skip',
+              content_id: content.id,
+              target_user_id: content.user_id,
+              duration_ms: duration,
+            });
+          }
+          visibleAt = null;
         }
       },
       { threshold: 0.6 },
@@ -241,7 +307,6 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     if (busyEnc) return;
     const next = force ?? !on;
     if (next === on) return;
-    if (next) recordInteraction(user.id, content, 'like');
     setOn(next);
     setCount((c) => Math.max(0, c + (next ? 1 : -1)));
     setBusyEnc(true);
@@ -252,6 +317,14 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         setOn(res.encouraged);
         setCount(res.count);
       }
+      const actual = res ? res.encouraged : next;
+      const eventId = `encouragement:${content.id}`;
+      recordInteraction(user.id, content, actual ? 'like' : 'unlike', { eventId, reverseEventId: eventId });
+      queueFeedEvent(user.id, {
+        event_type: actual ? 'encouragement' : 'encouragement_removed',
+        content_id: content.id,
+        target_user_id: content.user_id,
+      });
     } catch {
       setOn(!next);
       setCount((c) => Math.max(0, c + (next ? -1 : 1)));
@@ -282,6 +355,9 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         await navigator.clipboard.writeText(url);
         toast('success', 'Lien copié');
       }
+      const today = new Date().toISOString().slice(0, 10);
+      recordInteraction(user?.id, content, 'share', { eventId: `share:${content.id}:${today}` });
+      queueFeedEvent(user?.id, { event_type: 'share', content_id: content.id, target_user_id: content.user_id });
     } catch {
       /* partage annulé */
     }
@@ -290,6 +366,9 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     setMenu(false);
     try {
       await navigator.clipboard.writeText(url);
+      const today = new Date().toISOString().slice(0, 10);
+      recordInteraction(user?.id, content, 'share', { eventId: `share:${content.id}:${today}` });
+      queueFeedEvent(user?.id, { event_type: 'share', content_id: content.id, target_user_id: content.user_id });
       toast('success', 'Lien copié');
     } catch {
       toast('error', 'Copie impossible', url);
@@ -299,12 +378,18 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     setMenu(false);
     const now = feedPrefs.toggle(user?.id, 'saved', content.id);
     setSaved(now);
+    const eventId = `bookmark:${content.id}`;
+    recordInteraction(user?.id, content, now ? 'bookmark' : 'unbookmark', { eventId, reverseEventId: eventId });
+    queueFeedEvent(user?.id, { event_type: now ? 'bookmark' : 'bookmark_removed', content_id: content.id, target_user_id: content.user_id });
     toast('success', now ? 'Preuve enregistrée' : 'Retirée des enregistrements', now ? 'Retrouvez-la dans le filtre « Enregistrés ».' : undefined);
   }
   function hidePost() {
     setMenu(false);
     feedPrefs.toggle(user?.id, 'hidden', content.id);
-    if (user) recordInteraction(user.id, content, 'dislike');
+    if (user) {
+      recordInteraction(user.id, content, 'hide_post', { eventId: `hide-post:${content.id}` });
+      queueFeedEvent(user.id, { event_type: 'hide_post', content_id: content.id, target_user_id: content.user_id });
+    }
     gone('hidden');
     toast('success', 'Publication masquée', 'Vous ne la verrez plus dans votre fil.');
   }
@@ -312,8 +397,9 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     setMenu(false);
     feedPrefs.toggle(user?.id, 'muted', content.user_id);
     if (user) {
-      recordInteraction(user.id, content, 'dislike');
-      recordInteraction(user.id, content, 'dislike');
+      const authorContent = { ...content, id: content.user_id };
+      recordInteraction(user.id, authorContent, 'hide_author', { eventId: `hide-author:${content.user_id}` });
+      queueFeedEvent(user.id, { event_type: 'hide_author', target_user_id: content.user_id });
     }
     gone('muted');
     toast('success', `${authorName} masqué`, 'Ses preuves n’apparaîtront plus dans votre fil.');
@@ -322,7 +408,11 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     e.preventDefault();
     try {
       await reportContent({ userId: user.id, content, reason: reporting.reason, note: reporting.note.trim() });
+      if (!feedPrefs.hidden(user.id).has(content.id)) feedPrefs.toggle(user.id, 'hidden', content.id);
+      recordInteraction(user.id, content, 'hide_post', { eventId: `hide-post:${content.id}` });
+      queueFeedEvent(user.id, { event_type: 'report', content_id: content.id, target_user_id: content.user_id });
       setReporting(null);
+      gone('reported');
       toast('success', 'Signalement envoyé', 'L’équipe XERA1 va examiner cette publication.');
     } catch (err) {
       toast('error', 'Signalement impossible', err.message);
@@ -337,7 +427,12 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   return (
     <article ref={cardRef} className={`post card is-${content.state || 'pause'}${expanded ? ' is-expanded' : ''}`} style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
       <header className="post-head">
-        <Link to={authorLink} className="row grow" style={{ minWidth: 0 }}>
+        <Link to={authorLink} className="row grow" style={{ minWidth: 0 }} onClick={() => {
+          if (!user?.id || isPagePost) return;
+          const eventId = getFeedEventId(user.id, feedSessionId, 'open_profile', content.user_id);
+          recordInteraction(user.id, content, 'open', { eventId });
+          queueFeedEvent(user.id, { event_id: eventId, event_type: 'open_profile', content_id: content.id, target_user_id: content.user_id });
+        }}>
           <Avatar user={author} size={44} ring={on} />
           <div className="grow" style={{ minWidth: 0 }}>
             {isPagePost ? (
@@ -368,7 +463,11 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       <div className="post-statebar">
         <StateBadge state={content.state} />
         {arc?.title && (
-          <Link to={`/arc/${arc.id}`} className="post-arc">
+          <Link to={`/arc/${arc.id}`} className="post-arc" onClick={() => {
+            const eventId = user?.id && getFeedEventId(user.id, feedSessionId, 'open_arc', arc.id);
+            recordInteraction(user?.id, content, 'open', { eventId });
+            queueFeedEvent(user?.id, { event_id: eventId, event_type: 'open_arc', content_id: content.id, target_user_id: arc.user_id });
+          }}>
             <Icon name="flag" size={16} />
             <span>{arc.title}</span>
             <Icon name="chevron_right" size={16} />
@@ -431,7 +530,25 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
             <FeedVideo
               src={media}
               poster={content.metadata?.poster_url}
-              onOpen={() => setViewer({ src: media, type: 'video', poster: content.metadata?.poster_url || '' })}
+              onOpen={() => {
+                setViewer({ src: media, type: 'video', poster: content.metadata?.poster_url || '' });
+                const eventId = user?.id && getFeedEventId(user.id, feedSessionId, 'open_post', content.id);
+                queueFeedEvent(user?.id, { event_id: eventId, event_type: 'open_post', content_id: content.id, target_user_id: content.user_id });
+              }}
+              onPlaybackEvent={(eventType, metrics) => {
+                if (!user?.id) return;
+                const eventId = getFeedEventId(user.id, feedSessionId, eventType, `${content.id}:${metrics.cycle}`);
+                if (eventType === 'video_completion') recordInteraction(user.id, content, 'completion', { eventId });
+                queueFeedEvent(user.id, {
+                  event_id: eventId,
+                  event_type: eventType,
+                  idempotency_scope: `${content.id}:${metrics.cycle}`,
+                  content_id: content.id,
+                  target_user_id: content.user_id,
+                  duration_ms: metrics.duration_ms,
+                  completion_rate: metrics.completion_rate,
+                });
+              }}
             />
           ) : (
             gallery.slice(0, 4).map((src, i) => (

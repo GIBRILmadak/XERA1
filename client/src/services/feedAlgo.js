@@ -8,6 +8,21 @@
  */
 
 const PLAN_BOOST = { pro: 5, medium: 1.5, standard: 1.125 };
+export const FEED_SIGNAL_WEIGHTS = Object.freeze({
+  follow: 8,
+  bookmark: 6,
+  share: 6,
+  comment: 5,
+  open: 3,
+  completion: 2,
+  view: 2,
+  like: 1,
+  quick_skip: -2,
+  hide_post: -2,
+  hide_author: -2,
+  search_open: 3,
+});
+const INVERSE_ACTION = { unlike: 'like', unbookmark: 'bookmark', unfollow: 'follow', unhide_post: 'hide_post', unhide_author: 'hide_author' };
 
 const empty = () => ({ types: {}, states: {}, users: {}, tags: {}, queries: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0 });
 const key = (userId) => (userId ? `immersive_prefs_v1:${userId}` : 'immersive_prefs_v1:guest');
@@ -37,7 +52,10 @@ function pruneSeen(seen, max = 600) {
 
 function save(userId, prefs) {
   try {
-    localStorage.setItem(key(userId), JSON.stringify({ ...prefs, seen: pruneSeen(prefs.seen), lastInteractionTime: prefs.lastInteractionTime }));
+    const events = prefs.events || {};
+    const eventEntries = Object.entries(events).sort((a, b) => (a[1]?.at || 0) - (b[1]?.at || 0));
+    const boundedEvents = Object.fromEntries(eventEntries.slice(-600));
+    localStorage.setItem(key(userId), JSON.stringify({ ...prefs, events: boundedEvents, seen: pruneSeen(prefs.seen), lastInteractionTime: prefs.lastInteractionTime }));
   } catch {
     /* stockage indisponible : l'apprentissage reprendra plus tard */
   }
@@ -52,6 +70,19 @@ export function loadPrefs(userId) {
   } catch {
     return empty();
   }
+  for (const name of ['types', 'states', 'users', 'tags', 'queries']) {
+    const source = prefs[name] && typeof prefs[name] === 'object' && !Array.isArray(prefs[name]) ? prefs[name] : {};
+    prefs[name] = Object.fromEntries(Object.entries(source).filter(([, value]) =>
+      (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)),
+    ).map(([k, value]) => [k, Math.max(-100, Math.min(100, Number(value)))]));
+  }
+  prefs.seen = prefs.seen && typeof prefs.seen === 'object' && !Array.isArray(prefs.seen) ? prefs.seen : {};
+  const rawEvents = prefs.events && typeof prefs.events === 'object' && !Array.isArray(prefs.events) ? prefs.events : {};
+  prefs.events = Object.fromEntries(Object.entries(rawEvents).filter(([, event]) =>
+    event && typeof event === 'object' && Number.isFinite(Number(event.weight)) &&
+    event.dimensions && typeof event.dimensions === 'object' && Array.isArray(event.dimensions.tags),
+  ));
+  prefs.interactionCount = Math.max(0, Number(prefs.interactionCount) || 0);
   const now = Date.now();
   const elapsed = Math.max(0, now - (Number(prefs.updatedAt) || now));
   if (elapsed < 3 * 3600e3) return prefs;
@@ -70,6 +101,7 @@ export function loadPrefs(userId) {
     users: decayMap(prefs.users, factor, floor),
     tags: decayMap(prefs.tags, factor, floor),
     queries: decayMap(prefs.queries, factor, floor),
+    events: Object.fromEntries(Object.entries(prefs.events).map(([id, event]) => [id, { ...event, weight: Number(event.weight) * factor }]).filter(([, event]) => Number.isFinite(event.weight))),
     updatedAt: now,
   };
   save(userId, decayed);
@@ -77,32 +109,64 @@ export function loadPrefs(userId) {
 }
 
 const bump = (map, k, v) => {
-  if (k) map[k] = (map[k] || 0) + v;
+  if (!k) return;
+  const next = (Number(map[k]) || 0) + v;
+  if (Math.abs(next) < 0.0001) delete map[k];
+  else map[k] = Math.max(-100, Math.min(100, next));
 };
 
-function adaptiveWeight(prefs, action) {
-  const base = { like: 2.8, dislike: -2.0, view: 0.5 }[action] ?? 0.8;
-  const days = (Date.now() - (prefs.lastInteractionTime || Date.now())) / 864e5;
-  const recency = days < 1 ? 1.2 : days < 7 ? 1.1 : days > 30 ? 0.9 : 1;
-  const engagement = Math.min(1.3, 1 + (prefs.interactionCount || 0) / 500);
-  return base * recency * engagement;
+function interactionDimensions(content) {
+  return {
+    type: content?.type || null,
+    state: content?.state || null,
+    user: content?.user_id || null,
+    tags: [...new Set((Array.isArray(content?.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20),
+  };
+}
+
+function applyContribution(prefs, event, direction) {
+  const amount = event.weight * direction;
+  bump(prefs.types, event.dimensions.type, amount);
+  bump(prefs.states, event.dimensions.state, amount * 0.7);
+  bump(prefs.users, event.dimensions.user, amount);
+  event.dimensions.tags.forEach((tag) => bump(prefs.tags, tag, amount));
 }
 
 /** Apprentissage : encouragement (« like »), vue prolongée (« view »). */
-export function recordInteraction(userId, content, action) {
-  if (!content) return;
+export function recordInteraction(userId, content, action, { eventId, reverseEventId } = {}) {
+  if (!userId || !content || !action) return false;
+  const contentKey = String(content.id || content.user_id || '');
+  if (!contentKey) return false;
   const prefs = loadPrefs(userId);
-  const w = adaptiveWeight(prefs, action);
-  bump(prefs.types, content.type, w);
-  bump(prefs.states, content.state, w * 0.7);
-  bump(prefs.users, content.user_id, w);
-  (content.tags || []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).forEach((t) => bump(prefs.tags, t, w));
-  prefs.seen[content.id] = Date.now();
-  prefs.interactionCount = (prefs.interactionCount || 0) + 1;
-  prefs.lastInteractionTime = Date.now();
+  const now = Date.now();
+  const inverse = INVERSE_ACTION[action];
+  if (inverse) {
+    const sourceId = reverseEventId || `${inverse}:${contentKey}`;
+    const previous = prefs.events[sourceId];
+    if (!previous?.active) return false;
+    applyContribution(prefs, previous, -1);
+    previous.active = false;
+    previous.at = now;
+    prefs.interactionCount = Math.max(0, prefs.interactionCount - 1);
+  } else {
+    const id = String(eventId || `${action}:${contentKey}`);
+    const previous = prefs.events[id];
+    if (previous?.active) return false;
+    const weight = Number(FEED_SIGNAL_WEIGHTS[action]);
+    if (!Number.isFinite(weight)) return false;
+    const event = { action, weight, dimensions: interactionDimensions(content), active: true, at: now };
+    applyContribution(prefs, event, 1);
+    prefs.events[id] = event;
+    prefs.interactionCount += 1;
+    if (action === 'view' || action === 'quick_skip') prefs.seen[contentKey] = now;
+  }
+  prefs.lastInteractionTime = now;
   prefs.tags = prune(prefs.tags, 200);
   prefs.users = prune(prefs.users, 200);
+  prefs.states = prune(prefs.states, 50);
+  prefs.types = prune(prefs.types, 30);
   save(userId, prefs);
+  return true;
 }
 
 /** Recherche : les mots tapés deviennent des intérêts (recordSearchPreference). */

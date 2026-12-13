@@ -1,0 +1,149 @@
+import { supabase } from './supabase';
+
+export const FEED_ALGO_V2_ENABLED = String(import.meta.env?.VITE_FEED_ALGO_V2 || '').toLowerCase() === 'true';
+
+const RPC_NAME = 'xera1_record_feed_events_v2';
+const MAX_BATCH = 50;
+const FLUSH_AFTER_MS = 1200;
+const ALLOWED_EVENTS = new Set([
+  'delivered', 'visible', 'engaged_view', 'video_completion', 'video_replay',
+  'open_post', 'open_profile', 'open_arc', 'encouragement', 'encouragement_removed',
+  'bookmark', 'bookmark_removed', 'share', 'follow', 'unfollow', 'search',
+  'search_result_open', 'quick_skip', 'hide_post', 'hide_author', 'report',
+]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const pending = [];
+const pendingKeys = new Set();
+const sessionIds = new Map();
+const eventIds = new Map();
+let flushTimer = null;
+let flushing = false;
+let fallbackCounter = 0;
+
+function newUuid() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (globalThis.crypto?.getRandomValues) {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map((n) => n.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  fallbackCounter += 1;
+  return `00000000-0000-4000-8000-${String(Date.now() + fallbackCounter).padStart(12, '0').slice(-12)}`;
+}
+
+/** One stable id per authenticated user, feed mode and filter in this tab. */
+export function getFeedSessionId(userId, mode = 'for_you', filter = 'all') {
+  const scope = `${userId || 'guest'}:${mode}:${filter}`;
+  if (sessionIds.has(scope)) return sessionIds.get(scope);
+  const storageKey = `xera1-feed-session:${scope}`;
+  let id = null;
+  try {
+    id = sessionStorage.getItem(storageKey);
+    if (!UUID_RE.test(id || '')) {
+      id = newUuid();
+      sessionStorage.setItem(storageKey, id);
+    }
+  } catch {
+    id = newUuid();
+  }
+  sessionIds.set(scope, id);
+  return id;
+}
+
+/** Stable id for a session-scoped signal, persisted only for this browser tab. */
+export function getFeedEventId(viewerId, sessionId, eventType, referenceId) {
+  const scope = `${viewerId}:${sessionId}:${eventType}:${referenceId || ''}`;
+  if (eventIds.has(scope)) return eventIds.get(scope);
+  const storageKey = `xera1-feed-event:${scope}`;
+  let id = null;
+  try {
+    id = sessionStorage.getItem(storageKey);
+    if (!UUID_RE.test(id || '')) {
+      id = newUuid();
+      sessionStorage.setItem(storageKey, id);
+    }
+  } catch {
+    id = newUuid();
+  }
+  if (eventIds.size >= 1200) eventIds.delete(eventIds.keys().next().value);
+  eventIds.set(scope, id);
+  return id;
+}
+
+function scheduleFlush() {
+  if (flushTimer || flushing || pending.length === 0 || typeof window === 'undefined') return;
+  flushTimer = window.setTimeout(() => {
+    flushTimer = null;
+    flushFeedEvents();
+  }, FLUSH_AFTER_MS);
+}
+
+/**
+ * Queue a small, allow-listed event. Viewer identity is never sent in the
+ * payload; the SQL RPC derives it from auth.uid().
+ */
+export function queueFeedEvent(viewerId, event) {
+  if (!FEED_ALGO_V2_ENABLED || !viewerId || !event || !ALLOWED_EVENTS.has(event.event_type)) return false;
+  const contentId = event.content_id || null;
+  const targetUserId = event.target_user_id || null;
+  if (contentId && !UUID_RE.test(contentId)) return false;
+  if (targetUserId && !UUID_RE.test(targetUserId)) return false;
+  const sessionId = event.session_id || getFeedSessionId(viewerId);
+  if (!UUID_RE.test(sessionId)) return false;
+  const referenceId = event.idempotency_scope || contentId || targetUserId || 'session';
+  const id = UUID_RE.test(event.event_id || '')
+    ? event.event_id
+    : getFeedEventId(viewerId, sessionId, event.event_type, referenceId);
+  const payload = {
+    event_id: id,
+    session_id: sessionId,
+    event_type: event.event_type,
+    content_id: contentId,
+    target_user_id: targetUserId,
+    duration_ms: event.duration_ms != null && event.duration_ms !== '' && Number.isFinite(Number(event.duration_ms))
+      ? Math.max(0, Math.min(3600000, Math.trunc(Number(event.duration_ms)))) : null,
+    completion_rate: event.completion_rate != null && event.completion_rate !== '' && Number.isFinite(Number(event.completion_rate))
+      ? Math.max(0, Math.min(1, Number(event.completion_rate))) : null,
+  };
+  const dedupeKey = `${viewerId}:${id}`;
+  if (pendingKeys.has(dedupeKey)) return false;
+  pendingKeys.add(dedupeKey);
+  pending.push({ viewerId, dedupeKey, payload });
+  if (pending.length >= MAX_BATCH) flushFeedEvents();
+  else scheduleFlush();
+  return true;
+}
+
+/** Flushes bounded batches; failures are logged and dropped without breaking the feed. */
+export async function flushFeedEvents() {
+  if (!FEED_ALGO_V2_ENABLED || flushing || pending.length === 0) return;
+  flushing = true;
+  if (flushTimer && typeof window !== 'undefined') window.clearTimeout(flushTimer);
+  flushTimer = null;
+  try {
+    while (pending.length) {
+      const first = pending[0];
+      const batch = [];
+      while (pending.length && pending[0].viewerId === first.viewerId && batch.length < MAX_BATCH) batch.push(pending.shift());
+      try {
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        if (session?.user?.id !== first.viewerId) continue;
+        const { error } = await supabase.rpc(RPC_NAME, { p_events: batch.map((entry) => entry.payload) });
+        if (error) console.warn('Feed event batch was not recorded:', error.message || 'RPC unavailable');
+      } finally {
+        batch.forEach((entry) => pendingKeys.delete(entry.dedupeKey));
+      }
+    }
+  } catch (error) {
+    console.warn('Feed event batch was not recorded:', error?.message || 'network unavailable');
+  } finally {
+    flushing = false;
+    scheduleFlush();
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { void flushFeedEvents(); });
+}

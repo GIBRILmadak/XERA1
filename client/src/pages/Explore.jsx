@@ -8,6 +8,7 @@ import { Avatar, EmptyState, IconButton, Skeleton, UserName } from '../component
 import { useAuth } from '../contexts/AuthContext';
 import { displayName } from '../lib/format';
 import { recordSearch } from '../services/feedAlgo';
+import { queueFeedEvent } from '../services/feedEvents';
 import { fetchRecentArcs, fetchSuggestedUsers, search } from '../services/data';
 
 export default function Explore() {
@@ -33,7 +34,11 @@ export default function Explore() {
       return undefined;
     }
     timer.current = setTimeout(() => {
-      if (user) recordSearch(user.id, q);
+      if (user) {
+        recordSearch(user.id, q);
+        // Store only that a search happened; never send or persist raw query text here.
+        queueFeedEvent(user.id, { event_type: 'search' });
+      }
       search(q)
         .then(setResults)
         .catch(() => setResults({ users: [], arcs: [] }));

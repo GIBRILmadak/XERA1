@@ -7,6 +7,8 @@ import { supabase } from './supabase';
 import { apiFetch } from './api';
 import { prepareUpload } from '../lib/compress';
 import { USER_BADGE_COLUMNS } from './badges';
+import { recordInteraction } from './feedAlgo';
+import { queueFeedEvent } from './feedEvents';
 import {
   DEMO,
   demoArcs,
@@ -602,13 +604,19 @@ export async function isFollowing(followerId, followingId) {
 }
 
 export async function setFollow(followerId, followingId, on) {
-  if (DEMO) return;
-  if (on) {
-    const { error } = await supabase.from('followers').insert({ follower_id: followerId, following_id: followingId, created_at: new Date().toISOString() });
-    if (error && error.code !== '23505') throw error;
-  } else {
-    unwrap(await supabase.from('followers').delete().eq('follower_id', followerId).eq('following_id', followingId));
+  if (!followerId || !followingId || followerId === followingId) return;
+  if (!DEMO) {
+    if (on) {
+      const { error } = await supabase.from('followers').insert({ follower_id: followerId, following_id: followingId, created_at: new Date().toISOString() });
+      if (error && error.code !== '23505') throw error;
+    } else {
+      unwrap(await supabase.from('followers').delete().eq('follower_id', followerId).eq('following_id', followingId));
+    }
   }
+  const target = { id: followingId, user_id: followingId, type: 'profile', state: null, tags: [] };
+  const eventId = `follow:${followingId}`;
+  recordInteraction(followerId, target, on ? 'follow' : 'unfollow', { eventId, reverseEventId: eventId });
+  queueFeedEvent(followerId, { event_type: on ? 'follow' : 'unfollow', target_user_id: followingId });
 }
 
 export async function updateProfile(userId, fields) {

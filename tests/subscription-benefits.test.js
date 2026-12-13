@@ -102,7 +102,7 @@ assert.match(
 
 const staticHtml = fs.readFileSync("subscription-plans.html", "utf8");
 const appSource = fs.readFileSync("js/app-supabase.js", "utf8");
-const legacyMonetizationSource = fs.readFileSync("monetization.js", "utf8");
+const legacyMonetizationSource = fs.readFileSync("js/monetization.js", "utf8");
 const dashboardAccessFunction = appSource.match(
     /function hasMonetizationDashboardAccess\(user\) \{[\s\S]*?\n\}/,
 );
@@ -114,7 +114,7 @@ assert.match(
 );
 assert.match(
     legacyMonetizationSource,
-    /export function canUserReceiveSupport\(user\) \{[\s\S]*?if \(!isPlanActiveForUser\(user\)\) return false;\s*return true;/,
+    /function canReceiveSupport\(user\) \{[\s\S]*?hasActiveMonetizationPlan\(user\)/,
 );
 const boostFunction = appSource.match(
     /function getPlanBoostMultiplier\(userId\) \{[\s\S]*?\n\}/,
