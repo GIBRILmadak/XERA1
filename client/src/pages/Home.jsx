@@ -14,7 +14,8 @@ import LiveRail from '../components/LiveRail';
 import Announcements from '../components/Announcements';
 import { rankFeed } from '../services/feedAlgo';
 import { loadBadgeSets } from '../services/badges';
-import { countNewer, feedPrefs, fetchActiveAds, fetchFeedPage, fetchSavedContent, interleaveAds } from '../services/feed';
+import { countNewer, feedPrefs, fetchActiveAds, fetchFeedPage, fetchForYouCandidates, fetchSavedContent, interleaveAds } from '../services/feed';
+import { FEED_ALGO_V2_ENABLED } from '../services/feedEvents';
 import { displayName } from '../lib/format';
 
 /** Filtres du fil. `ranked` : classé par l'algorithme XERA1 (sinon chronologique). */
@@ -130,20 +131,27 @@ function Feed() {
           raw = followed.current.length ? await fetchFeedPage({ userIds: followed.current, limit: PAGE }) : [];
           list = visible(raw);
         } else if (filter === 'all') {
-          // « Pour vous » : plus de candidats, classés par l'algorithme XERA1.
-          // Candidats : les 60 plus récentes + ce qui marche cette semaine + les dernières des abonnements.
-          const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-          const [recent, follows, badgeSets, trending] = await Promise.all([
-            fetchFeedPage({ limit: 60 }),
-            userId ? fetchFollowing(userId) : [],
-            loadBadgeSets(),
-            fetchFeed({ order: 'top', since: weekAgo, limit: 30 }).catch(() => []),
-          ]);
-          const fromFollows = follows.length ? await fetchFeedPage({ userIds: follows.slice(0, 200), limit: 30 }).catch(() => []) : [];
-          followed.current = follows;
-          raw = recent;
-          const pool = [...new Map([...recent, ...trending, ...fromFollows].map((c) => [c.id, c])).values()];
-          list = rankFeed(visible(pool), { user, followedIds: new Set(follows), badgeSets });
+          if (FEED_ALGO_V2_ENABLED) {
+            const [candidatePool, badgeSets] = await Promise.all([fetchForYouCandidates({ userId, user }), loadBadgeSets()]);
+            const follows = candidatePool.followingIds;
+            followed.current = follows;
+            raw = candidatePool.items;
+            list = rankFeed(visible(raw), { user, followedIds: new Set(follows), badgeSets });
+          } else {
+            // « Pour vous » legacy path stays active until the V2 snapshot RPC is enabled.
+            const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+            const [recent, follows, badgeSets, trending] = await Promise.all([
+              fetchFeedPage({ limit: 60 }),
+              userId ? fetchFollowing(userId) : [],
+              loadBadgeSets(),
+              fetchFeed({ order: 'top', since: weekAgo, limit: 30 }).catch(() => []),
+            ]);
+            const fromFollows = follows.length ? await fetchFeedPage({ userIds: follows.slice(0, 200), limit: 30 }).catch(() => []) : [];
+            followed.current = follows;
+            raw = recent;
+            const pool = [...new Map([...recent, ...trending, ...fromFollows].map((c) => [c.id, c])).values()];
+            list = rankFeed(visible(pool), { user, followedIds: new Set(follows), badgeSets });
+          }
         } else {
           raw = await fetchFeedPage({ filter: filter === 'recent' ? 'all' : filter, limit: PAGE });
           list = visible(raw);

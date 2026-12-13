@@ -24,7 +24,7 @@ export const FEED_SIGNAL_WEIGHTS = Object.freeze({
 });
 const INVERSE_ACTION = { unlike: 'like', unbookmark: 'bookmark', unfollow: 'follow', unhide_post: 'hide_post', unhide_author: 'hide_author' };
 
-const empty = () => ({ types: {}, states: {}, users: {}, tags: {}, queries: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0 });
+const empty = () => ({ types: {}, states: {}, users: {}, tags: {}, queries: {}, arcs: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0 });
 const key = (userId) => (userId ? `immersive_prefs_v1:${userId}` : 'immersive_prefs_v1:guest');
 
 function decayMap(map, factor, floor) {
@@ -70,7 +70,7 @@ export function loadPrefs(userId) {
   } catch {
     return empty();
   }
-  for (const name of ['types', 'states', 'users', 'tags', 'queries']) {
+  for (const name of ['types', 'states', 'users', 'tags', 'queries', 'arcs']) {
     const source = prefs[name] && typeof prefs[name] === 'object' && !Array.isArray(prefs[name]) ? prefs[name] : {};
     prefs[name] = Object.fromEntries(Object.entries(source).filter(([, value]) =>
       (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)),
@@ -101,6 +101,7 @@ export function loadPrefs(userId) {
     users: decayMap(prefs.users, factor, floor),
     tags: decayMap(prefs.tags, factor, floor),
     queries: decayMap(prefs.queries, factor, floor),
+    arcs: decayMap(prefs.arcs, factor, floor),
     events: Object.fromEntries(Object.entries(prefs.events).map(([id, event]) => [id, { ...event, weight: Number(event.weight) * factor }]).filter(([, event]) => Number.isFinite(event.weight))),
     updatedAt: now,
   };
@@ -120,6 +121,7 @@ function interactionDimensions(content) {
     type: content?.type || null,
     state: content?.state || null,
     user: content?.user_id || null,
+    arc: content?.arc_id || null,
     tags: [...new Set((Array.isArray(content?.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20),
   };
 }
@@ -129,6 +131,7 @@ function applyContribution(prefs, event, direction) {
   bump(prefs.types, event.dimensions.type, amount);
   bump(prefs.states, event.dimensions.state, amount * 0.7);
   bump(prefs.users, event.dimensions.user, amount);
+  bump(prefs.arcs, event.dimensions.arc, amount);
   event.dimensions.tags.forEach((tag) => bump(prefs.tags, tag, amount));
 }
 
@@ -163,6 +166,7 @@ export function recordInteraction(userId, content, action, { eventId, reverseEve
   prefs.lastInteractionTime = now;
   prefs.tags = prune(prefs.tags, 200);
   prefs.users = prune(prefs.users, 200);
+  prefs.arcs = prune(prefs.arcs, 100);
   prefs.states = prune(prefs.states, 50);
   prefs.types = prune(prefs.types, 30);
   save(userId, prefs);
@@ -186,6 +190,41 @@ export function recordSearch(userId, query) {
   prefs.tags = prune(prefs.tags, 120);
   prefs.queries = prune(prefs.queries, 120);
   save(userId, prefs);
+}
+
+/** Bounded local interests used only to choose candidate queries. */
+export function getFeedInterestSeeds(userId, { tags = 10, arcs = 8 } = {}) {
+  const prefs = loadPrefs(userId);
+  const topTags = Object.entries({ ...prefs.tags, ...prefs.queries })
+    .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
+    .slice(0, tags)
+    .map(([value]) => value);
+  const topArcs = Object.entries(prefs.arcs || {})
+    .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
+    .slice(0, arcs)
+    .map(([id]) => id);
+  return { tags: topTags, arcIds: topArcs };
+}
+
+/** Merge candidate sources once, preserving source priority and a hard bound. */
+export function mergeFeedCandidates(groups, limit = 200) {
+  const out = [];
+  const seen = new Set();
+  const max = Math.max(0, Math.min(200, Number(limit) || 0));
+  const sources = (groups || []).map((group) => group || []);
+  for (let index = 0; out.length < max && sources.some((source) => index < source.length); index += 1) {
+    for (const source of sources) {
+      const content = source[index];
+      if (!content) continue;
+      if (!content?.id || seen.has(content.id) || content.is_deleted === true) continue;
+      seen.add(content.id);
+      out.push(content);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
 }
 
 function roleBoost(content, role) {
@@ -225,6 +264,7 @@ function viewerRole(user) {
   if (raw === 'investor' || raw === 'investisseur') return 'investor';
   return 'fan';
 }
+export const getViewerRole = viewerRole;
 
 function authorScores(items) {
   const stats = new Map();

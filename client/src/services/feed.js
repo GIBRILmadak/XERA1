@@ -5,6 +5,7 @@
 import { supabase } from './supabase';
 import { DEMO, demoContent } from './demo';
 import { fetchFeed } from './data';
+import { getFeedInterestSeeds, getViewerRole, mergeFeedCandidates } from './feedAlgo';
 
 // ---------------------------------------------------------------- Pagination
 
@@ -18,6 +19,48 @@ export async function fetchFeedPage({ filter = 'all', before, limit = 20, userId
     return before ? [] : list;
   }
   return fetchFeed({ filter, limit, userIds, before });
+}
+
+/** Bounded, batched candidate pool for the V2 personalized feed. */
+export async function fetchForYouCandidates({ userId, user } = {}) {
+  if (DEMO) return { items: mergeFeedCandidates([demoContent], 200), followingIds: ['u2', 'u3'] };
+  const interests = getFeedInterestSeeds(userId);
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+  const role = getViewerRole(user);
+  const allowedIntents = role === 'recruiter'
+    ? ['open_to_recruit', 'cherche_collab']
+    : role === 'investor'
+      ? ['cherche_investissement', 'cherche_collab']
+      : [];
+
+  const [recentResult, trendResult, topicResult, arcResult, followResult, intentArcResult] = await Promise.allSettled([
+    fetchFeedPage({ limit: 80 }),
+    fetchFeed({ order: 'top', since: weekAgo, limit: 35 }),
+    interests.tags.length ? fetchFeed({ tags: interests.tags, limit: 30 }) : Promise.resolve([]),
+    interests.arcIds.length ? fetchFeed({ arcIds: interests.arcIds, limit: 25 }) : Promise.resolve([]),
+    userId ? supabase.from('followers').select('following_id').eq('follower_id', userId).order('created_at', { ascending: false }).limit(200).then(({ data, error }) => {
+      if (error) throw error;
+      return (data || []).map((row) => row.following_id).filter(Boolean);
+    }) : Promise.resolve([]),
+    allowedIntents.length ? supabase.from('arcs').select('id').overlaps('opportunity_intents', allowedIntents).order('created_at', { ascending: false }).limit(20).then(({ data, error }) => {
+      if (error) throw error;
+      return (data || []).map((arc) => arc.id).filter(Boolean);
+    }) : Promise.resolve([]),
+  ]);
+
+  if (recentResult.status === 'rejected') throw recentResult.reason;
+  const followingIds = followResult.status === 'fulfilled' ? followResult.value : [];
+  const professionalArcIds = intentArcResult.status === 'fulfilled' ? intentArcResult.value : [];
+  const [followedResult, professionalResult] = await Promise.all([
+    followingIds.length ? Promise.allSettled([fetchFeedPage({ userIds: followingIds, limit: 35 })]) : Promise.resolve([]),
+    professionalArcIds.length ? Promise.allSettled([fetchFeed({ arcIds: professionalArcIds, limit: 25 })]) : Promise.resolve([]),
+  ]);
+  const optionalResults = [trendResult, topicResult, arcResult, ...followedResult, ...professionalResult];
+  const optionalGroups = optionalResults.flatMap((result) => result.status === 'fulfilled' ? [result.value || []] : []);
+  return {
+    items: mergeFeedCandidates([recentResult.value || [], ...optionalGroups], 200),
+    followingIds,
+  };
 }
 
 /** Nombre de preuves publiées après `since` (bandeau « nouvelles preuves »). */

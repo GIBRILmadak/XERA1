@@ -9,11 +9,11 @@ and applied manually. The application catches RPC failure and falls back to the
 legacy Supabase feed. No SQL in this repository is run automatically by the
 client or server.
 
-Phase 1 is implemented and committed. Phases 2–6 are pending. Verification for
-Phase 1: full `npm.cmd test` passed (with temporary dummy Supabase server env
-values because several legacy tests import the server); client lint passed
-with existing warnings; client build passed with the existing large-chunk
-warning. No database connection or SQL execution was used.
+Phases 1 and 2 are implemented and committed. Phases 3–6 are pending.
+Verification for Phase 1: full `npm.cmd test` passed (with temporary dummy
+Supabase server env values because several legacy tests import the server);
+client lint passed with existing warnings; client build passed with the
+existing large-chunk warning. No database connection or SQL execution was used.
 
 The schema was not available from the implementation environment. Every
 database assumption below is based only on selects and RPC calls already in the
@@ -86,15 +86,38 @@ recorded after this update can be reversed exactly.
 
 ## Remaining implementation phases
 
-1. Signals — event intake, local deduplication and reversible toggles.
-2. Candidates — bounded recent, followed, trend, related ARC/topic, new-author
-   and allowed professional-intent sources.
-3. Score — bounded normalized factors, 72-hour half-life and score details.
-4. Distribution — deterministic session exploration, author diversity and
+1. Score — bounded normalized factors, 72-hour half-life and score details.
+2. Distribution — deterministic session exploration, author diversity and
    one immutable ordered candidate snapshot paginated in 20-item slices.
-5. Reliability — event quotas, retention job, exclusions and explicit fallback.
-6. Measurement — feature flag remains off by default; report only measured
+3. Reliability — event quotas, retention job, exclusions and explicit fallback.
+4. Measurement — feature flag remains off by default; report only measured
    results and do not enable an A/B test unless traffic is sufficient.
+
+## Phase 2 candidate pool
+
+When V2 is explicitly enabled, « Pour vous » builds at most 200 candidates
+from bounded batched queries: 80 recent, 35 trending over seven days, 30 matching
+local topic seeds, 25 from locally preferred ARCs, 35 from up to 200 recent
+follow IDs, and 25 from up to 20 ARCs whose declared professional intent matches
+the recruiter's or investor's role. Sources are merged round-robin and
+deduplicated so early pools cannot crowd out every later source. Existing RLS
+still filters content. Local search tokens are used only as topic candidate
+seeds; event telemetry stores only that a search occurred.
+
+Assumptions: `followers.created_at`, `content.tags` as an array compatible with
+PostgREST `overlaps`, and `arcs.opportunity_intents`/`arcs.created_at` are
+available with the documented types. These are used elsewhere in this codebase
+or referenced in the initial request but are not confirmed against the live
+catalog. The V2 candidate path is guarded by `VITE_FEED_ALGO_V2` and demo mode
+always stays on the legacy path. A failure of an optional candidate source
+leaves the remaining sources available; a recent-source failure surfaces to the
+feed-level fallback.
+
+Phase 2 checks: full `npm.cmd test` passed (including six feed algorithm tests),
+`npm.cmd --prefix client run lint` exited 0 with existing warnings, and
+`npm.cmd --prefix client run build` exited 0 with the existing >500 kB chunk
+warning. Database query behavior remains unverified until tested against the
+live schema, which must happen before the feature flag is enabled.
 
 Fata ×5 and plan boosts remain `5`, `5`, `1.5`, and `1.125` as currently
 configured. Their behavior is not changed by this implementation.

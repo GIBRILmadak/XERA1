@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { loadPrefs, recordInteraction } from '../client/src/services/feedAlgo.js';
+import { getFeedInterestSeeds, loadPrefs, mergeFeedCandidates, recordInteraction } from '../client/src/services/feedAlgo.js';
 
 const storage = new Map();
 globalThis.localStorage = {
@@ -47,6 +47,19 @@ test('rejects invalid preference values loaded from local storage', () => {
   assert.deepEqual(prefs.types, {});
   assert.deepEqual(prefs.users, {});
   assert.equal(prefs.tags.build, 100);
+});
+
+test('retains ARC interests and returns a bounded, deduplicated candidate pool in source order', () => {
+  const arcPost = { ...post, id: 'arc-post', arc_id: 'arc-1' };
+  assert.equal(recordInteraction(viewer, arcPost, 'bookmark', { eventId: 'bookmark:arc-post' }), true);
+  assert.deepEqual(getFeedInterestSeeds(viewer).arcIds, ['arc-1']);
+
+  const recent = Array.from({ length: 120 }, (_, i) => ({ id: `recent-${i}` }));
+  const related = [{ id: 'recent-0' }, ...Array.from({ length: 120 }, (_, i) => ({ id: `related-${i}` }))];
+  const merged = mergeFeedCandidates([recent, related], 200);
+  assert.equal(merged.length, 200);
+  assert.equal(merged[0].id, 'recent-0');
+  assert.equal(merged.filter((item) => item.id === 'recent-0').length, 1);
 });
 
 test('event migration enforces auth identity, bounded batches, idempotency and 90-day retention', () => {

@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
+import { DEMO } from './demo';
 
-export const FEED_ALGO_V2_ENABLED = String(import.meta.env?.VITE_FEED_ALGO_V2 || '').toLowerCase() === 'true';
+export const FEED_ALGO_V2_ENABLED = !DEMO && String(import.meta.env?.VITE_FEED_ALGO_V2 || '').toLowerCase() === 'true';
 
 const RPC_NAME = 'xera1_record_feed_events_v2';
 const MAX_BATCH = 50;
