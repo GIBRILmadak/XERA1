@@ -4963,6 +4963,45 @@ body {
   background: transparent;
 }
 
+/* XERA1 partner API administration */
+.partner-api-hero {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--violet) 24%, var(--border));
+  background:
+    radial-gradient(ellipse at 0% 0%, color-mix(in srgb, var(--violet) 11%, transparent), transparent 52%),
+    var(--card-bg);
+}
+.partner-api-hero-head {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.partner-api-hero-head > .grow {
+  min-width: 220px;
+}
+.partner-api-hero h2 {
+  font-family: var(--font-heading);
+  letter-spacing: -.02em;
+}
+.partner-api-hero-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--violet) 36%, var(--border));
+  border-radius: 14px;
+  background: var(--violet-soft);
+  color: var(--text);
+}
+.partner-api-hero-icon .icon {
+  font-size: 24px;
+}
+.partner-api-highlights {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 /* XERA1 partner API reference */
 .main.api-doc-page {
   max-width: 1240px;
