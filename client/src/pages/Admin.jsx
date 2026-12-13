@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
@@ -21,6 +21,7 @@ const TABS = [
   ['withdrawals', 'account_balance_wallet', 'Retraits'],
   ['codes', 'sell', 'Codes promo'],
   ['partners', 'handshake', 'Partenariats'],
+  ['partner-api', 'api', 'API partenaires'],
   ['ads', 'ads_click', 'Pubs XERA1'],
   ['announcements', 'campaign', 'Annonces'],
   ['badges', 'verified', 'Badges'],
@@ -363,6 +364,484 @@ function Partners() {
           </div>
         </section>
       ))}
+    </div>
+  );
+}
+
+const PARTNER_API_SCOPES = [
+  ['projects:read', 'Lire les informations principales', 'Titre, objectif, description et provenance XERA1 des projets partagés.'],
+  ['progress:read', 'Lire la progression', 'Avancement XERA1, étape, jalons et date de mise à jour.'],
+  ['media:read', 'Lire les couvertures', 'Images de couverture publiques des projets partagés.'],
+  ['profiles:read', 'Lire les profils publics', 'Nom public, avatar et lien du créateur, si le créateur l’autorise.'],
+  ['submissions:read', 'Lire les décisions', 'État éditorial et messages que le créateur a choisi de partager.'],
+  ['submissions:events:read', 'Lire le journal éditorial', 'Historique paginé des changements de statut.'],
+  ['submissions:review', 'Traiter les soumissions', 'Enregistrer une décision et une référence externe.'],
+];
+const PARTNER_API_DATA_FIELDS = [
+  ['project_core', 'Informations principales du projet', 'Titre, objectif et description. Obligatoire.'],
+  ['project_progress', 'Progression et jalons XERA1', 'Avancement, étape, jalons et date de mise à jour.'],
+  ['project_media', 'Image de couverture', 'Couverture publique du projet.'],
+  ['creator_profile', 'Profil public du créateur', 'Nom public, avatar et lien vers son profil.'],
+  ['creator_message', 'Message pour ce partenaire', 'Le créateur pourra joindre un message facultatif au partage.'],
+];
+const EMPTY_PARTNER_FORM = {
+  name: '', integration_slug: '', contact_email: '', description: '', website_url: '', logo_url: '',
+  privacy_policy_url: '', sharing_purpose: '', consent_version: '1.0',
+  requested_data_fields: ['project_core', 'project_progress', 'project_media'],
+  creator_submission_enabled: false, status: 'pending',
+  allowed_scopes: ['projects:read', 'progress:read', 'media:read', 'submissions:read', 'submissions:events:read'],
+  default_rate_limit_per_minute: '120', max_rate_limit_per_minute: '600',
+};
+const EMPTY_PARTNER_KEY_FORM = {
+  label: '', partner_id: '', environment: 'live', scopes: ['projects:read', 'progress:read', 'media:read', 'submissions:read'],
+  rate_limit_per_minute: '120', expires_at: '',
+};
+
+function PartnerApi() {
+  const { toast } = useUi();
+  const [partnerForm, setPartnerForm] = useState(EMPTY_PARTNER_FORM);
+  const [keyForm, setKeyForm] = useState(EMPTY_PARTNER_KEY_FORM);
+  const [partnerEditing, setPartnerEditing] = useState(null);
+  const [newSecret, setNewSecret] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [editingKey, setEditingKey] = useState(null);
+  const { data: partners, error: partnerError, load: loadPartners } = useLoad(async () => {
+    const response = await api('/api/admin/partner-api/partners');
+    return response.items || [];
+  }, []);
+  const { data: keys, error: keyError, load: loadKeys } = useLoad(async () => {
+    const response = await api('/api/admin/partner-api/keys');
+    return response.items || [];
+  }, []);
+  const { data: audit, error: auditError, load: loadAudit } = useLoad(async () => {
+    const response = await api('/api/admin/partner-api/audit?limit=30');
+    return response.items || [];
+  }, []);
+  const activePartners = useMemo(
+    () => (partners || []).filter((partner) => partner.status === 'active'),
+    [partners],
+  );
+  const selectedPartner = activePartners.find((partner) => partner.id === keyForm.partner_id);
+
+  useEffect(() => {
+    const partner = selectedPartner || activePartners[0];
+    if (!partner) {
+      if (keyForm.partner_id) {
+        setKeyForm((current) => ({ ...current, partner_id: '' }));
+      }
+      return;
+    }
+    if (partner.id !== keyForm.partner_id) {
+      setKeyForm((current) => ({
+        ...current,
+        partner_id: partner.id,
+        scopes: current.scopes.filter((scope) => partner.allowed_scopes.includes(scope)),
+        rate_limit_per_minute: String(partner.default_rate_limit_per_minute),
+      }));
+    }
+  }, [activePartners, keyForm.partner_id, selectedPartner]);
+
+  function refreshAll() {
+    loadPartners();
+    loadKeys();
+    loadAudit();
+  }
+
+  function toggleKeyScope(scope, checked) {
+    setKeyForm((current) => ({
+      ...current,
+      scopes: checked ? [...new Set([...current.scopes, scope])] : current.scopes.filter((item) => item !== scope),
+    }));
+  }
+
+  function togglePartnerScope(scope, checked) {
+    setPartnerForm((current) => ({
+      ...current,
+      allowed_scopes: checked ? [...new Set([...current.allowed_scopes, scope])] : current.allowed_scopes.filter((item) => item !== scope),
+    }));
+  }
+
+  function togglePartnerDataField(field, checked) {
+    setPartnerForm((current) => ({
+      ...current,
+      requested_data_fields: field === 'project_core'
+        ? current.requested_data_fields
+        : checked
+          ? [...new Set([...current.requested_data_fields, field])]
+          : current.requested_data_fields.filter((item) => item !== field),
+    }));
+  }
+
+  async function savePartner(event) {
+    event.preventDefault();
+    setBusy(true);
+    const body = {
+      ...partnerForm,
+      website_url: partnerForm.website_url.trim(),
+      logo_url: partnerForm.logo_url.trim(),
+      privacy_policy_url: partnerForm.privacy_policy_url.trim(),
+      sharing_purpose: partnerForm.sharing_purpose.trim(),
+      default_rate_limit_per_minute: Number(partnerForm.default_rate_limit_per_minute),
+      max_rate_limit_per_minute: Number(partnerForm.max_rate_limit_per_minute),
+    };
+    try {
+      if (partnerEditing) {
+        await api(`/api/admin/partner-api/partners/${encodeURIComponent(partnerEditing.id)}`, {
+          method: 'PATCH',
+          body: {
+            name: body.name,
+            contact_email: body.contact_email,
+            description: body.description,
+            website_url: body.website_url,
+            logo_url: body.logo_url,
+            privacy_policy_url: body.privacy_policy_url,
+            sharing_purpose: body.sharing_purpose,
+            consent_version: body.consent_version,
+            requested_data_fields: body.requested_data_fields,
+            creator_submission_enabled: body.creator_submission_enabled,
+            allowed_scopes: body.allowed_scopes,
+            default_rate_limit_per_minute: body.default_rate_limit_per_minute,
+            max_rate_limit_per_minute: body.max_rate_limit_per_minute,
+          },
+        });
+        toast('success', 'Partenaire modifié');
+      } else {
+        await api('/api/admin/partner-api/partners', { method: 'POST', body });
+        toast('success', 'Partenaire créé', body.status === 'active' ? 'L’intégration peut maintenant recevoir une clé.' : 'Activez sa fiche après validation avant de créer une clé.');
+      }
+      setPartnerForm(EMPTY_PARTNER_FORM);
+      setPartnerEditing(null);
+      refreshAll();
+    } catch (err) {
+      toast('error', 'Enregistrement impossible', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function editPartner(partner) {
+    setPartnerEditing(partner);
+    setPartnerForm({
+      name: partner.name,
+      integration_slug: partner.integration_slug,
+      contact_email: partner.contact_email || '',
+      description: partner.description || '',
+      website_url: partner.website_url || '',
+      logo_url: partner.logo_url || '',
+      privacy_policy_url: partner.privacy_policy_url || '',
+      sharing_purpose: partner.sharing_purpose || '',
+      consent_version: partner.consent_version || '1.0',
+      requested_data_fields: [...(partner.requested_data_fields || ['project_core'])],
+      creator_submission_enabled: Boolean(partner.creator_submission_enabled),
+      status: partner.status,
+      allowed_scopes: [...partner.allowed_scopes],
+      default_rate_limit_per_minute: String(partner.default_rate_limit_per_minute),
+      max_rate_limit_per_minute: String(partner.max_rate_limit_per_minute),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function updatePartnerStatus(partner, status) {
+    const prompt = status === 'terminated'
+      ? `Clôturer définitivement « ${partner.name} » ? Ses clés cesseront de fonctionner et la fiche ne pourra plus être réactivée.`
+      : status === 'suspended'
+        ? `Suspendre « ${partner.name} » ? Toutes ses clés cesseront de fonctionner immédiatement.`
+        : `Activer « ${partner.name} » ? Les clés actives de ce partenaire pourront fonctionner.`;
+    if (!window.confirm(prompt)) return;
+    setBusy(true);
+    try {
+      await api(`/api/admin/partner-api/partners/${encodeURIComponent(partner.id)}`, { method: 'PATCH', body: { status } });
+      toast('success', status === 'terminated' ? 'Partenaire clôturé' : status === 'suspended' ? 'Partenaire suspendu' : 'Partenaire activé');
+      refreshAll();
+    } catch (err) {
+      toast('error', 'Modification impossible', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createKey(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const response = await api('/api/admin/partner-api/keys', {
+        method: 'POST',
+        body: {
+          ...keyForm,
+          rate_limit_per_minute: Number(keyForm.rate_limit_per_minute),
+          expires_at: keyForm.expires_at ? new Date(`${keyForm.expires_at}T23:59:59`).toISOString() : null,
+        },
+      });
+      setNewSecret({ key: response.key, secret: response.secret });
+      setKeyForm((current) => ({
+        ...EMPTY_PARTNER_KEY_FORM,
+        environment: current.environment,
+        partner_id: current.partner_id,
+        scopes: EMPTY_PARTNER_KEY_FORM.scopes.filter((scope) => selectedPartner?.allowed_scopes.includes(scope)),
+        rate_limit_per_minute: String(selectedPartner?.default_rate_limit_per_minute || 120),
+      }));
+      toast('success', 'Clé API créée', 'Copiez le secret maintenant : il ne sera plus affiché ensuite.');
+      refreshAll();
+    } catch (err) {
+      toast('error', 'Création impossible', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copySecret() {
+    if (!newSecret?.secret) return;
+    try {
+      await navigator.clipboard.writeText(newSecret.secret);
+      toast('success', 'Secret copié');
+    } catch {
+      toast('info', 'Copiez le secret', 'Sélectionnez le texte affiché, puis copiez-le.');
+    }
+  }
+
+  async function rotate(key) {
+    if (!window.confirm(`Renouveler « ${key.label} » ? L’ancienne clé cessera immédiatement de fonctionner.`)) return;
+    setBusy(true);
+    try {
+      const response = await api(`/api/admin/partner-api/keys/${encodeURIComponent(key.id)}/rotate`, { method: 'POST' });
+      setNewSecret({ key: response.key, secret: response.secret });
+      toast('success', 'Clé renouvelée', 'Copiez le nouveau secret avant de fermer cet encadré.');
+      refreshAll();
+    } catch (err) {
+      toast('error', 'Renouvellement impossible', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(key) {
+    if (!window.confirm(`Révoquer « ${key.label} » ? Cette action est immédiate.`)) return;
+    setBusy(true);
+    try {
+      await api(`/api/admin/partner-api/keys/${encodeURIComponent(key.id)}/revoke`, { method: 'POST' });
+      toast('success', 'Clé révoquée');
+      refreshAll();
+    } catch (err) {
+      toast('error', 'Révocation impossible', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveScopes(key, scopes) {
+    setBusy(true);
+    try {
+      await api(`/api/admin/partner-api/keys/${encodeURIComponent(key.id)}`, { method: 'PATCH', body: { scopes } });
+      setEditingKey(null);
+      toast('success', 'Permissions mises à jour');
+      refreshAll();
+    } catch (err) {
+      toast('error', 'Modification impossible', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <section className="card card--pad stack partner-api-hero">
+        <div className="row partner-api-hero-head" style={{ alignItems: 'flex-start', gap: 14 }}>
+          <span className="lead-icon partner-api-hero-icon"><Icon name="api" /></span>
+          <div className="grow">
+            <h2 style={{ margin: 0, fontSize: 18 }}>Accès partenaires</h2>
+            <p className="muted" style={{ margin: '5px 0 0' }}>Créez et suspendez des intégrations ici. Chaque clé appartient à une fiche partenaire ; les projets restent privés tant que leur propriétaire ne les transmet pas.</p>
+          </div>
+          <Badge>{(keys || []).filter((key) => !key.revoked_at && (!key.expires_at || Date.parse(key.expires_at) > Date.now())).length} clé(s) utilisable(s)</Badge>
+        </div>
+        <div className="row partner-api-highlights" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <Badge icon="security">Secret affiché une fois</Badge>
+          <Badge icon="tune">Permissions par partenaire et par clé</Badge>
+          <Badge icon="speed">Limites appliquées côté serveur</Badge>
+          <Badge icon="history">Journal de gestion</Badge>
+          <Link className="btn btn--ghost" to="/docs/api/partenaires"><Icon name="menu_book" /> Documentation</Link>
+          <Button size="sm" variant="ghost" icon="refresh" onClick={refreshAll}>Actualiser</Button>
+        </div>
+      </section>
+
+      {(partnerError || keyError || auditError) && <ErrorLine error={partnerError || keyError || auditError} />}
+
+      {newSecret && (
+        <section className="card card--pad stack" role="status" aria-live="polite" style={{ border: '1px solid var(--accent, #8b5cf6)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', gap: 12 }}>
+            <div className="stack" style={{ gap: 4 }}>
+              <strong><Icon name="key" /> Secret de « {newSecret.key.label} »</strong>
+              <span className="muted">Copiez-le maintenant dans le gestionnaire de secrets du serveur partenaire. XERA1 ne pourra plus le révéler.</span>
+            </div>
+            <Button size="sm" variant="ghost" icon="close" onClick={() => setNewSecret(null)}>Masquer</Button>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <input className="input grow" value={newSecret.secret} readOnly onFocus={(event) => event.target.select()} aria-label="Secret API affiché une seule fois" />
+            <Button icon="content_copy" onClick={copySecret}>Copier</Button>
+          </div>
+          <span className="muted" style={{ fontSize: 12 }}>En cas de perte, renouvelez la clé. L’ancienne sera invalidée immédiatement.</span>
+        </section>
+      )}
+
+      <form className="card card--pad stack" onSubmit={savePartner}>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div className="stack" style={{ gap: 3 }}>
+            <h3 style={{ margin: 0 }}>{partnerEditing ? `Modifier ${partnerEditing.name}` : 'Enregistrer un partenaire'}</h3>
+            <span className="muted" style={{ fontSize: 13 }}>Une fiche par application. Son identifiant technique est permanent et ne peut pas être réattribué.</span>
+          </div>
+          {partnerEditing && <Button type="button" size="sm" variant="ghost" onClick={() => { setPartnerEditing(null); setPartnerForm(EMPTY_PARTNER_FORM); }}>Annuler</Button>}
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <input className="input grow" style={{ minWidth: 180 }} placeholder="Nom du partenaire" value={partnerForm.name} onChange={(event) => setPartnerForm({ ...partnerForm, name: event.target.value })} minLength={2} maxLength={120} required aria-label="Nom du partenaire" />
+          <input className="input grow" style={{ minWidth: 180 }} placeholder="Identifiant permanent (ex. findinrdc)" value={partnerForm.integration_slug} onChange={(event) => setPartnerForm({ ...partnerForm, integration_slug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} maxLength={49} required disabled={Boolean(partnerEditing)} aria-label="Identifiant d’intégration permanent" />
+          {!partnerEditing && <select className="select" value={partnerForm.status} onChange={(event) => setPartnerForm({ ...partnerForm, status: event.target.value })} aria-label="Statut initial"><option value="pending">En attente de validation</option><option value="active">Actif</option></select>}
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <input className="input grow" placeholder="E-mail de contact (facultatif)" type="email" maxLength={254} value={partnerForm.contact_email} onChange={(event) => setPartnerForm({ ...partnerForm, contact_email: event.target.value })} aria-label="E-mail de contact partenaire" />
+          <input className="input grow" placeholder="Description / usage prévu" maxLength={2000} value={partnerForm.description} onChange={(event) => setPartnerForm({ ...partnerForm, description: event.target.value })} aria-label="Description du partenaire" />
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Site officiel (HTTPS)</span><input className="input" type="url" placeholder="https://partenaire.example" value={partnerForm.website_url} onChange={(event) => setPartnerForm({ ...partnerForm, website_url: event.target.value })} aria-label="Site officiel du partenaire" /></label>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Logo à afficher (HTTPS)</span><input className="input" type="url" placeholder="https://partenaire.example/logo.png" value={partnerForm.logo_url} onChange={(event) => setPartnerForm({ ...partnerForm, logo_url: event.target.value })} aria-label="URL du logo partenaire" /></label>
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Politique de confidentialité (HTTPS)</span><input className="input" type="url" placeholder="https://partenaire.example/confidentialite" value={partnerForm.privacy_policy_url} onChange={(event) => setPartnerForm({ ...partnerForm, privacy_policy_url: event.target.value })} aria-label="Politique de confidentialité du partenaire" /></label>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Version du consentement</span><input className="input" placeholder="1.0" maxLength={40} value={partnerForm.consent_version} onChange={(event) => setPartnerForm({ ...partnerForm, consent_version: event.target.value })} required aria-label="Version du consentement partenaire" /><span className="muted" style={{ fontSize: 12 }}>Augmentez-la dès que l’identité, la politique, la finalité ou les catégories demandées changent.</span></label>
+        </div>
+        <label className="field">
+          <span>Pourquoi ce partenaire demande-t-il ces données ?</span>
+          <textarea className="textarea" rows={3} maxLength={2000} placeholder="Expliquez l’usage prévu et ce que le partenaire fera des projets transmis." value={partnerForm.sharing_purpose} onChange={(event) => setPartnerForm({ ...partnerForm, sharing_purpose: event.target.value })} aria-label="Finalité du partage avec ce partenaire" />
+        </label>
+        <div className="stack" style={{ gap: 8 }}>
+          <strong>Données que le créateur pourra choisir de partager</strong>
+          <span className="muted" style={{ fontSize: 13 }}>Le créateur voit ces champs et les sélectionne à chaque partage. Les informations principales sont toujours nécessaires pour transmettre un projet.</span>
+          {PARTNER_API_DATA_FIELDS.map(([field, label, description]) => (
+            <label key={field} className="row card" style={{ padding: 12, alignItems: 'flex-start', gap: 10, cursor: field === 'project_core' ? 'default' : 'pointer' }}>
+              <input type="checkbox" checked={partnerForm.requested_data_fields.includes(field)} disabled={field === 'project_core'} onChange={(event) => togglePartnerDataField(field, event.target.checked)} />
+              <span className="stack grow" style={{ gap: 3 }}><strong>{label}{field === 'project_core' ? ' · requis' : ''}</strong><span className="muted" style={{ fontSize: 13 }}>{description}</span></span>
+            </label>
+          ))}
+        </div>
+        <label className="row card" style={{ padding: 12, alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+          <input type="checkbox" checked={partnerForm.creator_submission_enabled} disabled={!partnerForm.creator_submission_enabled && (partnerForm.status !== 'active' || !partnerForm.privacy_policy_url.trim() || !partnerForm.sharing_purpose.trim())} onChange={(event) => setPartnerForm({ ...partnerForm, creator_submission_enabled: event.target.checked })} />
+          <span className="stack grow" style={{ gap: 3 }}><strong>Autoriser le partage volontaire par les créateurs</strong><span className="muted" style={{ fontSize: 13 }}>N’activez cette option qu’après validation de la finalité, du site, de la politique de confidentialité et de l’accord partenaire. La version du consentement sera enregistrée avec chaque partage.</span></span>
+        </label>
+        <div className="stack" style={{ gap: 8 }}>
+          <strong>Permissions maximales de cette intégration</strong>
+          {PARTNER_API_SCOPES.map(([scope, label, description]) => (
+            <label key={scope} className="row card" style={{ padding: 12, alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+              <input type="checkbox" checked={partnerForm.allowed_scopes.includes(scope)} onChange={(event) => togglePartnerScope(scope, event.target.checked)} />
+              <span className="stack grow" style={{ gap: 3 }}><strong>{label}</strong><span className="muted" style={{ fontSize: 13 }}>{description}</span><code style={{ fontSize: 11 }}>{scope}</code></span>
+            </label>
+          ))}
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="stack grow" style={{ minWidth: 150, gap: 5 }}><span className="muted">Limite par défaut · requêtes/min</span><input className="input" type="number" min="1" max="600" value={partnerForm.default_rate_limit_per_minute} onChange={(event) => setPartnerForm({ ...partnerForm, default_rate_limit_per_minute: event.target.value })} required /></label>
+          <label className="stack grow" style={{ minWidth: 150, gap: 5 }}><span className="muted">Plafond partenaire · requêtes/min</span><input className="input" type="number" min="1" max="600" value={partnerForm.max_rate_limit_per_minute} onChange={(event) => setPartnerForm({ ...partnerForm, max_rate_limit_per_minute: event.target.value })} required /></label>
+        </div>
+        <Button variant="primary" icon={partnerEditing ? 'save' : 'handshake'} loading={busy} disabled={!partnerForm.allowed_scopes.length}>{partnerEditing ? 'Enregistrer les changements' : 'Créer la fiche partenaire'}</Button>
+      </form>
+
+      <section className="stack">
+        <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ margin: 0 }}>Partenaires enregistrés</h3></div>
+        {(partners || []).length === 0 ? (
+          <div className="card card--pad"><EmptyState art="verified" title="Aucun partenaire" description="Créez une fiche avant d’émettre des clés API." /></div>
+        ) : (partners || []).map((partner) => (
+          <article key={partner.id} className="card card--pad stack" style={{ gap: 10 }}>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+              <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
+                {partner.logo_url && <img src={partner.logo_url} alt="" width="44" height="44" loading="lazy" referrerPolicy="no-referrer" style={{ objectFit: 'contain', borderRadius: 10 }} />}
+                <div className="stack" style={{ gap: 4 }}><strong>{partner.name}</strong><code>{partner.integration_slug}</code><span className="muted" style={{ fontSize: 12 }}>{partner.contact_email || 'Aucun contact renseigné'} · {partner.default_rate_limit_per_minute} req/min par défaut · plafond {partner.max_rate_limit_per_minute}</span>{partner.description && <span className="muted">{partner.description}</span>}{partner.website_url && <a href={partner.website_url} target="_blank" rel="noreferrer">Site officiel</a>}{partner.privacy_policy_url && <a href={partner.privacy_policy_url} target="_blank" rel="noreferrer">Politique de confidentialité</a>}{partner.sharing_purpose && <span className="muted">Finalité : {partner.sharing_purpose}</span>}<span className="muted" style={{ fontSize: 12 }}>Consentement v{partner.consent_version || '1.0'} · partage créateur {partner.creator_submission_enabled ? 'autorisé' : 'désactivé'} · {(partner.requested_data_fields || []).length} champ(s)</span></div>
+              </div>
+              <Badge tone={partner.status === 'active' ? 'success' : partner.status === 'suspended' || partner.status === 'terminated' ? 'warning' : undefined}>{({ pending: 'En attente', active: 'Actif', suspended: 'Suspendu', terminated: 'Clôturé' })[partner.status] || partner.status}</Badge>
+            </div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{(partner.allowed_scopes || []).map((scope) => <Badge key={scope} icon="verified_user">{scope}</Badge>)}</div>
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <span className="muted" style={{ fontSize: 12 }}>Créé {fmtDate(partner.created_at)} · modifié {fmtDate(partner.updated_at)} · {(keys || []).filter((key) => key.partner_id === partner.id).length} clé(s)</span>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                {partner.status !== 'terminated' && <Button size="sm" variant="ghost" icon="edit" disabled={busy} onClick={() => editPartner(partner)}>Modifier</Button>}
+                {partner.status === 'active' && <Button size="sm" variant="ghost" className="btn--danger" icon="block" disabled={busy} onClick={() => updatePartnerStatus(partner, 'suspended')}>Suspendre</Button>}
+                {partner.status === 'pending' && <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => updatePartnerStatus(partner, 'active')}>Activer</Button>}
+                {partner.status === 'suspended' && <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => updatePartnerStatus(partner, 'active')}>Réactiver</Button>}
+                {partner.status !== 'terminated' && <Button size="sm" variant="ghost" className="btn--danger" icon="delete_forever" disabled={busy} onClick={() => updatePartnerStatus(partner, 'terminated')}>Clôturer</Button>}
+              </div>
+            </div>
+          </article>
+        ))}
+      </section>
+
+      <form className="card card--pad stack" onSubmit={createKey}>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div className="stack" style={{ gap: 3 }}><h3 style={{ margin: 0 }}>Émettre une clé API</h3><span className="muted" style={{ fontSize: 13 }}>Utilisez la sandbox avec des projets fictifs pendant l’intégration, puis créez une clé de production lorsque le partenaire est prêt.</span></div>
+          <Badge icon="lock">Secret affiché une seule fois</Badge>
+        </div>
+        {activePartners.length === 0 ? <p className="muted">Activez une fiche partenaire pour pouvoir émettre une clé.</p> : <>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <input className="input grow" style={{ minWidth: 180 }} placeholder="Nom visible (ex. FindIn production)" value={keyForm.label} onChange={(event) => setKeyForm({ ...keyForm, label: event.target.value })} minLength={2} maxLength={100} required aria-label="Nom de la clé" />
+            <select className="select grow" value={keyForm.partner_id} onChange={(event) => {
+              const partner = activePartners.find((item) => item.id === event.target.value);
+              setKeyForm({ ...keyForm, partner_id: event.target.value, scopes: keyForm.scopes.filter((scope) => partner?.allowed_scopes.includes(scope)), rate_limit_per_minute: String(partner?.default_rate_limit_per_minute || 120) });
+            }} aria-label="Partenaire propriétaire de la clé" required>
+              {activePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name} · {partner.integration_slug}</option>)}
+            </select>
+            <select className="select" value={keyForm.environment} onChange={(event) => setKeyForm({ ...keyForm, environment: event.target.value })} aria-label="Environnement"><option value="test">Sandbox · données fictives</option><option value="live">Production · données consenties</option></select>
+          </div>
+          <div className="card card--pad muted" style={{ fontSize: 13 }}>
+            {keyForm.environment === 'test' ? 'Cette clé ne peut lire que des soumissions synthétiques et ne modifie jamais les projets des membres.' : 'Cette clé accède uniquement aux transmissions réelles de ce partenaire dont le consentement correspond à la version actuelle.'}
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            <strong>Permissions accordées à cette clé</strong>
+            {PARTNER_API_SCOPES.filter(([scope]) => selectedPartner?.allowed_scopes.includes(scope)).map(([scope, label, description]) => (
+              <label key={scope} className="row card" style={{ padding: 12, alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+                <input type="checkbox" checked={keyForm.scopes.includes(scope)} onChange={(event) => toggleKeyScope(scope, event.target.checked)} />
+                <span className="stack grow" style={{ gap: 3 }}><strong>{label}</strong><span className="muted" style={{ fontSize: 13 }}>{description}</span><code style={{ fontSize: 11 }}>{scope}</code></span>
+              </label>
+            ))}
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <label className="stack grow" style={{ minWidth: 150, gap: 5 }}><span className="muted">Requêtes par minute (max {selectedPartner?.max_rate_limit_per_minute || 600})</span><input className="input" type="number" min="1" max={selectedPartner?.max_rate_limit_per_minute || 600} value={keyForm.rate_limit_per_minute} onChange={(event) => setKeyForm({ ...keyForm, rate_limit_per_minute: event.target.value })} required /></label>
+            <label className="stack grow" style={{ minWidth: 180, gap: 5 }}><span className="muted">Expiration (facultative)</span><input className="input" type="date" value={keyForm.expires_at} onChange={(event) => setKeyForm({ ...keyForm, expires_at: event.target.value })} /></label>
+          </div>
+          <Button variant="primary" icon="key" loading={busy} disabled={!keyForm.scopes.length}>Créer et afficher le secret</Button>
+        </>}
+      </form>
+
+      <section className="stack">
+        <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ margin: 0 }}>Clés API enregistrées</h3></div>
+        {(keys || []).length === 0 ? <div className="card card--pad"><EmptyState art="verified" title="Aucune clé API" description="Créez une fiche partenaire puis sa première clé dédiée." /></div> : (keys || []).map((key) => {
+          const partner = (partners || []).find((item) => item.id === key.partner_id);
+          const timeActive = !key.revoked_at && (!key.expires_at || Date.parse(key.expires_at) > Date.now());
+          const usable = timeActive && partner?.status === 'active';
+          const selectedScopes = editingKey?.id === key.id ? editingKey.scopes : key.scopes;
+          return (
+            <article key={key.id} className="card card--pad stack" style={{ gap: 12, opacity: usable ? 1 : 0.72 }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+              <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}><span className="lead-icon"><Icon name="key" /></span><div className="stack" style={{ gap: 3 }}><strong>{key.label}</strong><code>{key.key_prefix}••••••••</code><span className="muted" style={{ fontSize: 12 }}>{partner?.name || key.integration_slug} · {key.environment === 'live' ? 'Production' : 'Sandbox synthétique'} · {key.rate_limit_per_minute} req/min</span></div></div>
+                <Badge tone={usable ? 'success' : 'warning'}>{key.revoked_at ? 'Révoquée' : !timeActive ? 'Expirée' : partner?.status !== 'active' ? 'Partenaire inactif' : 'Active'}</Badge>
+              </div>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{(key.scopes || []).map((scope) => <Badge key={scope} icon="verified_user">{scope}</Badge>)}</div>
+              {editingKey?.id === key.id && (
+                <div className="stack" style={{ gap: 8 }}>
+                  {PARTNER_API_SCOPES.filter(([scope]) => partner?.allowed_scopes.includes(scope)).map(([scope, label]) => <label key={scope} className="row" style={{ gap: 8 }}><input type="checkbox" checked={selectedScopes.includes(scope)} onChange={(event) => setEditingKey({ ...editingKey, scopes: event.target.checked ? [...new Set([...selectedScopes, scope])] : selectedScopes.filter((item) => item !== scope) })} /><span>{label}</span></label>)}
+                  <div className="row"><Button size="sm" variant="primary" disabled={!selectedScopes.length || busy} onClick={() => saveScopes(key, selectedScopes)}>Enregistrer</Button><Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>Annuler</Button></div>
+                </div>
+              )}
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span className="muted" style={{ fontSize: 12 }}>Créée {fmtDate(key.created_at)} · utilisée {fmtDate(key.last_used_at)} · expire {key.expires_at ? fmtDate(key.expires_at) : 'jamais'}</span>
+                {timeActive && <div className="row" style={{ flexWrap: 'wrap' }}><Button size="sm" variant="ghost" icon="tune" disabled={busy} onClick={() => setEditingKey(editingKey?.id === key.id ? null : { id: key.id, scopes: [...(key.scopes || [])] })}>Permissions</Button><Button size="sm" variant="ghost" icon="autorenew" disabled={busy} onClick={() => rotate(key)}>Renouveler</Button><Button size="sm" variant="ghost" className="btn--danger" icon="block" disabled={busy} onClick={() => revoke(key)}>Révoquer</Button></div>}
+              </div>
+            </article>
+          );
+        })}
+      </section>
+
+      <section className="stack">
+        <h3 style={{ margin: 0 }}>Journal d’administration</h3>
+        {(audit || []).length === 0 ? <div className="card card--pad"><p className="muted">Les créations, modifications, rotations et révocations apparaîtront ici.</p></div> : (audit || []).map((entry) => (
+          <article key={entry.id} className="card card--pad row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div className="stack" style={{ gap: 3 }}><strong>{({ partner_created: 'Partenaire créé', partner_updated: 'Partenaire modifié', key_created: 'Clé créée', key_rotated: 'Clé renouvelée', key_revoked: 'Clé révoquée', key_updated: 'Clé modifiée' })[entry.action] || entry.action}</strong><code style={{ fontSize: 11 }}>{JSON.stringify(entry.metadata || {})}</code><span className="muted" style={{ fontSize: 12 }}>Administrateur {entry.actor_id || 'inconnu'}{entry.api_key_id ? ` · clé ${entry.api_key_id}` : ''}</span></div><span className="muted" style={{ fontSize: 12 }}>{fmtDate(entry.created_at)}</span>
+          </article>
+        ))}
+      </section>
     </div>
   );
 }
@@ -874,7 +1353,7 @@ function Email() {
   );
 }
 
-const PANELS = { pulse: Pulse, payments: Payments, withdrawals: Withdrawals, codes: Codes, partners: Partners, ads: Ads, announcements: Announcements, badges: Badges, moderation: Moderation, bots: Bots, feedback: Feedback, email: Email };
+const PANELS = { pulse: Pulse, payments: Payments, withdrawals: Withdrawals, codes: Codes, partners: Partners, 'partner-api': PartnerApi, ads: Ads, announcements: Announcements, badges: Badges, moderation: Moderation, bots: Bots, feedback: Feedback, email: Email };
 
 export default function Admin({ initialTab = 'pulse' }) {
   const { user } = useAuth();

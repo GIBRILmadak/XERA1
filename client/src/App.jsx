@@ -35,6 +35,7 @@ const PageCreate = lazy(() => import('./pages/PageCreate'));
 const Partners = lazy(() => import('./pages/Partners'));
 const Talents = lazy(() => import('./pages/Talents'));
 const Admin = lazy(() => import('./pages/Admin'));
+const PartnerApiDocs = lazy(() => import('./pages/PartnerApiDocs'));
 const PostView = lazy(() => import('./pages/PostView'));
 const Legal = lazy(() => import('./pages/Legal'));
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
@@ -301,6 +302,7 @@ export default function App() {
               <Route path="cgu" element={<Legal doc="cgu" />} />
               <Route path="privacy" element={<Legal doc="privacy" />} />
               <Route path="admin" element={<RequireAuth><Admin /></RequireAuth>} />
+              <Route path="docs/api/partenaires" element={<PartnerApiDocs />} />
               <Route path="badges-admin" element={<RequireAuth><Admin initialTab="badges" /></RequireAuth>} />
               <Route path="statistiques" element={<RequireAuth><Analytics /></RequireAuth>} />
               <Route path="analytics" element={<Navigate to="/statistiques" replace />} />

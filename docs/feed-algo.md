@@ -73,11 +73,11 @@ self-reported signals, not verified facts. A client can still fabricate them;
 the batch bound and rate limit only constrain abuse.
 
 Events older than 90 days are deleted by
-`xera1_purge_feed_events_v2()`. The forward migration schedules this daily if
-`pg_cron` is installed and permitted; otherwise an operator must schedule the
-function externally before enabling V2. Verify that a purge schedule exists.
-The matching `.down.sql` unschedules the job where possible and drops only the
-objects introduced by the forward migration.
+`xera1_purge_feed_events_v2()`. Production has no `pg_cron`; the authenticated
+daily Vercel cron route invokes both retention functions before its other jobs.
+Other environments must schedule both functions before enabling V2. The
+matching `.down.sql` unschedules a legacy `pg_cron` job if present and drops
+only the objects introduced by the forward migration.
 
 The client records received/visible/engaged views separately, plus video
 completion/replay, opens, search occurrence, encouragement changes, bookmarks,
@@ -128,15 +128,16 @@ and live schema review provide safe thresholds.
 Phase 4 migration assumptions: the live `content` table has UUID `id` and
 boolean `is_deleted`, authenticated users can select the eligible content rows
 through existing RLS, and `auth.users(id)` is the identity reference. The
-snapshot table itself is new. The snapshot cleanup job follows the optional
-`pg_cron` pattern from Phase 1; verify that the job runs or schedule
-`xera1_purge_feed_v2_snapshots()` externally before relying on cleanup.
+snapshot table itself is new. Production has no `pg_cron`; the daily Vercel
+cron route invokes both cleanup RPCs before its other jobs. The tracked
+migrations also formalize the schema that had previously been installed
+outside Supabase migration history.
 Snapshot retention is 48 hours; event retention remains 90 days.
-New snapshots are limited to 10 creations per viewer per hour and 100 retained
+New snapshots are limited to 10 creations per viewer per hour and 100 unexpired
 rows per viewer, with a serialized trigger check. Clients can read only their
 own snapshot rows and cannot update or delete them; insert privileges exclude
 the expiry fields, which use server defaults. Expired snapshots are removed by
-the cleanup job.
+the daily cleanup job.
 
 Phase 4 checks: `npm.cmd test` exited 0 (all suites passed; 12 feed tests),
 `npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
@@ -290,11 +291,11 @@ adds a separate ×5 multiplier for active Page Pro verification. Medium remains
 
 ## Migration order
 
-1. `sql/20261213100000_feed_v2_events.sql`
-2. `sql/20261213110000_feed_v2_snapshots.sql`
-3. `sql/20261213120000_feed_v2_metrics.sql`
-4. `sql/20261213130000_feed_v2_profile.sql`
-5. `sql/20261213140000_feed_v2_watch_metrics.sql` (optional; operator diagnostics)
+1. `supabase/migrations/20261213140001_feed_v2_events.sql`
+2. `supabase/migrations/20261213140002_feed_v2_snapshots.sql`
+3. `supabase/migrations/20261213140003_feed_v2_metrics.sql`
+4. `supabase/migrations/20261213140004_feed_v2_profile.sql`
+5. `supabase/migrations/20261213140005_feed_v2_watch_metrics.sql` (optional; operator diagnostics)
 
 Roll back in reverse order after disabling the V2 flag:
 
@@ -304,16 +305,16 @@ Roll back in reverse order after disabling the V2 flag:
 4. `sql/20261213110000_feed_v2_snapshots.down.sql`
 5. `sql/20261213100000_feed_v2_events.down.sql`
 
-Do not apply any forward migration until its live-schema assumptions, RLS,
-function grants and purge schedule have been reviewed. Do not run rollback SQL
-while a V2 client is active.
+These forward migrations were checked against production's schema, RLS and
+function grants on 2026-12-13. Do not run rollback SQL while a V2 client is
+active.
 
 ## Read-only live-schema audit queries
 
-No live database connection was available in this workspace. Before applying
-the migrations, run these read-only queries in the Supabase SQL editor and
-review the results for `content`, `followers`, `feedback_inbox`, and linked
-tables/functions. They do not change data or schema.
+These reusable read-only queries inspect the core tables and policies that
+Feed V2 reads. The 2026-12-13 production audit also compared the Feed V2 tables,
+constraints, RLS policies, function definitions and grants. The queries do not
+change data or schema.
 
 ```sql
 -- Columns, exact types, nullability, defaults and generated expressions.

@@ -120,8 +120,13 @@ const boostFunction = appSource.match(
     /function getPlanBoostMultiplier\(userId\) \{[\s\S]*?\n\}/,
 );
 assert.ok(boostFunction, "feed plan boost function exists");
-assert.match(boostFunction[0], /case "medium":\s*return 1\.5/);
-assert.match(boostFunction[0], /case "pro":\s*return 3\.0/);
+assert.match(boostFunction[0], /return FEED_PLAN_VISIBILITY_BOOSTS\[plan\] \|\| 1\.0/);
+const planBoosts = appSource.match(
+    /const FEED_PLAN_VISIBILITY_BOOSTS = Object\.freeze\(\{([\s\S]*?)\}\);/,
+);
+assert.ok(planBoosts, "feed plan visibility boosts are configured");
+assert.match(planBoosts[1], /medium:\s*1\.5/);
+assert.match(planBoosts[1], /pro:\s*3\.0/);
 assert.match(staticHtml, /data-plan-id="standard"/);
 assert.match(staticHtml, /data-plan-id="medium"/);
 assert.match(staticHtml, /data-plan-id="pro"/);

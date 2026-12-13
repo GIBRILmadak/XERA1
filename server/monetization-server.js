@@ -34,6 +34,11 @@ const {
 } = require("./github-contributions");
 const { searchOpenMapLocations } = require("./location-search");
 const { notifyPostMentions } = require("./mention-notifications");
+const {
+    createPartnerApiAdminRouter,
+    createPartnerApiRouter,
+    createPartnerSubmissionRouter,
+} = require("./partner-api");
 
 dotenv.config();
 
@@ -415,7 +420,11 @@ function readHeader(req, headerName) {
 function authorizeCronRequest(req) {
     const configuredSecret = String(process.env.CRON_SECRET || "").trim();
     if (!configuredSecret) {
-        return { ok: true, unsecured: true };
+        return {
+            ok: false,
+            status: 503,
+            message: "CRON_SECRET must be configured.",
+        };
     }
 
     const authHeader = readHeader(req, "authorization");
@@ -1985,6 +1994,13 @@ async function authenticateSuperAdmin(req) {
     }
     return authResult;
 }
+
+app.use("/api/v1", createPartnerApiRouter({ supabase }));
+app.use("/api/partner-submissions", createPartnerSubmissionRouter({ supabase }));
+app.use(
+    "/api/admin/partner-api",
+    createPartnerApiAdminRouter({ supabase, authenticateSuperAdmin }),
+);
 
 function getCachedAppQueryValue(cacheKey) {
     if (!cacheKey) return null;
@@ -6918,6 +6934,21 @@ app.all(["/api/cron/daily", "/api/cron/master"], async (req, res) => {
 
     const results = {};
 
+    // Feed V2 retention (pg_cron is not enabled on the production project).
+    // Run first so other daily jobs cannot consume the serverless time budget.
+    for (const [resultKey, rpcName] of [
+        ["feedEventsRetention", "xera1_purge_feed_events_v2"],
+        ["feedSnapshotsRetention", "xera1_purge_feed_v2_snapshots"],
+    ]) {
+        try {
+            const { data, error } = await supabase.rpc(rpcName);
+            if (error) throw error;
+            results[resultKey] = { deleted: Number(data) || 0 };
+        } catch (err) {
+            results[resultKey] = err?.message || "error";
+        }
+    }
+
     // 1. Reminders
     try {
         await sendScheduledReturnReminders();
@@ -8953,7 +8984,9 @@ app.post("/api/admin/bots/run-now", async (req, res) => {
         if (!adminAuth.error) authorized = true;
     }
     if (!authorized) {
-        return res.status(401).send("Unauthorized cron request.");
+        return res
+            .status(cronAuth.status || 401)
+            .send(cronAuth.message || "Unauthorized cron request.");
     }
 
     const force = req.body?.force === true;
@@ -10313,3 +10346,4 @@ module.exports.sendScheduledReturnReminders = sendScheduledReturnReminders;
 module.exports.handlePublicConfig = handlePublicConfig;
 module.exports.evaluateTechBadges = evaluateTechBadges;
 module.exports.canUserReceiveSupport = canUserReceiveSupport;
+module.exports.authorizeCronRequest = authorizeCronRequest;
