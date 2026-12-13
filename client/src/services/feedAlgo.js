@@ -7,7 +7,21 @@
  * (immersive_prefs_v1:<userId>) : l'apprentissage déjà acquis est conservé.
  */
 
-const PLAN_BOOST = { pro: 5, medium: 1.5, standard: 1.125 };
+export const FEED_RANKING_CONFIG = Object.freeze({
+  freshnessHalfLifeHours: 72,
+  preferenceHalfLifeHours: 72,
+  preferenceUpdateIntervalHours: 3,
+  weights: Object.freeze({ affinity: 8, engagement: 6, proofQuality: 6, freshness: 4, regularity: 3 }),
+  maxPenalty: 6,
+  seenPenalty: 1.5,
+  ownPostPenalty: 1.5,
+  explorationRate: 0.15,
+  maxPostsPerAuthorWindow: 2,
+  authorWindowSize: 10,
+  candidateLimit: 200,
+});
+export const FATA_BOOST = 5;
+export const PLAN_BOOST = Object.freeze({ pro: 5, medium: 1.5, standard: 1.125 });
 export const FEED_SIGNAL_WEIGHTS = Object.freeze({
   follow: 8,
   bookmark: 6,
@@ -61,7 +75,7 @@ function save(userId, prefs) {
   }
 }
 
-/** Charge les préférences et applique la décroissance (demi-vie adaptative). */
+/** Charge les préférences et applique une décroissance configurable de 72 h. */
 export function loadPrefs(userId) {
   let prefs;
   try {
@@ -85,14 +99,8 @@ export function loadPrefs(userId) {
   prefs.interactionCount = Math.max(0, Number(prefs.interactionCount) || 0);
   const now = Date.now();
   const elapsed = Math.max(0, now - (Number(prefs.updatedAt) || now));
-  if (elapsed < 3 * 3600e3) return prefs;
-  const n = prefs.interactionCount || 0;
-  const diversity = prefs.diversityScore || 0.5;
-  let halfLife = 25;
-  if (diversity > 0.7 && n > 100) halfLife = 16;
-  else if (n < 20) halfLife = 28;
-  else if (n > 300) halfLife = 18;
-  const factor = 0.5 ** (elapsed / 864e5 / halfLife);
+  if (elapsed < FEED_RANKING_CONFIG.preferenceUpdateIntervalHours * 3600e3) return prefs;
+  const factor = 0.5 ** (elapsed / 3600e3 / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
   const floor = 0.008;
   const decayed = {
     ...prefs,
@@ -122,6 +130,7 @@ function interactionDimensions(content) {
     state: content?.state || null,
     user: content?.user_id || null,
     arc: content?.arc_id || null,
+    content: content?.id || null,
     tags: [...new Set((Array.isArray(content?.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20),
   };
 }
@@ -227,37 +236,6 @@ export function mergeFeedCandidates(groups, limit = 200) {
   return out;
 }
 
-function roleBoost(content, role) {
-  const arc = content.arcs || {};
-  const intents = Array.isArray(arc.opportunity_intents) ? arc.opportunity_intents : [];
-  const stage = String(arc.stage_level || '').toLowerCase();
-  const recruit = intents.includes('open_to_recruit');
-  const invest = intents.includes('cherche_investissement');
-  const collab = intents.includes('cherche_collab');
-  let b = 0;
-  if (content.arc_id) b += intents.length === 0 ? 0.18 : 0.06;
-  if (role === 'recruiter') {
-    if (recruit) b += 2.35;
-    if (collab) b += 0.7;
-    if (invest) b += 0.25;
-    if (['prototype', 'demo', 'beta', 'release'].includes(stage)) b += 0.42;
-    return b;
-  }
-  if (role === 'investor') {
-    if (invest) b += 2.45;
-    if (collab) b += 0.25;
-    if (recruit) b += 0.2;
-    if (stage === 'prototype') b += 0.4;
-    if (['demo', 'beta', 'release'].includes(stage)) b += 0.72;
-    return b;
-  }
-  if (collab) b += 0.22;
-  if (recruit) b += 0.12;
-  if (invest) b += 0.08;
-  if (stage === 'demo' || stage === 'release') b += 0.2;
-  return b;
-}
-
 function viewerRole(user) {
   const raw = String(user?.account_subtype || '').toLowerCase();
   if (raw === 'recruiter' || raw === 'recruteur') return 'recruiter';
@@ -266,115 +244,154 @@ function viewerRole(user) {
 }
 export const getViewerRole = viewerRole;
 
-function authorScores(items) {
-  const stats = new Map();
-  for (const c of items) {
-    const s = stats.get(c.user_id) || { views: 0, enc: 0, posts: 0 };
-    s.views += Number(c.views) || 0;
-    s.enc += Number(c.encouragements_count) || 0;
-    s.posts += 1;
-    stats.set(c.user_id, s);
+const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
+function finiteNumber(value, fallback = 0, min = -Infinity, max = Infinity) {
+  if (!(typeof value === 'number' || (typeof value === 'string' && value.trim()))) return fallback;
+  const number = Number(value);
+  return Number.isFinite(number) ? clamp(number, min, max) : fallback;
+}
+const normalizedPreference = (value, scale) => 0.5 + 0.5 * Math.tanh(finiteNumber(value, 0, -100, 100) / scale);
+
+function localContentSignal(prefs, contentId, now) {
+  let total = 0;
+  for (const event of Object.values(prefs.events || {})) {
+    if (!event.active || event.dimensions?.content !== contentId) continue;
+    const at = finiteNumber(event.at, NaN, 0, now + 60000);
+    if (!Number.isFinite(at) || at > now) continue;
+    const hours = (now - at) / 3600000;
+    if (hours > 90 * 24) continue;
+    const weight = finiteNumber(event.weight, 0, -8, 8);
+    const halfLife = FEED_RANKING_CONFIG.freshnessHalfLifeHours;
+    total += weight * 0.5 ** (hours / halfLife);
   }
-  const out = new Map();
-  for (const [id, s] of stats) out.set(id, Math.max(0, Math.min(5, Math.log1p(s.views) * 0.55 + Math.log1p(s.enc) * 1.25 + Math.log1p(s.posts) * 0.35)));
-  return out;
+  return { value: clamp(0.5 + total / 20), net: total };
 }
 
-/**
- * Re-classement « diversifié » : on prend toujours la meilleure preuve restante,
- * mais un même auteur ne revient pas avant 3 cartes et chaque nouvelle preuve
- * d'un auteur déjà montré perd 30 %. Garde l'ordre de pertinence (l'ancien
- * tourniquet auteur par auteur le cassait) tout en évitant les rafales.
- */
-function diversify(scored) {
-  const pool = [...scored];
-  const out = [];
-  const shown = new Map();
-  while (pool.length) {
-    let best = -1;
-    let bestScore = -Infinity;
-    const recent = out.slice(-3).map((c) => c.user_id);
-    for (let i = 0; i < pool.length; i++) {
-      const { c, score } = pool[i];
-      const repeat = shown.get(c.user_id) || 0;
-      let s = score * 0.7 ** repeat;
-      if (recent.includes(c.user_id)) s -= 1000; // en dernier recours seulement
-      // Varier les formats : pas trois textes seuls d'affilée.
-      const lastTwo = out.slice(-2);
-      if (lastTwo.length === 2 && lastTwo.every((x) => x.type === c.type)) s *= 0.9;
-      if (s > bestScore) {
-        bestScore = s;
-        best = i;
-      }
-    }
-    const [{ c }] = pool.splice(best, 1);
-    out.push(c);
-    shown.set(c.user_id, (shown.get(c.user_id) || 0) + 1);
-  }
-  return out;
+function engagementScore(content, localSignal) {
+  const views = Math.floor(finiteNumber(content.views, 0, 0, 1e9));
+  const rawEncouragements = Math.floor(finiteNumber(content.encouragements_count ?? content.encouragements, 0, 0, 1e9));
+  if (views === 0 && rawEncouragements === 0) return 0.75 * 0.5 + 0.25 * localSignal.value;
+  const encouragements = Math.min(rawEncouragements, views + 1000);
+  // Beta prior (2/20) keeps a handful of early reactions from dominating.
+  const posteriorRate = (encouragements + 2) / (views + 20);
+  const countSignal = clamp((posteriorRate - 0.04) / 0.36);
+  return clamp(0.75 * countSignal + 0.25 * localSignal.value);
 }
 
-/**
- * Classe les preuves du fil « Pour vous ».
- * @param {object[]} items  lignes content (avec users et arcs joints)
- * @param {object} ctx      { user, followedIds:Set, badgeSets }
- *
- * Signaux (ADN XERA : la régularité et la progression comptent plus que la viralité) :
- *  - fraîcheur (demi-vie ~2 jours) ;
- *  - engagement total ET vitesse (encouragements par heure : ce qui monte maintenant) ;
- *  - relation (abonnements, auteurs souvent encouragés) ;
- *  - régularité du bâtisseur (preuve rattachée à un ARC, numéro de jour, élan du profil) ;
- *  - qualité (média, texte détaillé, validation par une page pro, créateur vérifié) ;
- *  - goûts appris (formats, états, auteurs, hashtags, recherches), y compris les
- *    signaux négatifs (« masquer », « ne plus voir ») ;
- *  - découverte : un coup de pouce aux preuves toutes neuves de nouveaux créateurs ;
- *  - déjà vu → descend ; ses propres preuves → plus bas.
- */
-export function rankFeed(items, { user, followedIds = new Set(), badgeSets } = {}) {
-  const isFata = (id) => Boolean(badgeSets?.fata?.has(id));
-  if (!items.length) return [];
+function proofQuality(content) {
+  const media = Boolean(content.media_url || (Array.isArray(content.media_urls) && content.media_urls.some(Boolean)));
+  const descriptionLength = String(content.description || '').trim().length;
+  const title = String(content.title || '').trim().length > 0;
+  const c2pa = content.metadata?.c2pa || content.metadata?.C2PA || {};
+  let quality = 0.2;
+  if (media) quality += 0.2;
+  if (descriptionLength >= 60) quality += 0.12;
+  if (descriptionLength >= 180) quality += 0.08;
+  if (title) quality += 0.06;
+  if (content.arc_id) quality += 0.12;
+  if (content.is_validated_pro === true) quality += 0.18;
+  if (c2pa?.provenance || c2pa?.hasC2PA) quality += 0.04;
+  return clamp(quality);
+}
+
+function roleAffinity(content, role) {
+  const intents = Array.isArray(content.arcs?.opportunity_intents) ? content.arcs.opportunity_intents : [];
+  if (role === 'recruiter') return intents.some((intent) => ['open_to_recruit', 'cherche_collab'].includes(intent)) ? 1 : 0.5;
+  if (role === 'investor') return intents.some((intent) => ['cherche_investissement', 'cherche_collab'].includes(intent)) ? 1 : 0.5;
+  return 0.5;
+}
+
+function affinityScore(content, prefs, followedIds, role, coldStart) {
+  const tags = [...new Set((Array.isArray(content.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+  const tagValues = tags.map((tag) => normalizedPreference((Number(prefs.tags[tag]) || 0) + (Number(prefs.queries[tag]) || 0), 12));
+  const text = `${String(content.title || '')} ${String(content.description || '')}`.toLowerCase().slice(0, 8000);
+  const queryEntries = Object.entries(prefs.queries || {}).slice(0, 20);
+  const queryValues = queryEntries.filter(([term]) => term.length >= 3 && (text.includes(term) || tags.includes(term))).map(([, value]) => normalizedPreference(value, 12));
+  const followed = Boolean(content.user_id && followedIds?.has?.(content.user_id));
+  const affinity = [
+    [normalizedPreference(prefs.types[content.type], 12), 0.12],
+    [normalizedPreference(prefs.states[content.state], 12), 0.10],
+    [normalizedPreference(prefs.users[content.user_id], 16), coldStart ? 0.08 : 0.18],
+    [tagValues.length ? tagValues.reduce((a, b) => a + b, 0) / tagValues.length : 0.5, 0.20],
+    [normalizedPreference(prefs.arcs[content.arc_id], 12), 0.12],
+    [queryValues.length ? queryValues.reduce((a, b) => a + b, 0) / queryValues.length : 0.5, coldStart ? 0.08 : 0.10],
+    [followed ? 1 : 0.5, 0.10],
+    [roleAffinity(content, role), 0.05],
+  ];
+  const totalWeight = affinity.reduce((sum, [, weight]) => sum + weight, 0);
+  return clamp(affinity.reduce((sum, [value, weight]) => sum + value * weight, 0) / totalWeight);
+}
+
+function regularityScore(content) {
+  const day = finiteNumber(content.day_number, 0, 0, 3650);
+  const momentum = finiteNumber(content.users?.momentum_score, 0, 0, 100) / 100;
+  return clamp((content.arc_id ? 0.35 : 0) + (day > 0 ? Math.min(0.4, Math.log1p(day) / Math.log1p(90) * 0.4) : 0) + momentum * 0.25);
+}
+
+function scoreBreakdown(content, { prefs, followedIds, role, coldStart, now, user, badgeSets }) {
+  const createdAt = Date.parse(content.created_at || '');
+  const ageHours = Number.isFinite(createdAt) ? Math.max(0, (now - createdAt) / 3600000) : Infinity;
+  const freshness = Number.isFinite(ageHours) ? 0.5 ** (ageHours / FEED_RANKING_CONFIG.freshnessHalfLifeHours) : 0;
+  const localSignal = localContentSignal(prefs, content.id, now);
+  const affinity = affinityScore(content, prefs, followedIds, role, coldStart);
+  const engagement = engagementScore(content, localSignal);
+  const quality = proofQuality(content);
+  const regularity = regularityScore(content);
+  const seenAt = finiteNumber(prefs.seen?.[content.id], NaN, 0, now + 60000);
+  const seenAgeHours = Number.isFinite(seenAt) && seenAt <= now ? (now - seenAt) / 3600000 : Infinity;
+  const seenPenalty = Number.isFinite(seenAgeHours)
+    ? FEED_RANKING_CONFIG.seenPenalty * 0.5 ** (seenAgeHours / FEED_RANKING_CONFIG.freshnessHalfLifeHours)
+    : 0;
+  const ownPenalty = user?.id && content.user_id === user.id ? FEED_RANKING_CONFIG.ownPostPenalty : 0;
+  const negativeSignalPenalty = Math.min(1.5, Math.max(0, -localSignal.net) / 8);
+  const penalties = Math.min(FEED_RANKING_CONFIG.maxPenalty, seenPenalty + ownPenalty + negativeSignalPenalty);
+  const weights = FEED_RANKING_CONFIG.weights;
+  const contributions = {
+    affinity: affinity * weights.affinity,
+    engagement: engagement * weights.engagement,
+    proofQuality: quality * weights.proofQuality,
+    freshness: freshness * weights.freshness,
+    regularity: regularity * weights.regularity,
+    penalties: -penalties,
+  };
+  const baseScore = Object.values(contributions).reduce((sum, contribution) => sum + contribution, 0);
+  const fataMultiplier = badgeSets?.fata?.has?.(content.user_id) ? FATA_BOOST : 1;
+  const plan = String(content.users?.plan || '').toLowerCase();
+  const planMultiplier = content.users?.plan_status === 'active' ? PLAN_BOOST[plan] || 1 : 1;
+  return {
+    affinity,
+    engagement,
+    proofQuality: quality,
+    freshness,
+    regularity,
+    penalties,
+    contributions,
+    factors: { seenPenalty, ownPenalty, negativeSignalPenalty },
+    signals: { recentContentInteractionNet: localSignal.net },
+    baseScore,
+    fataMultiplier,
+    planMultiplier,
+    finalScore: baseScore * fataMultiplier * planMultiplier,
+  };
+}
+
+/** Explainable, deterministic ranking for a bounded candidate array. */
+export function rankFeedDetailed(items, { user, followedIds = new Set(), badgeSets, now = Date.now() } = {}) {
+  if (!Array.isArray(items) || items.length === 0) return { items: [], details: [] };
   const prefs = loadPrefs(user?.id);
-  const authors = authorScores(items);
   const role = viewerRole(user);
-  const now = Date.now();
-  const topQueries = Object.entries(prefs.queries || {})
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 20);
-  const coldStart = (prefs.interactionCount || 0) < 15;
-
-  const scored = items.map((c) => {
-    const ageH = Math.max(0, (now - Date.parse(c.created_at || now)) / 36e5);
-    const enc = Number(c.encouragements_count) || 0;
-    const views = Number(c.views) || 0;
-    const recency = Math.exp(-ageH / 60);
-    const engagement = Math.min(4.2, Math.log1p(enc) * 1.15 + Math.log1p(views) * 0.42) * (0.6 + recency * 0.4);
-    const velocity = Math.min(2.5, Math.log1p((enc * 3 + views * 0.15) / (ageH + 2)) * 1.6);
-    const follow = followedIds.has(c.user_id) ? 2 : 0;
-    const verified = badgeSets && (badgeSets.creators.has(c.user_id) || badgeSets.staff.has(c.user_id)) ? 1.2 : 0;
-    const validation = c.is_validated_pro ? 2.2 : 0;
-    const author = (authors.get(c.user_id) || 0) * 0.6;
-    // Régularité : une preuve « Jour N » d'un ARC raconte une progression.
-    const consistency = (c.arc_id ? 0.35 : 0) + (Number(c.day_number) > 1 ? Math.min(0.6, Math.log1p(c.day_number) * 0.18) : 0) + Math.min(0.8, Number(c.users?.momentum_score || 0) * 0.08);
-    const quality = (c.media_url || c.media_urls?.length ? 0.45 : 0) + (String(c.description || '').length > 140 ? 0.25 : 0) + (c.title ? 0.05 : 0);
-    const tags = (c.tags || []).map((t) => String(t).toLowerCase());
-    const typePref = (prefs.types[c.type] || 0) * 0.45;
-    const statePref = (prefs.states[c.state] || 0) * 0.25;
-    const userPref = (prefs.users[c.user_id] || 0) * 0.7;
-    const tagPref = tags.reduce((n, t) => n + (prefs.tags[t] || 0) * 0.55, 0);
-    const text = `${c.title || ''} ${c.description || ''}`.toLowerCase();
-    const queryPref = topQueries.reduce((n, [tok, sc]) => n + (text.includes(tok) || tags.includes(tok) ? sc * 0.35 : 0), 0);
-    const seenAt = prefs.seen?.[c.id];
-    const seen = seenAt ? (now - seenAt < 864e5 ? 1.6 : 0.6) : 0;
-    const discovery = ageH < 8 && enc < 3 && !follow ? 0.7 : 0;
-    const own = user && c.user_id === user.id ? 2.5 : 0;
-    const taste = coldStart ? (typePref + statePref + userPref + tagPref) * 0.5 : typePref + statePref + userPref + tagPref + queryPref;
-    const base = recency * 2.2 + engagement + velocity + follow + verified + validation + author + consistency + quality + roleBoost(c, role) + taste + discovery - seen - own;
-    // Lauréats Fata ×5 ; plan du créateur (visibilité promise par les abonnements).
-    const plan = String(c.users?.plan || '').toLowerCase();
-    const planBoost = c.users?.plan_status === 'active' ? PLAN_BOOST[plan] || 1 : 1;
-    const score = (base + Math.random() * 0.08) * (isFata(c.user_id) ? 5 : 1) * planBoost;
-    return { c, score };
+  const coldStart = prefs.interactionCount < 15;
+  const scored = items.filter((content) => content && content.id && content.is_deleted !== true).map((content) => {
+    const detail = scoreBreakdown(content, { prefs, followedIds, role, coldStart, now, user, badgeSets });
+    return { content, detail };
   });
-  scored.sort((a, b) => b.score - a.score);
-  return diversify(scored);
+  scored.sort((a, b) => b.detail.finalScore - a.detail.finalScore
+    || (Date.parse(b.content.created_at || '') || 0) - (Date.parse(a.content.created_at || '') || 0)
+    || String(a.content.id).localeCompare(String(b.content.id)));
+  const details = scored.map(({ content, detail }) => ({ contentId: content.id, ...detail }));
+  return { items: scored.map(({ content }) => content), details };
+}
+
+export function rankFeed(items, context = {}) {
+  return rankFeedDetailed(items, context).items;
 }

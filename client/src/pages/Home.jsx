@@ -12,7 +12,7 @@ import { useUnread } from '../hooks/useUnread';
 import Landing from './Landing';
 import LiveRail from '../components/LiveRail';
 import Announcements from '../components/Announcements';
-import { rankFeed } from '../services/feedAlgo';
+import { rankFeedDetailed } from '../services/feedAlgo';
 import { loadBadgeSets } from '../services/badges';
 import { countNewer, feedPrefs, fetchActiveAds, fetchFeedPage, fetchForYouCandidates, fetchSavedContent, interleaveAds } from '../services/feed';
 import { FEED_ALGO_V2_ENABLED } from '../services/feedEvents';
@@ -30,6 +30,14 @@ const FILTERS = [
   { key: 'saved', label: 'Enregistrés', icon: 'bookmark', auth: true },
 ];
 const PAGE = 20;
+
+function rankCandidates(items, context) {
+  const result = rankFeedDetailed(items, context);
+  if (import.meta.env.DEV && import.meta.env.VITE_FEED_DEBUG === 'true') {
+    globalThis.__XERA1_FEED_SCORE_DETAILS__ = result.details;
+  }
+  return result.items;
+}
 
 export default function Home() {
   const { user: me, loading } = useAuth();
@@ -136,7 +144,7 @@ function Feed() {
             const follows = candidatePool.followingIds;
             followed.current = follows;
             raw = candidatePool.items;
-            list = rankFeed(visible(raw), { user, followedIds: new Set(follows), badgeSets });
+            list = rankCandidates(visible(raw), { user, followedIds: new Set(follows), badgeSets });
           } else {
             // « Pour vous » legacy path stays active until the V2 snapshot RPC is enabled.
             const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
@@ -150,7 +158,7 @@ function Feed() {
             followed.current = follows;
             raw = recent;
             const pool = [...new Map([...recent, ...trending, ...fromFollows].map((c) => [c.id, c])).values()];
-            list = rankFeed(visible(pool), { user, followedIds: new Set(follows), badgeSets });
+            list = rankCandidates(visible(pool), { user, followedIds: new Set(follows), badgeSets });
           }
         } else {
           raw = await fetchFeedPage({ filter: filter === 'recent' ? 'all' : filter, limit: PAGE });

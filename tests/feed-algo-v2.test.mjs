@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { getFeedInterestSeeds, loadPrefs, mergeFeedCandidates, recordInteraction } from '../client/src/services/feedAlgo.js';
+import {
+  FEED_RANKING_CONFIG,
+  FATA_BOOST,
+  PLAN_BOOST,
+  getFeedInterestSeeds,
+  loadPrefs,
+  mergeFeedCandidates,
+  rankFeedDetailed,
+  recordInteraction,
+} from '../client/src/services/feedAlgo.js';
 
 const storage = new Map();
 globalThis.localStorage = {
@@ -60,6 +69,68 @@ test('retains ARC interests and returns a bounded, deduplicated candidate pool i
   assert.equal(merged.length, 200);
   assert.equal(merged[0].id, 'recent-0');
   assert.equal(merged.filter((item) => item.id === 'recent-0').length, 1);
+});
+
+test('uses a deterministic 72-hour freshness half-life and preserves Fata and plan multipliers', () => {
+  const now = Date.parse('2026-12-13T12:00:00.000Z');
+  const fresh = { ...post, id: 'fresh', created_at: new Date(now).toISOString(), views: 10, encouragements_count: 2 };
+  const old = { ...fresh, id: 'old', created_at: new Date(now - 72 * 3600000).toISOString() };
+  const fataPro = { ...fresh, id: 'fata-pro', user_id: 'author-2', users: { plan: 'pro', plan_status: 'active' } };
+  const context = { user: { id: viewer }, now, badgeSets: { fata: new Set(['author-2']) } };
+  const first = rankFeedDetailed([old, fataPro, fresh], context);
+  const second = rankFeedDetailed([old, fataPro, fresh], context);
+  assert.deepEqual(first.items.map((item) => item.id), second.items.map((item) => item.id));
+  const details = Object.fromEntries(first.details.map((detail) => [detail.contentId, detail]));
+  assert.equal(details.fresh.freshness, 1);
+  assert.equal(details.old.freshness, 0.5);
+  assert.equal(details['fata-pro'].fataMultiplier, FATA_BOOST);
+  assert.equal(details['fata-pro'].planMultiplier, 5);
+  assert.equal(details['fata-pro'].finalScore, details['fata-pro'].baseScore * 25);
+  assert.equal(Object.values(details.fresh.contributions).reduce((sum, value) => sum + value, 0), details.fresh.baseScore);
+  assert.equal(FEED_RANKING_CONFIG.freshnessHalfLifeHours, 72);
+  assert.deepEqual(PLAN_BOOST, { pro: 5, medium: 1.5, standard: 1.125 });
+});
+
+test('personalizes by positive interests and lowers a quickly skipped post', () => {
+  const now = Date.now();
+  const preferred = { ...post, id: 'preferred', created_at: new Date(now).toISOString() };
+  const other = { ...preferred, id: 'other', user_id: 'author-2', type: 'text', state: 'pause', tags: ['unrelated'] };
+  recordInteraction(viewer, preferred, 'bookmark', { eventId: 'rank-bookmark:preferred' });
+  const personalized = rankFeedDetailed([other, preferred], { user: { id: viewer }, now });
+  assert.equal(personalized.items[0].id, 'preferred');
+  const ordinaryScore = personalized.details.find((detail) => detail.contentId === 'preferred').finalScore;
+
+  const skipped = { ...preferred, id: 'skipped' };
+  recordInteraction(viewer, skipped, 'quick_skip', { eventId: 'rank-skip:skipped' });
+  const withNegative = rankFeedDetailed([preferred, skipped], { user: { id: viewer }, now });
+  const skippedDetail = withNegative.details.find((detail) => detail.contentId === 'skipped');
+  const preferredDetail = withNegative.details.find((detail) => detail.contentId === 'preferred');
+  assert.ok(skippedDetail.penalties > preferredDetail.penalties);
+  assert.ok(skippedDetail.factors.negativeSignalPenalty > 0);
+  assert.ok(skippedDetail.finalScore < ordinaryScore);
+});
+
+test('handles invalid and absent content fields with finite normalized score details', () => {
+  const invalid = {
+    id: 'invalid-content',
+    user_id: 'author-invalid',
+    created_at: 'not-a-date',
+    views: 'NaN',
+    encouragements_count: -100,
+    tags: 'not-an-array',
+    media_urls: 'not-an-array',
+    users: { momentum_score: 'Infinity' },
+  };
+  const result = rankFeedDetailed([invalid], { user: { id: viewer } });
+  assert.equal(result.items.length, 1);
+  const [detail] = result.details;
+  for (const value of [detail.affinity, detail.engagement, detail.proofQuality, detail.freshness, detail.regularity, detail.penalties, detail.finalScore]) {
+    assert.ok(Number.isFinite(value));
+    assert.ok(value >= 0 || value === detail.finalScore);
+  }
+  for (const name of ['affinity', 'engagement', 'proofQuality', 'freshness', 'regularity']) {
+    assert.ok(detail[name] >= 0 && detail[name] <= 1);
+  }
 });
 
 test('event migration enforces auth identity, bounded batches, idempotency and 90-day retention', () => {

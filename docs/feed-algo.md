@@ -9,7 +9,7 @@ and applied manually. The application catches RPC failure and falls back to the
 legacy Supabase feed. No SQL in this repository is run automatically by the
 client or server.
 
-Phases 1 and 2 are implemented and committed. Phases 3–6 are pending.
+Phases 1–3 are implemented and committed. Phases 4–6 are pending.
 Verification for Phase 1: full `npm.cmd test` passed (with temporary dummy
 Supabase server env values because several legacy tests import the server);
 client lint passed with existing warnings; client build passed with the
@@ -86,11 +86,10 @@ recorded after this update can be reversed exactly.
 
 ## Remaining implementation phases
 
-1. Score — bounded normalized factors, 72-hour half-life and score details.
-2. Distribution — deterministic session exploration, author diversity and
+1. Distribution — deterministic session exploration, author diversity and
    one immutable ordered candidate snapshot paginated in 20-item slices.
-3. Reliability — event quotas, retention job, exclusions and explicit fallback.
-4. Measurement — feature flag remains off by default; report only measured
+2. Reliability — event quotas, retention job, exclusions and explicit fallback.
+3. Measurement — feature flag remains off by default; report only measured
    results and do not enable an A/B test unless traffic is sufficient.
 
 ## Phase 2 candidate pool
@@ -118,6 +117,33 @@ Phase 2 checks: full `npm.cmd test` passed (including six feed algorithm tests),
 `npm.cmd --prefix client run build` exited 0 with the existing >500 kB chunk
 warning. Database query behavior remains unverified until tested against the
 live schema, which must happen before the feature flag is enabled.
+
+## Phase 3 score
+
+V2 uses configured 72-hour freshness and preference half-lives. Its
+deterministic base score is the weighted sum of normalized affinity, smoothed
+engagement, proof quality, freshness, and regularity, minus bounded penalties.
+Starting factor weights are 8, 6, 6, 4, and 3 respectively. Engagement counts
+use a Beta prior (2 positive / 20 observations) and blend with recent local
+content events. Affinity uses bounded preferences for type, state, author,
+tags/search tokens, ARC, follow status, and allowed professional intent.
+Quick skips and repeated exposure add bounded penalties; invalid or absent
+values map to finite defaults. Follower counts and revenue are not read by the
+score.
+
+Fata and paid-plan multipliers retain their exact values as exported
+configuration constants: Fata 5, Pro 5, Medium 1.5, Standard 1.125. Score
+details (normalized factors, contributions, penalties, multipliers, and final
+score) are returned by `rankFeedDetailed`. Set `VITE_FEED_DEBUG=true` in a dev
+build to inspect `window.__XERA1_FEED_SCORE_DETAILS__`; the flag has no effect in
+production builds.
+
+Phase 3 checks: full `npm.cmd test` passed (9 feed algorithm tests),
+`npm.cmd --prefix client run lint` exited 0 with existing warnings, and
+`npm.cmd --prefix client run build` exited 0 with the existing >500 kB chunk
+warning. Database score parity is not yet present; Phase 4 persists the
+client-computed order for stable cursor pages, and V2 remains disabled by
+default.
 
 Fata ×5 and plan boosts remain `5`, `5`, `1.5`, and `1.125` as currently
 configured. Their behavior is not changed by this implementation.
