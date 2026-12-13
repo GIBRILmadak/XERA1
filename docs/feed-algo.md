@@ -6,8 +6,9 @@ Work is on branch `feed-algo-v2`. The V2 UI and RPC calls are guarded by
 `VITE_FEED_ALGO_V2`; the flag is false unless the build environment sets the
 exact string `true`. Keep it off until the migrations below have been reviewed
 and applied manually. The application catches RPC failure and falls back to the
-legacy Supabase feed. No SQL in this repository is run automatically by the
-client or server.
+legacy Supabase feed. The viewer-profile RPC added in the performance pass is
+also called only from this V2 candidate path. No SQL in this repository is run
+automatically by the client or server.
 
 Phases 1–6 are implemented and committed on `feed-algo-v2`. Verification uses
 synthetic tests and the repository's client lint/build; no database connection
@@ -199,9 +200,9 @@ Read a fourteen-day aggregate after applying all migrations with:
 `SELECT public.xera1_feed_v2_metrics(now() - interval '14 days');`
 The longer window lets the seven-day publisher-return cohort mature.
 Run it in a trusted SQL editor context with the required function privilege.
-Event, snapshot, and metric RPCs remain behind `VITE_FEED_ALGO_V2`; turning the
-flag on requires a frontend rebuild. Keep it unset (or anything other than the
-string `true`) for the legacy feed.
+Event, snapshot, metric, and viewer-profile RPCs remain behind
+`VITE_FEED_ALGO_V2`; turning the flag on requires a frontend rebuild. Keep it
+unset (or anything other than the string `true`) for the legacy feed.
 
 The metrics scan uses the existing `created_at` event index. No additional
 index was added without live row counts and an `EXPLAIN (ANALYZE, BUFFERS)`.
@@ -219,22 +220,25 @@ remote database query was executed.
 ## Phase 2 candidate pool
 
 When V2 is explicitly enabled, « Pour vous » builds at most 200 candidates
-from bounded batched queries: 80 recent, 35 trending over seven days, 30 matching
-local topic seeds, 25 from locally preferred ARCs, 35 from up to 200 recent
-follow IDs, and 25 from up to 20 ARCs whose declared professional intent matches
-the recruiter's or investor's role. Sources are merged round-robin and
-deduplicated so early pools cannot crowd out every later source. Existing RLS
-still filters content. Local search tokens are used only as topic candidate
-seeds; event telemetry stores only that a search occurred.
+from bounded batched queries: up to 80 recent, 35 trending over seven days, 30
+matching tag seeds, 25 from preferred ARCs, 35 from up to 200 recent follow
+IDs, 35 from up to 20 followed or positively preferred pages, and 25 from up to
+20 ARCs whose declared professional intent matches the recruiter's or
+investor's role. Actual combined candidates are capped at 200. Sources are
+merged round-robin and deduplicated so early pools cannot crowd out every later
+source. Existing RLS still filters content. Tag, ARC, and page seeds can use
+the cross-device profile from Phase 10; local search tokens remain device-local
+and event telemetry stores only that a search occurred.
 
 Assumptions: `followers.created_at`, `content.tags` as an array compatible with
 PostgREST `overlaps`, and `arcs.opportunity_intents`/`arcs.created_at` are
 available with the documented types. These are used elsewhere in this codebase
 or referenced in the initial request but are not confirmed against the live
-catalog. The V2 candidate path is guarded by `VITE_FEED_ALGO_V2` and demo mode
-always stays on the legacy path. A failure of an optional candidate source
-leaves the remaining sources available; a recent-source failure surfaces to the
-feed-level fallback.
+catalog. Phase 10 adds event-backed tags, ARCs, and page interests to those
+candidate seeds. The V2 candidate path is guarded by `VITE_FEED_ALGO_V2` and
+demo mode always stays on the legacy path. A failure of an optional candidate
+source leaves the remaining sources available; a recent-source or viewer
+profile failure surfaces to the feed-level fallback.
 
 Phase 2 checks: full `npm.cmd test` passed (including six feed algorithm tests),
 `npm.cmd --prefix client run lint` exited 0 with existing warnings, and
@@ -277,12 +281,14 @@ configured. Their behavior is not changed by this implementation.
 1. `sql/20261213100000_feed_v2_events.sql`
 2. `sql/20261213110000_feed_v2_snapshots.sql`
 3. `sql/20261213120000_feed_v2_metrics.sql`
+4. `sql/20261213130000_feed_v2_profile.sql`
 
 Roll back in reverse order after disabling the V2 flag:
 
-1. `sql/20261213120000_feed_v2_metrics.down.sql`
-2. `sql/20261213110000_feed_v2_snapshots.down.sql`
-3. `sql/20261213100000_feed_v2_events.down.sql`
+1. `sql/20261213130000_feed_v2_profile.down.sql`
+2. `sql/20261213120000_feed_v2_metrics.down.sql`
+3. `sql/20261213110000_feed_v2_snapshots.down.sql`
+4. `sql/20261213100000_feed_v2_events.down.sql`
 
 Do not apply any forward migration until its live-schema assumptions, RLS,
 function grants and purge schedule have been reviewed. Do not run rollback SQL
@@ -408,9 +414,9 @@ Phase 7 checks: `npm.cmd test` exited 0 (all suites passed; 18 feed tests),
 `npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
 `npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; main chunk warning).
 The full test run used dummy Supabase server values and printed the existing
-placeholder VAPID warning. This remains a client-side preference model; server
-events do not yet provide cross-device ranking features. No production lift is
-claimed.
+placeholder VAPID warning. At Phase 7, server events did not yet provide
+cross-device ranking features; Phase 10 below adds a bounded viewer-profile
+RPC. No production lift is claimed.
 
 ## Phase 8 — consumption and page identity
 
@@ -426,8 +432,8 @@ The V2 candidate pool adds up to 35 recent posts from pages the viewer follows
 or has positively engaged with. It obtains followed page IDs from
 `page_followers(user_id, page_id)`; this table's live RLS and types have not been
 verified here. If that optional query fails, other candidate sources continue
-to work. Page post interactions remain in local browser preferences, so page
-affinity is not yet shared across devices.
+to work. At Phase 8, page post interactions remained in local browser
+preferences; cross-device page affinity is added in Phase 10 below.
 
 Phase 8 checks: `npm.cmd test` exited 0 (all suites passed; 19 feed tests),
 `npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
@@ -455,3 +461,43 @@ Phase 9 checks: `npm.cmd test` exited 0 (all suites passed; 21 feed tests),
 `npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; main chunk warning).
 The full test run used dummy Supabase server values and printed the existing
 placeholder VAPID warning. No database query or migration was executed.
+
+## Phase 10 — bounded cross-device profile
+
+The V2 candidate loader reads event-backed author, page, ARC, type, state, and
+tag affinities through `xera1_get_feed_v2_profile`. The RPC is `SECURITY
+INVOKER`, requires `auth.uid()`, and reads only rows visible through the event
+table's authenticated RLS policy. It uses at most the newest 500 events by
+default (caller limit clamped to 1–1,000), ignores events older than 90 days,
+applies a 72-hour half-life, resolves the latest bookmark/encouragement/follow
+toggle, and returns at most 150 authors, 100 pages, 100 ARCs, 50 types, 50
+states, and 100 tags. Scores are clamped to [-100, 100]. No search text is
+stored or returned. The RPC cannot provide features for content hidden by the
+caller's current `content` RLS.
+
+Server features replace overlapping local aggregate values instead of being
+added to them, preventing the same event from counting twice after delivery.
+Local query tokens and per-content event signals remain device-local. The
+candidate pool uses server tag, ARC, and page interests in its optional query
+groups. If this required profile RPC fails, the V2 loader reports failure and
+the existing Home fallback loads the legacy feed.
+
+The migration assumes `content` has the repository-used `page_id`, `arc_id`,
+`type`, `state`, and array-compatible `tags` columns and that authenticated RLS
+permits the viewer's read of their interacted content. The implementation has
+not been parsed or run by PostgreSQL here; static tests check the function
+contract only. Review this SQL against the live schema before applying it. No
+remote query or migration was run. The matching down migration drops only this
+RPC and must be applied after disabling the V2 flag.
+
+This pass also fixes local page-affinity decay, which was missing from the
+three-hour aggregate decay map despite other preference dimensions decaying.
+The regression test checks one 72-hour half-life.
+
+Phase 10 checks: `npm.cmd test` exited 0 (all suites passed; 24 feed tests,
+using `SUPABASE_URL=https://test.supabase.co` and a dummy service key),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; 546.51 kB main
+chunk warning). The test import prints the existing placeholder VAPID warning.
+SQL runtime/RLS behavior remains unverified; no production ranking lift is
+claimed. No migration or remote database call was executed.

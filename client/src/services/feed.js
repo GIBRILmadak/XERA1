@@ -22,10 +22,39 @@ export async function fetchFeedPage({ filter = 'all', before, limit = 20, userId
   return fetchFeed({ filter, limit, userIds, before });
 }
 
+const FEED_PROFILE_FIELDS = Object.freeze({
+  author: 'authors',
+  page: 'pages',
+  arc: 'arcs',
+  type: 'types',
+  state: 'states',
+  tag: 'tags',
+});
+
+/** Aggregate cross-device interests for the authenticated viewer. */
+export async function fetchFeedV2Profile() {
+  const profile = { authors: {}, pages: {}, arcs: {}, types: {}, states: {}, tags: {} };
+  if (DEMO) return profile;
+  const { data, error } = await supabase.rpc('xera1_get_feed_v2_profile', { p_limit: 500 });
+  if (error) throw error;
+  for (const row of Array.isArray(data) ? data : []) {
+    const name = FEED_PROFILE_FIELDS[row?.feature_type];
+    const key = typeof row?.feature_key === 'string' ? row.feature_key : '';
+    const score = Number(row?.score);
+    if (!name || !key || !Number.isFinite(score)) continue;
+    profile[name][key] = Math.max(-100, Math.min(100, score));
+  }
+  return profile;
+}
+
 /** Bounded, batched candidate pool for the V2 personalized feed. */
 export async function fetchForYouCandidates({ userId, user } = {}) {
-  if (DEMO) return { items: mergeFeedCandidates([demoContent], 200), followingIds: ['u2', 'u3'], followingPageIds: [] };
-  const interests = getFeedInterestSeeds(userId);
+  if (DEMO) return {
+    items: mergeFeedCandidates([demoContent], 200),
+    followingIds: ['u2', 'u3'],
+    followingPageIds: [],
+    profile: { authors: {}, pages: {}, arcs: {}, types: {}, states: {}, tags: {} },
+  };
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const role = getViewerRole(user);
   const allowedIntents = role === 'recruiter'
@@ -34,11 +63,9 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       ? ['cherche_investissement', 'cherche_collab']
       : [];
 
-  const [recentResult, trendResult, topicResult, arcResult, followResult, intentArcResult, pageFollowResult] = await Promise.allSettled([
+  const [recentResult, trendResult, followResult, intentArcResult, pageFollowResult, profileResult] = await Promise.allSettled([
     fetchFeedPage({ limit: 80 }),
     fetchFeed({ order: 'top', since: weekAgo, limit: 35 }),
-    interests.tags.length ? fetchFeed({ tags: interests.tags, limit: 30 }) : Promise.resolve([]),
-    interests.arcIds.length ? fetchFeed({ arcIds: interests.arcIds, limit: 25 }) : Promise.resolve([]),
     userId ? supabase.from('followers').select('following_id').eq('follower_id', userId).order('created_at', { ascending: false }).limit(200).then(({ data, error }) => {
       if (error) throw error;
       return (data || []).map((row) => row.following_id).filter(Boolean);
@@ -51,24 +78,38 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       if (error) throw error;
       return (data || []).map((row) => row.page_id).filter(Boolean);
     }) : Promise.resolve([]),
+    fetchFeedV2Profile(),
   ]);
 
   if (recentResult.status === 'rejected') throw recentResult.reason;
+  if (profileResult.status === 'rejected') throw profileResult.reason;
+  const profile = profileResult.value;
+  const interests = getFeedInterestSeeds(userId, { serverProfile: profile });
   const followingIds = followResult.status === 'fulfilled' ? followResult.value : [];
   const followingPageIds = pageFollowResult.status === 'fulfilled' ? [...new Set(pageFollowResult.value)] : [];
   const professionalArcIds = intentArcResult.status === 'fulfilled' ? intentArcResult.value : [];
   const candidatePageIds = [...new Set([...followingPageIds, ...(interests.pageIds || [])])].slice(0, 20);
-  const [followedContentResults, professionalContentResults, pageContentResults] = await Promise.all([
+  const [followedContentResults, professionalContentResults, pageContentResults, topicContentResults, arcContentResults] = await Promise.all([
     followingIds.length ? Promise.allSettled([fetchFeedPage({ userIds: followingIds, limit: 35 })]) : Promise.resolve([]),
     professionalArcIds.length ? Promise.allSettled([fetchFeed({ arcIds: professionalArcIds, limit: 25 })]) : Promise.resolve([]),
     candidatePageIds.length ? Promise.allSettled([fetchFeed({ pageIds: candidatePageIds, limit: 35 })]) : Promise.resolve([]),
+    interests.tags.length ? Promise.allSettled([fetchFeed({ tags: interests.tags, limit: 30 })]) : Promise.resolve([]),
+    interests.arcIds.length ? Promise.allSettled([fetchFeed({ arcIds: interests.arcIds, limit: 25 })]) : Promise.resolve([]),
   ]);
-  const optionalResults = [trendResult, topicResult, arcResult, ...followedContentResults, ...professionalContentResults, ...pageContentResults];
+  const optionalResults = [
+    trendResult,
+    ...followedContentResults,
+    ...professionalContentResults,
+    ...pageContentResults,
+    ...topicContentResults,
+    ...arcContentResults,
+  ];
   const optionalGroups = optionalResults.flatMap((result) => result.status === 'fulfilled' ? [result.value || []] : []);
   return {
     items: mergeFeedCandidates([recentResult.value || [], ...optionalGroups], 200),
     followingIds,
     followingPageIds,
+    profile,
   };
 }
 

@@ -127,6 +127,7 @@ export function loadPrefs(userId) {
     types: decayMap(prefs.types, factor, floor),
     states: decayMap(prefs.states, factor, floor),
     users: decayMap(prefs.users, factor, floor),
+    pages: decayMap(prefs.pages, factor, floor),
     tags: decayMap(prefs.tags, factor, floor),
     queries: decayMap(prefs.queries, factor, floor),
     arcs: decayMap(prefs.arcs, factor, floor),
@@ -232,28 +233,59 @@ export function recordSearch(userId, query) {
 }
 
 /** Bounded local interests used only to choose candidate queries. */
-export function getFeedInterestSeeds(userId, { tags = 10, arcs = 8 } = {}) {
+export function getFeedInterestSeeds(userId, { tags = 10, arcs = 8, serverProfile = null } = {}) {
   const prefs = loadPrefs(userId);
-  const combinedTags = { ...prefs.tags };
-  for (const [tag, score] of Object.entries(prefs.queries || {})) {
-    combinedTags[tag] = (Number(combinedTags[tag]) || 0) + (Number(score) || 0);
-  }
+  const serverTags = serverProfile?.tags && typeof serverProfile.tags === 'object' ? serverProfile.tags : {};
+  const combinedTags = Object.fromEntries([...new Set([
+    ...Object.keys(prefs.tags || {}),
+    ...Object.keys(serverTags),
+    ...Object.keys(prefs.queries || {}),
+  ])].map((tag) => [
+    tag,
+    Number(serverTags[tag] ?? prefs.tags[tag] ?? 0) + (Number(prefs.queries[tag]) || 0),
+  ]));
   const topTags = Object.entries(combinedTags)
     .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
     .slice(0, tags)
     .map(([value]) => value);
-  const topArcs = Object.entries(prefs.arcs || {})
+  const arcScores = { ...prefs.arcs, ...(serverProfile?.arcs || {}) };
+  const topArcs = Object.entries(arcScores)
     .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
     .slice(0, arcs)
     .map(([id]) => id);
-  const pageIds = Object.entries(prefs.pages || {})
+  const pageScores = { ...prefs.pages, ...(serverProfile?.pages || {}) };
+  const pageIds = Object.entries(pageScores)
     .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
     .slice(0, 8)
     .map(([id]) => id);
   return { tags: topTags, arcIds: topArcs, pageIds };
+}
+
+/** Server event features override overlapping local aggregates; local search
+ * queries and per-content events stay device-local and remain available. */
+export function mergeFeedPreferenceProfile(localPrefs, serverProfile) {
+  if (!serverProfile || typeof serverProfile !== 'object') return localPrefs;
+  const merged = { ...localPrefs };
+  const fields = [
+    ['types', 'types'],
+    ['states', 'states'],
+    ['users', 'authors'],
+    ['pages', 'pages'],
+    ['tags', 'tags'],
+    ['arcs', 'arcs'],
+  ];
+  for (const [localKey, remoteKey] of fields) {
+    const remote = serverProfile[remoteKey];
+    if (!remote || typeof remote !== 'object' || Array.isArray(remote)) continue;
+    const safeRemote = Object.fromEntries(Object.entries(remote).filter(([, value]) =>
+      (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)),
+    ).map(([key, value]) => [key, Math.max(-100, Math.min(100, Number(value)))]));
+    merged[localKey] = { ...(localPrefs[localKey] || {}), ...safeRemote };
+  }
+  return merged;
 }
 
 /** Merge candidate sources once, preserving source priority and a hard bound. */
@@ -349,6 +381,7 @@ function affinityScore(content, prefs, followedIds, followedPageIds, role, coldS
     .slice(0, 20);
   const queryValues = queryEntries.filter(([term]) => term.length >= 3 && (text.includes(term) || tags.includes(term))).map(([, value]) => normalizedPreference(value, 12));
   const followed = Boolean(content.user_id && followedIds?.has?.(content.user_id));
+  const authorAffinity = normalizedPreference(prefs.users[content.user_id], 16);
   const pageId = contentPageId(content);
   const isPagePost = content.author_type === 'PAGE_PRO' || Boolean(pageId);
   const followedPage = Boolean(pageId && followedPageIds?.has?.(pageId));
@@ -357,7 +390,7 @@ function affinityScore(content, prefs, followedIds, followedPageIds, role, coldS
   const affinity = [
     [normalizedPreference(prefs.types[content.type], 12), 0.10],
     [normalizedPreference(prefs.states[content.state], 12), 0.08],
-    [normalizedPreference(prefs.users[content.user_id], 16), coldStart ? 0.08 : isPagePost ? 0.12 : 0.18],
+    [authorAffinity, coldStart ? 0.08 : isPagePost ? 0.12 : 0.18],
     [pageAffinity, isPagePost ? 0.18 : 0.04],
     [tagValues.length ? tagValues.reduce((a, b) => a + b, 0) / tagValues.length : 0.5, 0.20],
     [normalizedPreference(prefs.arcs[content.arc_id], 12), 0.12],
@@ -368,6 +401,7 @@ function affinityScore(content, prefs, followedIds, followedPageIds, role, coldS
   const totalWeight = affinity.reduce((sum, [, weight]) => sum + weight, 0);
   return {
     value: clamp(affinity.reduce((sum, [value, weight]) => sum + value * weight, 0) / totalWeight),
+    authorAffinity,
     pageAffinity,
     followedPage,
     followedUser: followed,
@@ -423,6 +457,7 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
     factors: { seenPenalty, ownPenalty, negativeSignalPenalty },
     signals: {
       recentContentInteractionNet: localSignal.net,
+      authorAffinity: affinityDetail.authorAffinity,
       pageAffinity: affinityDetail.pageAffinity,
       followedPage: affinityDetail.followedPage,
       followedUser: affinityDetail.followedUser,
@@ -436,9 +471,9 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
 }
 
 /** Explainable, deterministic ranking for a bounded candidate array. */
-export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), badgeSets, now = Date.now() } = {}) {
+export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), serverProfile, badgeSets, now = Date.now() } = {}) {
   if (!Array.isArray(items) || items.length === 0) return { items: [], details: [] };
-  const prefs = loadPrefs(user?.id);
+  const prefs = mergeFeedPreferenceProfile(loadPrefs(user?.id), serverProfile);
   const role = viewerRole(user);
   const coldStart = prefs.interactionCount < 15;
   const scored = items.filter((content) => content && content.id && content.is_deleted !== true).map((content) => {

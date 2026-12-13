@@ -187,6 +187,7 @@ function Feed() {
                 user,
                 followedIds: new Set(follows),
                 followedPageIds: new Set(candidatePool.followingPageIds || []),
+                serverProfile: candidatePool.profile,
                 badgeSets,
               });
               if (import.meta.env.DEV && import.meta.env.VITE_FEED_DEBUG === 'true') {

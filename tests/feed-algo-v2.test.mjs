@@ -20,9 +20,11 @@ import {
   getFeedInterestSeeds,
   loadPrefs,
   mergeFeedCandidates,
+  mergeFeedPreferenceProfile,
   distributeFeed,
   rankFeedDetailed,
   recordInteraction,
+  recordSearch,
 } from '../client/src/services/feedAlgo.js';
 
 const storage = new Map();
@@ -123,6 +125,16 @@ test('event signals decay once and upgrades previously double-decayed local even
   assert.equal(currentRank.details[0].signals.recentContentInteractionNet, 3);
 });
 
+test('page preferences decay at the configured half-life', () => {
+  const now = Date.now();
+  storage.set('immersive_prefs_v1:page-decay', JSON.stringify({
+    updatedAt: now - 72 * 3600000,
+    eventDecayVersion: 2,
+    pages: { 'old-page': 16 },
+  }));
+  assert.ok(Math.abs(loadPrefs('page-decay').pages['old-page'] - 8) < 0.01);
+});
+
 test('keeps strong negative interests during pruning and combines search and tag weights', () => {
   const now = Date.now();
   const tags = Object.fromEntries(Array.from({ length: 199 }, (_, index) => [`positive-${index}`, index + 1]));
@@ -215,6 +227,39 @@ test('learns page affinity and reverses a page follow without confusing it with 
   assert.equal(ranked.details.find((detail) => detail.contentId === 'other-page-post').signals.followedPage, true);
   assert.equal(recordInteraction(pageViewer, pageTarget, 'unfollow', { reverseEventId: 'page-follow:page-two' }), true);
   assert.equal(loadPrefs(pageViewer).pages['page-two'], undefined);
+});
+
+test('uses server event features across devices while honoring server-side reversals', () => {
+  const profileViewer = 'server-profile-viewer';
+  const now = Date.now() + 3000;
+  const localPost = { ...post, id: 'local-profile-post', user_id: 'shared-author', tags: ['shared-topic'] };
+  recordInteraction(profileViewer, localPost, 'bookmark', { eventId: 'local-profile-bookmark' });
+  recordSearch(profileViewer, 'local query');
+  const localPrefs = loadPrefs(profileViewer);
+  const serverProfile = {
+    authors: { 'shared-author': 0, 'server-author': 8 },
+    tags: { 'shared-topic': 0, 'server-topic': 5 },
+    pages: { 'server-page': 7 },
+    arcs: {},
+    types: { video: 4 },
+    states: {},
+  };
+  const merged = mergeFeedPreferenceProfile(localPrefs, serverProfile);
+  assert.equal(merged.users['shared-author'], 0);
+  assert.equal(merged.users['server-author'], 8);
+  assert.ok(merged.queries.local > 0);
+
+  const ranked = rankFeedDetailed([
+    { ...post, id: 'shared-author-post', user_id: 'shared-author', created_at: new Date(now).toISOString() },
+    { ...post, id: 'server-author-post', user_id: 'server-author', created_at: new Date(now).toISOString() },
+  ], { user: { id: profileViewer }, serverProfile, now });
+  const details = Object.fromEntries(ranked.details.map((detail) => [detail.contentId, detail]));
+  assert.ok(details['server-author-post'].signals.authorAffinity > details['shared-author-post'].signals.authorAffinity);
+
+  const seeds = getFeedInterestSeeds(profileViewer, { serverProfile, tags: 4 });
+  assert.equal(seeds.tags[0], 'server-topic');
+  assert.ok(seeds.tags.includes('local'));
+  assert.deepEqual(seeds.pageIds, ['server-page']);
 });
 
 test('retains ARC interests and returns a bounded, deduplicated candidate pool in source order', () => {
@@ -427,6 +472,26 @@ test('measurement RPC returns bounded aggregate diagnostics to service_role only
 
   const rollback = fs.readFileSync(new URL('../sql/20261213120000_feed_v2_metrics.down.sql', import.meta.url), 'utf8');
   assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_feed_v2_metrics\(timestamptz\)/i);
+});
+
+test('viewer profile RPC derives private cross-device features under caller RLS', () => {
+  const profile = fs.readFileSync(new URL('../sql/20261213130000_feed_v2_profile.sql', import.meta.url), 'utf8');
+  const client = fs.readFileSync(new URL('../client/src/services/feed.js', import.meta.url), 'utf8');
+  assert.match(profile, /RETURNS TABLE\(feature_type text, feature_key text, score double precision\)/i);
+  assert.match(profile, /SECURITY INVOKER/i);
+  assert.match(profile, /auth\.uid\(\)/i);
+  assert.match(profile, /v\.viewer_id = e\.viewer_id/i);
+  assert.match(profile, /interval '90 days'/i);
+  assert.match(profile, /LIMIT LEAST\(GREATEST\(COALESCE\(p_limit, 500\), 1\), 1000\)/i);
+  assert.match(profile, /row_number\(\) OVER/i);
+  assert.match(profile, /PARTITION BY a\.feature_type/i);
+  assert.match(profile, /WHEN 'author' THEN 150[\s\S]*WHEN 'tag' THEN 100/i);
+  assert.match(profile, /GRANT EXECUTE ON FUNCTION public\.xera1_get_feed_v2_profile\(integer\) TO authenticated/i);
+  assert.match(client, /supabase\.rpc\('xera1_get_feed_v2_profile'/i);
+  assert.match(client, /profileResult\.status === 'rejected'/i);
+
+  const rollback = fs.readFileSync(new URL('../sql/20261213130000_feed_v2_profile.down.sql', import.meta.url), 'utf8');
+  assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_get_feed_v2_profile\(integer\)/i);
 });
 
 test('the V2 loader invokes the legacy loader on failure and surfaces fallback errors', async () => {
