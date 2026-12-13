@@ -4,6 +4,16 @@ import test from 'node:test';
 import { runFeedWithFallback } from '../client/src/services/feedFallback.js';
 import { restoreSnapshotOrder } from '../client/src/services/feedOrder.js';
 import {
+  FEED_OUTBOX_MAX_ATTEMPTS,
+  FEED_OUTBOX_RETENTION_MS,
+  acknowledgeFeedOutbox,
+  enqueueFeedOutbox,
+  feedOutboxStorageKey,
+  nextFeedOutboxDelay,
+  readFeedOutbox,
+  retryFeedOutbox,
+} from '../client/src/services/feedEventOutbox.js';
+import {
   FEED_RANKING_CONFIG,
   FATA_BOOST,
   PLAN_BOOST,
@@ -24,6 +34,12 @@ globalThis.localStorage = {
 
 const viewer = 'viewer-1';
 const post = { id: 'post-1', user_id: 'author-1', type: 'video', state: 'success', tags: ['ARC', 'build'] };
+const outboxStorage = new Map();
+const localOutboxStorage = {
+  getItem: (key) => outboxStorage.get(key) ?? null,
+  setItem: (key, value) => outboxStorage.set(key, String(value)),
+  removeItem: (key) => outboxStorage.delete(key),
+};
 
 test('records the same interaction only once and fully reverses a removed encouragement', () => {
   assert.equal(recordInteraction(viewer, post, 'like', { eventId: 'encouragement:post-1' }), true);
@@ -121,6 +137,48 @@ test('keeps strong negative interests during pruning and combines search and tag
     queries: { alpha: 3, beta: 4 },
   }));
   assert.deepEqual(getFeedInterestSeeds('combined-seeds', { tags: 2 }).tags, ['alpha', 'beta']);
+});
+
+test('event outbox isolates viewers, deduplicates, acknowledges, and expires old entries', () => {
+  outboxStorage.clear();
+  const now = Date.now();
+  const entry = (eventId, enqueuedAt = now) => ({
+    payload: { event_id: eventId },
+    enqueuedAt,
+    attempts: 0,
+    nextAttemptAt: 0,
+  });
+  assert.equal(enqueueFeedOutbox(localOutboxStorage, 'viewer-a', entry('event-a'), { now }).queued, true);
+  assert.equal(enqueueFeedOutbox(localOutboxStorage, 'viewer-a', entry('event-a'), { now }).reason, 'duplicate');
+  assert.equal(enqueueFeedOutbox(localOutboxStorage, 'viewer-b', entry('event-a'), { now }).queued, true);
+  assert.equal(readFeedOutbox(localOutboxStorage, 'viewer-a', { now }).length, 1);
+  assert.equal(acknowledgeFeedOutbox(localOutboxStorage, 'viewer-a', ['event-a'], { now }).length, 0);
+  assert.equal(readFeedOutbox(localOutboxStorage, 'viewer-b', { now }).length, 1);
+
+  enqueueFeedOutbox(localOutboxStorage, 'viewer-a', entry('expired', now - FEED_OUTBOX_RETENTION_MS - 1), { now });
+  assert.deepEqual(readFeedOutbox(localOutboxStorage, 'viewer-a', { now }), []);
+  assert.equal(outboxStorage.has(feedOutboxStorageKey('viewer-a')), false);
+});
+
+test('event outbox retries with bounded backoff and drops after its retry ceiling', () => {
+  outboxStorage.clear();
+  const now = Date.now();
+  const entries = ['retry-a', 'retry-b'].map((eventId) => ({
+    payload: { event_id: eventId },
+    enqueuedAt: now,
+    attempts: 0,
+    nextAttemptAt: 0,
+  }));
+  entries.forEach((entry) => enqueueFeedOutbox(localOutboxStorage, 'retry-viewer', entry, { now }));
+  let state = retryFeedOutbox(localOutboxStorage, 'retry-viewer', ['retry-a'], { now });
+  assert.equal(state.entries.find((entry) => entry.payload.event_id === 'retry-a').attempts, 1);
+  assert.equal(nextFeedOutboxDelay(state.entries.filter((entry) => entry.payload.event_id === 'retry-a'), now), 2000);
+  for (let attempt = 1; attempt < FEED_OUTBOX_MAX_ATTEMPTS; attempt += 1) {
+    const retryAt = Math.max(...state.entries.map((entry) => entry.nextAttemptAt));
+    state = retryFeedOutbox(localOutboxStorage, 'retry-viewer', ['retry-a'], { now: retryAt });
+  }
+  assert.equal(state.dropped, 1);
+  assert.deepEqual(state.entries.map((entry) => entry.payload.event_id), ['retry-b']);
 });
 
 test('learns page affinity and reverses a page follow without confusing it with its owner', () => {
@@ -310,7 +368,11 @@ test('event migration enforces auth identity, bounded batches, idempotency and 9
   assert.doesNotMatch(sql, /GRANT SELECT, INSERT ON TABLE public\.feed_v2_events TO authenticated/i);
   assert.match(sql, /c\.user_id = v_viewer/i);
   assert.match(client, /VITE_FEED_ALGO_V2 \|\| ''\)\.toLowerCase\(\) === 'true'/i);
-  assert.match(client, /MAX_PENDING = 1200/i);
+  const outbox = fs.readFileSync(new URL('../client/src/services/feedEventOutbox.js', import.meta.url), 'utf8');
+  assert.match(outbox, /FEED_OUTBOX_MAX_EVENTS = 1200/i);
+  assert.match(client, /enqueueFeedOutbox\(/i);
+  assert.match(client, /acknowledgeFeedOutbox\(/i);
+  assert.match(client, /retryFeedOutbox\(/i);
   assert.match(client, /MAX_CACHED_SESSIONS = 50/i);
   assert.match(client, /MAX_CACHED_EVENT_IDS = 1200/i);
 });

@@ -434,3 +434,24 @@ Phase 8 checks: `npm.cmd test` exited 0 (all suites passed; 19 feed tests),
 `npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; main chunk warning).
 The full test run used dummy Supabase server values and printed the existing
 placeholder VAPID warning. No new SQL was created or applied.
+
+## Phase 9 — recoverable event delivery
+
+Feed telemetry now uses a per-viewer browser outbox capped at 1,200 validated
+events. Events survive reloads, are removed only after a successful RPC response,
+and are retried with exponential backoff up to eight attempts. Expired outbox
+events are discarded after the existing 90-day retention window. Queues remain
+separate by authenticated user and only the current Supabase session's queue is
+sent. Auth changes resume delivery for the newly active viewer. Repeated
+encouragement, bookmark, and follow state transitions receive a fresh event ID
+so a like/unlike/like sequence in one session is not collapsed into one event.
+
+The SQL schema and event RPC are unchanged. Browser storage can still be cleared
+or unavailable, and client events remain self-reported; the outbox improves
+delivery reliability but does not make the signals authoritative.
+
+Phase 9 checks: `npm.cmd test` exited 0 (all suites passed; 21 feed tests),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; main chunk warning).
+The full test run used dummy Supabase server values and printed the existing
+placeholder VAPID warning. No database query or migration was executed.

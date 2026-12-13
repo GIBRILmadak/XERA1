@@ -1,15 +1,22 @@
 import { supabase } from './supabase';
 import { DEMO } from './demo';
+import {
+  acknowledgeFeedOutbox,
+  enqueueFeedOutbox,
+  nextFeedOutboxDelay,
+  readFeedOutbox,
+  retryFeedOutbox,
+} from './feedEventOutbox';
 
 export const FEED_ALGO_V2_ENABLED = !DEMO && String(import.meta.env?.VITE_FEED_ALGO_V2 || '').toLowerCase() === 'true';
 
 const RPC_NAME = 'xera1_record_feed_events_v2';
 const MAX_BATCH = 50;
-const MAX_PENDING = 1200;
 const MAX_CACHED_SESSIONS = 50;
 const MAX_CACHED_EVENT_IDS = 1200;
 const FLUSH_AFTER_MS = 1200;
 const FEED_SESSION_TTL_MS = 12 * 3600000;
+const TRANSITION_EVENTS = new Set(['encouragement', 'encouragement_removed', 'bookmark', 'bookmark_removed', 'follow', 'unfollow']);
 const ALLOWED_EVENTS = new Set([
   'delivered', 'visible', 'engaged_view', 'video_completion', 'video_replay',
   'open_post', 'open_profile', 'open_arc', 'encouragement', 'encouragement_removed',
@@ -18,8 +25,6 @@ const ALLOWED_EVENTS = new Set([
   'candidate_fetch', 'snapshot_page', 'feed_load', 'feed_fallback',
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const pending = [];
-const pendingKeys = new Set();
 const sessionIds = new Map();
 const eventIds = new Map();
 let flushTimer = null;
@@ -107,12 +112,34 @@ export function getFeedEventId(viewerId, sessionId, eventType, referenceId) {
   return id;
 }
 
-function scheduleFlush() {
-  if (flushTimer || flushing || pending.length === 0 || typeof window === 'undefined') return;
+function scheduleFlush(delay = FLUSH_AFTER_MS) {
+  if (flushTimer || flushing || typeof window === 'undefined') return;
   flushTimer = window.setTimeout(() => {
     flushTimer = null;
-    flushFeedEvents();
-  }, FLUSH_AFTER_MS);
+    void flushFeedEvents();
+  }, Math.max(0, delay));
+}
+
+function localStorageOrNull() {
+  try {
+    return globalThis.localStorage || null;
+  } catch {
+    return null;
+  }
+}
+
+function validOutboxEntry(entry) {
+  const payload = entry?.payload;
+  if (!payload || !UUID_RE.test(payload.event_id || '') || !UUID_RE.test(payload.session_id || '') || !ALLOWED_EVENTS.has(payload.event_type)) return false;
+  if (payload.content_id && !UUID_RE.test(payload.content_id)) return false;
+  if (payload.target_user_id && !UUID_RE.test(payload.target_user_id)) return false;
+  if (payload.duration_ms !== null && (!Number.isInteger(payload.duration_ms) || payload.duration_ms < 0 || payload.duration_ms > 3600000)) return false;
+  if (payload.completion_rate !== null && (!Number.isFinite(payload.completion_rate) || payload.completion_rate < 0 || payload.completion_rate > 1)) return false;
+  return true;
+}
+
+function outbox(viewerId) {
+  return readFeedOutbox(localStorageOrNull(), viewerId, { validate: validOutboxEntry });
 }
 
 /**
@@ -130,7 +157,9 @@ export function queueFeedEvent(viewerId, event) {
   const referenceId = event.idempotency_scope || contentId || targetUserId || 'session';
   const id = UUID_RE.test(event.event_id || '')
     ? event.event_id
-    : getFeedEventId(viewerId, sessionId, event.event_type, referenceId);
+    : TRANSITION_EVENTS.has(event.event_type)
+      ? newUuid()
+      : getFeedEventId(viewerId, sessionId, event.event_type, referenceId);
   const payload = {
     event_id: id,
     session_id: sessionId,
@@ -142,44 +171,71 @@ export function queueFeedEvent(viewerId, event) {
     completion_rate: event.completion_rate != null && event.completion_rate !== '' && Number.isFinite(Number(event.completion_rate))
       ? Math.max(0, Math.min(1, Number(event.completion_rate))) : null,
   };
-  const dedupeKey = `${viewerId}:${id}`;
-  if (pendingKeys.has(dedupeKey)) return false;
-  if (pending.length >= MAX_PENDING) return false;
-  pendingKeys.add(dedupeKey);
-  pending.push({ viewerId, dedupeKey, payload });
-  if (pending.length >= MAX_BATCH) flushFeedEvents();
+  const result = enqueueFeedOutbox(localStorageOrNull(), viewerId, {
+    payload,
+    enqueuedAt: Date.now(),
+    attempts: 0,
+    nextAttemptAt: 0,
+  }, { validate: validOutboxEntry });
+  if (!result.queued) return false;
+  if (result.entries.length >= MAX_BATCH) void flushFeedEvents();
   else scheduleFlush();
   return true;
 }
 
-/** Flushes bounded batches; failures are logged and dropped without breaking the feed. */
+/** Flushes bounded batches, removing events only after the RPC acknowledges them. */
 export async function flushFeedEvents() {
-  if (!FEED_ALGO_V2_ENABLED || flushing || pending.length === 0) return;
+  if (!FEED_ALGO_V2_ENABLED || flushing) return;
   flushing = true;
   if (flushTimer && typeof window !== 'undefined') window.clearTimeout(flushTimer);
   flushTimer = null;
+  let viewerId = null;
+  let batch = [];
+  let nextDelay = null;
   try {
-    while (pending.length) {
-      const first = pending[0];
-      const batch = [];
-      while (pending.length && pending[0].viewerId === first.viewerId && batch.length < MAX_BATCH) batch.push(pending.shift());
-      try {
-        const { data: { session } = {} } = await supabase.auth.getSession();
-        if (session?.user?.id !== first.viewerId) continue;
-        const { error } = await supabase.rpc(RPC_NAME, { p_events: batch.map((entry) => entry.payload) });
-        if (error) console.warn('Feed event batch was not recorded:', error.message || 'RPC unavailable');
-      } finally {
-        batch.forEach((entry) => pendingKeys.delete(entry.dedupeKey));
-      }
+    const { data: { session } = {} } = await supabase.auth.getSession();
+    viewerId = session?.user?.id || null;
+    if (!viewerId) return;
+    const storage = localStorageOrNull();
+    const entries = outbox(viewerId);
+    const now = Date.now();
+    batch = entries.filter((entry) => Number(entry.nextAttemptAt) <= now).slice(0, MAX_BATCH);
+    if (!batch.length) {
+      nextDelay = nextFeedOutboxDelay(entries, now, FLUSH_AFTER_MS);
+      return;
+    }
+    const { data: { session: currentSession } = {} } = await supabase.auth.getSession();
+    if (currentSession?.user?.id !== viewerId || !currentSession.access_token) return;
+    const { error } = await supabase
+      .rpc(RPC_NAME, { p_events: batch.map((entry) => entry.payload) })
+      .setHeader('Authorization', `Bearer ${currentSession.access_token}`);
+    const eventIdsToAck = batch.map((entry) => entry.payload.event_id);
+    if (error) {
+      const retried = retryFeedOutbox(storage, viewerId, eventIdsToAck, { validate: validOutboxEntry });
+      nextDelay = Math.max(FLUSH_AFTER_MS, nextFeedOutboxDelay(retried.entries, Date.now(), FLUSH_AFTER_MS) || 0);
+      console.warn('Feed event batch will be retried:', error.message || 'RPC unavailable');
+    } else {
+      const remaining = acknowledgeFeedOutbox(storage, viewerId, eventIdsToAck, { validate: validOutboxEntry });
+      nextDelay = nextFeedOutboxDelay(remaining, Date.now(), 0);
     }
   } catch (error) {
-    console.warn('Feed event batch was not recorded:', error?.message || 'network unavailable');
+    if (viewerId && batch.length) {
+      const retried = retryFeedOutbox(localStorageOrNull(), viewerId, batch.map((entry) => entry.payload.event_id), { validate: validOutboxEntry });
+      nextDelay = Math.max(FLUSH_AFTER_MS, nextFeedOutboxDelay(retried.entries, Date.now(), FLUSH_AFTER_MS) || 0);
+    }
+    console.warn('Feed event batch remains queued:', error?.message || 'network unavailable');
   } finally {
     flushing = false;
-    scheduleFlush();
+    if (nextDelay !== null) scheduleFlush(nextDelay);
   }
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => { void flushFeedEvents(); });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (session?.user?.id) scheduleFlush(0);
+  });
+  supabase.auth.getSession().then(({ data: { session } = {} }) => {
+    if (session?.user?.id) scheduleFlush(0);
+  }).catch(() => {});
 }
