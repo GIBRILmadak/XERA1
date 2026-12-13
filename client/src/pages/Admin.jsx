@@ -369,17 +369,31 @@ function Partners() {
 }
 
 const PARTNER_API_SCOPES = [
-  ['projects:read', 'Lire les projets transmis', 'Données des projets que leur propriétaire a envoyés à ce partenaire.'],
-  ['submissions:read', 'Suivre les soumissions', 'État éditorial, dates et journal des décisions.'],
-  ['submissions:review', 'Traiter les soumissions', 'Enregistrer une décision de revue et une référence externe.'],
+  ['projects:read', 'Lire les informations principales', 'Titre, objectif, description et provenance XERA1 des projets partagés.'],
+  ['progress:read', 'Lire la progression', 'Avancement XERA1, étape, jalons et date de mise à jour.'],
+  ['media:read', 'Lire les couvertures', 'Images de couverture publiques des projets partagés.'],
+  ['profiles:read', 'Lire les profils publics', 'Nom public, avatar et lien du créateur, si le créateur l’autorise.'],
+  ['submissions:read', 'Lire les décisions', 'État éditorial et messages que le créateur a choisi de partager.'],
+  ['submissions:events:read', 'Lire le journal éditorial', 'Historique paginé des changements de statut.'],
+  ['submissions:review', 'Traiter les soumissions', 'Enregistrer une décision et une référence externe.'],
+];
+const PARTNER_API_DATA_FIELDS = [
+  ['project_core', 'Informations principales du projet', 'Titre, objectif et description. Obligatoire.'],
+  ['project_progress', 'Progression et jalons XERA1', 'Avancement, étape, jalons et date de mise à jour.'],
+  ['project_media', 'Image de couverture', 'Couverture publique du projet.'],
+  ['creator_profile', 'Profil public du créateur', 'Nom public, avatar et lien vers son profil.'],
+  ['creator_message', 'Message pour ce partenaire', 'Le créateur pourra joindre un message facultatif au partage.'],
 ];
 const EMPTY_PARTNER_FORM = {
-  name: '', integration_slug: '', contact_email: '', description: '', status: 'pending',
-  allowed_scopes: ['projects:read', 'submissions:read'],
+  name: '', integration_slug: '', contact_email: '', description: '', website_url: '', logo_url: '',
+  privacy_policy_url: '', sharing_purpose: '', consent_version: '1.0',
+  requested_data_fields: ['project_core', 'project_progress', 'project_media'],
+  creator_submission_enabled: false, status: 'pending',
+  allowed_scopes: ['projects:read', 'progress:read', 'media:read', 'submissions:read', 'submissions:events:read'],
   default_rate_limit_per_minute: '120', max_rate_limit_per_minute: '600',
 };
 const EMPTY_PARTNER_KEY_FORM = {
-  label: '', partner_id: '', environment: 'live', scopes: ['projects:read', 'submissions:read'],
+  label: '', partner_id: '', environment: 'live', scopes: ['projects:read', 'progress:read', 'media:read', 'submissions:read'],
   rate_limit_per_minute: '120', expires_at: '',
 };
 
@@ -447,11 +461,26 @@ function PartnerApi() {
     }));
   }
 
+  function togglePartnerDataField(field, checked) {
+    setPartnerForm((current) => ({
+      ...current,
+      requested_data_fields: field === 'project_core'
+        ? current.requested_data_fields
+        : checked
+          ? [...new Set([...current.requested_data_fields, field])]
+          : current.requested_data_fields.filter((item) => item !== field),
+    }));
+  }
+
   async function savePartner(event) {
     event.preventDefault();
     setBusy(true);
     const body = {
       ...partnerForm,
+      website_url: partnerForm.website_url.trim(),
+      logo_url: partnerForm.logo_url.trim(),
+      privacy_policy_url: partnerForm.privacy_policy_url.trim(),
+      sharing_purpose: partnerForm.sharing_purpose.trim(),
       default_rate_limit_per_minute: Number(partnerForm.default_rate_limit_per_minute),
       max_rate_limit_per_minute: Number(partnerForm.max_rate_limit_per_minute),
     };
@@ -463,9 +492,16 @@ function PartnerApi() {
             name: body.name,
             contact_email: body.contact_email,
             description: body.description,
-          allowed_scopes: body.allowed_scopes,
-          default_rate_limit_per_minute: body.default_rate_limit_per_minute,
-          max_rate_limit_per_minute: body.max_rate_limit_per_minute,
+            website_url: body.website_url,
+            logo_url: body.logo_url,
+            privacy_policy_url: body.privacy_policy_url,
+            sharing_purpose: body.sharing_purpose,
+            consent_version: body.consent_version,
+            requested_data_fields: body.requested_data_fields,
+            creator_submission_enabled: body.creator_submission_enabled,
+            allowed_scopes: body.allowed_scopes,
+            default_rate_limit_per_minute: body.default_rate_limit_per_minute,
+            max_rate_limit_per_minute: body.max_rate_limit_per_minute,
           },
         });
         toast('success', 'Partenaire modifié');
@@ -490,6 +526,13 @@ function PartnerApi() {
       integration_slug: partner.integration_slug,
       contact_email: partner.contact_email || '',
       description: partner.description || '',
+      website_url: partner.website_url || '',
+      logo_url: partner.logo_url || '',
+      privacy_policy_url: partner.privacy_policy_url || '',
+      sharing_purpose: partner.sharing_purpose || '',
+      consent_version: partner.consent_version || '1.0',
+      requested_data_fields: [...(partner.requested_data_fields || ['project_core'])],
+      creator_submission_enabled: Boolean(partner.creator_submission_enabled),
       status: partner.status,
       allowed_scopes: [...partner.allowed_scopes],
       default_rate_limit_per_minute: String(partner.default_rate_limit_per_minute),
@@ -532,6 +575,7 @@ function PartnerApi() {
       setNewSecret({ key: response.key, secret: response.secret });
       setKeyForm((current) => ({
         ...EMPTY_PARTNER_KEY_FORM,
+        environment: current.environment,
         partner_id: current.partner_id,
         scopes: EMPTY_PARTNER_KEY_FORM.scopes.filter((scope) => selectedPartner?.allowed_scopes.includes(scope)),
         rate_limit_per_minute: String(selectedPartner?.default_rate_limit_per_minute || 120),
@@ -655,6 +699,32 @@ function PartnerApi() {
           <input className="input grow" placeholder="E-mail de contact (facultatif)" type="email" maxLength={254} value={partnerForm.contact_email} onChange={(event) => setPartnerForm({ ...partnerForm, contact_email: event.target.value })} aria-label="E-mail de contact partenaire" />
           <input className="input grow" placeholder="Description / usage prévu" maxLength={2000} value={partnerForm.description} onChange={(event) => setPartnerForm({ ...partnerForm, description: event.target.value })} aria-label="Description du partenaire" />
         </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Site officiel (HTTPS)</span><input className="input" type="url" placeholder="https://partenaire.example" value={partnerForm.website_url} onChange={(event) => setPartnerForm({ ...partnerForm, website_url: event.target.value })} aria-label="Site officiel du partenaire" /></label>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Logo à afficher (HTTPS)</span><input className="input" type="url" placeholder="https://partenaire.example/logo.png" value={partnerForm.logo_url} onChange={(event) => setPartnerForm({ ...partnerForm, logo_url: event.target.value })} aria-label="URL du logo partenaire" /></label>
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Politique de confidentialité (HTTPS)</span><input className="input" type="url" placeholder="https://partenaire.example/confidentialite" value={partnerForm.privacy_policy_url} onChange={(event) => setPartnerForm({ ...partnerForm, privacy_policy_url: event.target.value })} aria-label="Politique de confidentialité du partenaire" /></label>
+          <label className="field grow" style={{ minWidth: 220 }}><span>Version du consentement</span><input className="input" placeholder="1.0" maxLength={40} value={partnerForm.consent_version} onChange={(event) => setPartnerForm({ ...partnerForm, consent_version: event.target.value })} required aria-label="Version du consentement partenaire" /><span className="muted" style={{ fontSize: 12 }}>Augmentez-la dès que l’identité, la politique, la finalité ou les catégories demandées changent.</span></label>
+        </div>
+        <label className="field">
+          <span>Pourquoi ce partenaire demande-t-il ces données ?</span>
+          <textarea className="textarea" rows={3} maxLength={2000} placeholder="Expliquez l’usage prévu et ce que le partenaire fera des projets transmis." value={partnerForm.sharing_purpose} onChange={(event) => setPartnerForm({ ...partnerForm, sharing_purpose: event.target.value })} aria-label="Finalité du partage avec ce partenaire" />
+        </label>
+        <div className="stack" style={{ gap: 8 }}>
+          <strong>Données que le créateur pourra choisir de partager</strong>
+          <span className="muted" style={{ fontSize: 13 }}>Le créateur voit ces champs et les sélectionne à chaque partage. Les informations principales sont toujours nécessaires pour transmettre un projet.</span>
+          {PARTNER_API_DATA_FIELDS.map(([field, label, description]) => (
+            <label key={field} className="row card" style={{ padding: 12, alignItems: 'flex-start', gap: 10, cursor: field === 'project_core' ? 'default' : 'pointer' }}>
+              <input type="checkbox" checked={partnerForm.requested_data_fields.includes(field)} disabled={field === 'project_core'} onChange={(event) => togglePartnerDataField(field, event.target.checked)} />
+              <span className="stack grow" style={{ gap: 3 }}><strong>{label}{field === 'project_core' ? ' · requis' : ''}</strong><span className="muted" style={{ fontSize: 13 }}>{description}</span></span>
+            </label>
+          ))}
+        </div>
+        <label className="row card" style={{ padding: 12, alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+          <input type="checkbox" checked={partnerForm.creator_submission_enabled} disabled={!partnerForm.creator_submission_enabled && (partnerForm.status !== 'active' || !partnerForm.privacy_policy_url.trim() || !partnerForm.sharing_purpose.trim())} onChange={(event) => setPartnerForm({ ...partnerForm, creator_submission_enabled: event.target.checked })} />
+          <span className="stack grow" style={{ gap: 3 }}><strong>Autoriser le partage volontaire par les créateurs</strong><span className="muted" style={{ fontSize: 13 }}>N’activez cette option qu’après validation de la finalité, du site, de la politique de confidentialité et de l’accord partenaire. La version du consentement sera enregistrée avec chaque partage.</span></span>
+        </label>
         <div className="stack" style={{ gap: 8 }}>
           <strong>Permissions maximales de cette intégration</strong>
           {PARTNER_API_SCOPES.map(([scope, label, description]) => (
@@ -678,7 +748,10 @@ function PartnerApi() {
         ) : (partners || []).map((partner) => (
           <article key={partner.id} className="card card--pad stack" style={{ gap: 10 }}>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
-              <div className="stack" style={{ gap: 4 }}><strong>{partner.name}</strong><code>{partner.integration_slug}</code><span className="muted" style={{ fontSize: 12 }}>{partner.contact_email || 'Aucun contact renseigné'} · {partner.default_rate_limit_per_minute} req/min par défaut · plafond {partner.max_rate_limit_per_minute}</span>{partner.description && <span className="muted">{partner.description}</span>}</div>
+              <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
+                {partner.logo_url && <img src={partner.logo_url} alt="" width="44" height="44" loading="lazy" referrerPolicy="no-referrer" style={{ objectFit: 'contain', borderRadius: 10 }} />}
+                <div className="stack" style={{ gap: 4 }}><strong>{partner.name}</strong><code>{partner.integration_slug}</code><span className="muted" style={{ fontSize: 12 }}>{partner.contact_email || 'Aucun contact renseigné'} · {partner.default_rate_limit_per_minute} req/min par défaut · plafond {partner.max_rate_limit_per_minute}</span>{partner.description && <span className="muted">{partner.description}</span>}{partner.website_url && <a href={partner.website_url} target="_blank" rel="noreferrer">Site officiel</a>}{partner.privacy_policy_url && <a href={partner.privacy_policy_url} target="_blank" rel="noreferrer">Politique de confidentialité</a>}{partner.sharing_purpose && <span className="muted">Finalité : {partner.sharing_purpose}</span>}<span className="muted" style={{ fontSize: 12 }}>Consentement v{partner.consent_version || '1.0'} · partage créateur {partner.creator_submission_enabled ? 'autorisé' : 'désactivé'} · {(partner.requested_data_fields || []).length} champ(s)</span></div>
+              </div>
               <Badge tone={partner.status === 'active' ? 'success' : partner.status === 'suspended' || partner.status === 'terminated' ? 'warning' : undefined}>{({ pending: 'En attente', active: 'Actif', suspended: 'Suspendu', terminated: 'Clôturé' })[partner.status] || partner.status}</Badge>
             </div>
             <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{(partner.allowed_scopes || []).map((scope) => <Badge key={scope} icon="verified_user">{scope}</Badge>)}</div>
@@ -698,7 +771,7 @@ function PartnerApi() {
 
       <form className="card card--pad stack" onSubmit={createKey}>
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <div className="stack" style={{ gap: 3 }}><h3 style={{ margin: 0 }}>Émettre une clé de production</h3><span className="muted" style={{ fontSize: 13 }}>Réservez une clé par service et gardez-la dans le gestionnaire de secrets du serveur partenaire.</span></div>
+          <div className="stack" style={{ gap: 3 }}><h3 style={{ margin: 0 }}>Émettre une clé API</h3><span className="muted" style={{ fontSize: 13 }}>Utilisez la sandbox avec des projets fictifs pendant l’intégration, puis créez une clé de production lorsque le partenaire est prêt.</span></div>
           <Badge icon="lock">Secret affiché une seule fois</Badge>
         </div>
         {activePartners.length === 0 ? <p className="muted">Activez une fiche partenaire pour pouvoir émettre une clé.</p> : <>
@@ -710,7 +783,10 @@ function PartnerApi() {
             }} aria-label="Partenaire propriétaire de la clé" required>
               {activePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name} · {partner.integration_slug}</option>)}
             </select>
-            <select className="select" value={keyForm.environment} disabled aria-label="Environnement"><option value="live">Production</option></select>
+            <select className="select" value={keyForm.environment} onChange={(event) => setKeyForm({ ...keyForm, environment: event.target.value })} aria-label="Environnement"><option value="test">Sandbox · données fictives</option><option value="live">Production · données consenties</option></select>
+          </div>
+          <div className="card card--pad muted" style={{ fontSize: 13 }}>
+            {keyForm.environment === 'test' ? 'Cette clé ne peut lire que des soumissions synthétiques et ne modifie jamais les projets des membres.' : 'Cette clé accède uniquement aux transmissions réelles de ce partenaire dont le consentement correspond à la version actuelle.'}
           </div>
           <div className="stack" style={{ gap: 8 }}>
             <strong>Permissions accordées à cette clé</strong>
@@ -739,7 +815,7 @@ function PartnerApi() {
           return (
             <article key={key.id} className="card card--pad stack" style={{ gap: 12, opacity: usable ? 1 : 0.72 }}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-                <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}><span className="lead-icon"><Icon name="key" /></span><div className="stack" style={{ gap: 3 }}><strong>{key.label}</strong><code>{key.key_prefix}••••••••</code><span className="muted" style={{ fontSize: 12 }}>{partner?.name || key.integration_slug} · {key.environment === 'live' ? 'Production' : 'Test'} · {key.rate_limit_per_minute} req/min</span></div></div>
+              <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}><span className="lead-icon"><Icon name="key" /></span><div className="stack" style={{ gap: 3 }}><strong>{key.label}</strong><code>{key.key_prefix}••••••••</code><span className="muted" style={{ fontSize: 12 }}>{partner?.name || key.integration_slug} · {key.environment === 'live' ? 'Production' : 'Sandbox synthétique'} · {key.rate_limit_per_minute} req/min</span></div></div>
                 <Badge tone={usable ? 'success' : 'warning'}>{key.revoked_at ? 'Révoquée' : !timeActive ? 'Expirée' : partner?.status !== 'active' ? 'Partenaire inactif' : 'Active'}</Badge>
               </div>
               <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{(key.scopes || []).map((scope) => <Badge key={scope} icon="verified_user">{scope}</Badge>)}</div>

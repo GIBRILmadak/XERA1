@@ -1,139 +1,152 @@
 # XERA1 × FindInRDC
-## Cadrage de l’intégration API partenaire — v1
+## Proposition d’intégration partenaire — version de travail 2.0
 
-**Version de travail :** 1.0<br>
-**Date :** 13 décembre 2026<br>
-**Statut :** proposition technique à valider conjointement avant déploiement.
+Date de rédaction : 13 décembre 2026
 
-## 1. Objectif du partenariat
+Statut : document de discussion. Les deux équipes doivent valider les données, la finalité, les délais de conservation, la procédure de retrait et le flux éditorial avant toute activation de production.
 
-XERA1 accompagne les créateurs pendant la construction de leurs projets grâce à un parcours de progression, des jalons et des preuves. FindInRDC met en avant des projets sélectionnés et peut leur donner de la visibilité, qu’ils soient encore en développement ou déjà terminés.
+## 1. But du partenariat
 
-L’intégration envisagée permettrait au créateur de transmettre volontairement son projet depuis XERA1. FindInRDC examinerait ensuite la proposition et déciderait de la présenter sur sa plateforme. Si le projet peut recevoir des dons, le parcours de collecte et le rattachement des fonds au projet restent à définir avec les deux équipes.
+XERA1 aide les créateurs à construire et suivre leurs projets. FindInRDC peut examiner des projets proposés et choisir ceux qu’il veut mettre en avant sur son site.
 
-Les décisions éditoriales de FindInRDC ne changent pas la progression du projet dans XERA1.
+Le créateur choisit volontairement s’il transmet un projet. Le suivi de progression reste dans XERA1 ; la décision éditoriale reste à FindInRDC. La transmission ne publie pas automatiquement un projet et ne déclenche pas de collecte de dons.
 
-## 2. Parcours envisagé
+## 2. Parcours proposé au créateur
 
-1. Le propriétaire choisit **Transmettre à FindInRDC** dans XERA1 et autorise le partage des informations affichées.
-2. FindInRDC consulte la soumission par l’API et l’examine.
-3. FindInRDC indique l’état de la revue : examen, modifications demandées, approbation, refus ou publication.
-4. Le créateur suit l’état depuis son projet XERA1. Il peut retirer la soumission avant publication et la transmettre de nouveau si elle est refusée, retirée ou si des changements sont demandés.
-5. Si le projet est publié, FindInRDC peut renvoyer une référence externe ou l’URL de publication.
+1. Le propriétaire d’un projet personnel actif choisit un partenaire dans l’écran de partage XERA1.
+2. L’écran montre le logo, le site, la finalité du partage, la politique de confidentialité et la version du consentement.
+3. Le créateur sélectionne les catégories facultatives de données à transmettre. Les informations principales du projet sont nécessaires à la transmission.
+4. Le créateur confirme le partage. XERA1 enregistre les champs choisis, l’identifiant du créateur, la version du consentement et la date.
+5. FindInRDC lit uniquement les transmissions destinées à son intégration et choisit un état éditorial conforme aux transitions convenues.
+6. Le créateur peut suivre cet état dans XERA1. Il peut aussi demander un retrait.
 
-## 3. Ce que XERA1 a déjà préparé
+## 3. Catégories proposées
 
-Le socle API, le dashboard partenaires et l’interface de documentation sont préparés sur la branche de livraison. Les trois migrations Supabase sont appliquées au projet XERA de production. **Le nouveau serveur et l’interface ne sont pas encore déployés ; la fiche FindInRDC est en attente de validation et aucune clé n’a été remise à FindInRDC.**
+| Catégorie | Champs | État |
+| --- | --- | --- |
+| Informations principales | Titre, objectif, description | Nécessaires pour transmettre |
+| Progression XERA1 | Statut, étape, jalons, mise à jour | Le créateur choisit |
+| Couverture | Image publique du projet | Le créateur choisit |
+| Profil public | Nom public, avatar, lien du profil XERA1 | Le créateur choisit |
+| Message pour FindInRDC | Message rédigé pour cette transmission | Facultatif et choisi par le créateur |
 
-### Fonctionnalités préparées
+L’API n’expose pas l’adresse e-mail, les messages privés, les données de paiement, l’identité des donateurs ou les preuves privées. Les réponses retirent les champs qui n’ont pas été autorisés par le créateur ou par les permissions de la clé.
 
-- Transmission explicite par le propriétaire d’un projet personnel actif, avec consentement sur les données partagées.
-- Consultation de l’état de transmission par le créateur et retrait avant publication.
-- API serveur-à-serveur à clés dédiées, permissions séparées, secrets affichés une seule fois, rotation, révocation, expiration facultative, limite par clé et journal d’audit.
-- Isolement des données par intégration : une clé ne lit que les projets transmis à son identifiant d’intégration.
-- Transitions éditoriales enregistrées avec un événement d’audit dans la même transaction.
-- Documentation web XERA1 et spécification OpenAPI 3.1 préparées.
+## 4. Présentation de la provenance XERA1
 
-### Endpoints partenaires préparés
+La réponse projet fournit un objet provenance contenant :
 
-Base URL prévue : `https://xera1.xyz/api/v1`.
+- le nom XERA1 ;
+- l’image du logo XERA1 ;
+- le texte « Projet partagé depuis XERA1 » ;
+- le lien XERA1 de ce projet ;
+- un indicateur précisant que l’attribution doit être conservée.
 
-| Méthode | Route | Permission | Usage |
-| --- | --- | --- | --- |
-| `GET` | `/health` | Aucune | Vérifier que le processus API répond. |
-| `GET` | `/openapi.json` | Aucune | Lire la spécification technique OpenAPI. |
-| `GET` | `/projects` | `projects:read` | Lire les projets transmis, sans détails éditoriaux. |
-| `GET` | `/submissions` | `submissions:read` | Lister les soumissions et leur état éditorial. |
-| `GET` | `/submissions/{id}` | `submissions:read` | Lire une soumission et les informations publiques du projet. |
-| `GET` | `/submissions/{id}/events` | `submissions:read` | Lire l’historique des décisions. |
-| `PATCH` | `/submissions/{id}` | `submissions:review` | Enregistrer une décision FindInRDC. |
+Présentation suggérée : afficher le logo avec un lien vers la page du projet XERA1 à côté de l’indication de provenance. FindInRDC conserve sa propre identité et son logo pour le contenu éditorial qu’il publie.
 
-### Informations projet disponibles dans la v1 préparée
+Les deux équipes doivent confirmer ensemble l’emplacement, la taille et le libellé visible sur FindInRDC. Le logo doit être chargé depuis l’URL canonique fournie par l’API plutôt que copié depuis une source inconnue.
 
-Le contrat actuel prévoit le titre, l’objectif, la description, l’état d’avancement XERA1, l’étape, les jalons, l’image de couverture et le nom/avatar publics du créateur. Le créateur peut ajouter un message facultatif à FindInRDC.
+## 5. Portées d’accès proposées
 
-L’API ne prévoit pas de partager l’adresse e-mail, les messages privés, les identifiants de paiement ou l’identité des donateurs.
+| Portée | Accès |
+| --- | --- |
+| projects:read | Projets transmis et informations principales consenties |
+| progress:read | Progression, étape, jalons et date de mise à jour |
+| media:read | Couverture publique consentie |
+| profiles:read | Profil public consenti |
+| submissions:read | État éditorial et message transmis pour FindInRDC |
+| submissions:events:read | Historique des décisions |
+| submissions:review | Enregistrer les décisions permises |
 
-### États éditoriaux proposés
+Une clé peut recevoir moins de droits que la fiche FindInRDC. La clé de lecture n’a pas besoin de porter submissions:review si les responsabilités sont réparties entre plusieurs services.
+
+## 6. États éditoriaux à confirmer
 
 | État | Signification proposée |
 | --- | --- |
-| `submitted` | Le créateur a transmis le projet. |
-| `under_review` | FindInRDC examine le projet. |
-| `changes_requested` | FindInRDC demande des modifications. |
-| `approved` | FindInRDC accepte le projet pour publication. |
-| `rejected` | FindInRDC ne retient pas cette soumission. |
-| `published` | FindInRDC a publié le projet. |
-| `withdrawn` | Le créateur a retiré la soumission avant publication. |
+| submitted | Le créateur a transmis le projet |
+| under_review | FindInRDC l’examine |
+| changes_requested | FindInRDC demande des changements ou des précisions |
+| approved | FindInRDC accepte la proposition de publication |
+| rejected | FindInRDC ne retient pas la proposition |
+| published | FindInRDC a publié le projet |
+| withdrawal_requested | Le créateur demande le retrait des données |
+| withdrawn | FindInRDC confirme le retrait de ses copies |
 
-Ces états et leurs transitions sont une proposition à confirmer par FindInRDC.
+Transitions prévues : submitted vers under_review, approved, changes_requested ou rejected ; under_review vers approved, changes_requested ou rejected ; changes_requested vers under_review, approved ou rejected ; approved vers published ; withdrawal_requested vers withdrawn.
 
-## 4. Réponses attendues de FindInRDC
+La progression XERA1 ne change pas avec un état éditorial FindInRDC.
 
-Merci de préciser les éléments ci-dessous afin de finaliser le contrat d’intégration.
+## 7. Retrait et conservation
 
-### A. Données et critères de sélection
+Lorsqu’un créateur demande le retrait, XERA1 cesse immédiatement de renvoyer le contenu du projet et le message à l’API. Le statut de demande reste visible au partenaire pour qu’il sache qu’il doit effacer sa copie.
 
-1. Les informations projet listées dans ce document sont-elles suffisantes pour examiner et présenter un projet ?
-2. Quelles informations supplémentaires sont nécessaires : catégorie, localisation, secteur, équipe, budget, calendrier, liens publics ou autres ?
-3. Certaines informations proposées ne doivent-elles pas être transmises ou affichées ?
-4. Quels projets peuvent être soumis : projets en développement, projets terminés, ou les deux ? Avez-vous des critères particuliers d’éligibilité ou des pièces justificatives nécessaires ?
+Le serveur ne peut pas supprimer une copie déjà téléchargée, ni garantir à distance l’effacement des sauvegardes de FindInRDC. L’accord doit déterminer :
 
-### B. Revue et publication
+- le délai maximum de suppression après la demande ;
+- le traitement des sauvegardes et archives ;
+- la personne de contact en cas de retrait ;
+- la manière dont FindInRDC confirme la suppression ;
+- les exceptions de conservation à préciser au créateur.
 
-1. Les états éditoriaux proposés correspondent-ils à votre processus réel ? Quels états ou transitions faut-il ajouter, retirer ou renommer ?
-2. Qui, chez FindInRDC, peut faire avancer une soumission et publier la décision ?
-3. Souhaitez-vous joindre une note au créateur lors d’une demande de modifications ou d’un refus ?
-4. Après publication, pouvez-vous fournir une URL publique ou un identifiant FindInRDC stable ? Quel format préférez-vous ?
-5. Une soumission refusée ou retirée peut-elle être présentée de nouveau, et sous quelles conditions ?
+La version du consentement et la date sont conservées dans XERA1 pour pouvoir retrouver le choix accepté.
 
-### C. Fonctionnement technique
+## 8. Sandbox et clés API
 
-1. FindInRDC peut-il appeler les endpoints XERA1 pour récupérer les nouvelles soumissions et leurs mises à jour (mode de lecture périodique) ? Quelle fréquence serait adaptée ?
-2. La mise à jour du statut par `PATCH` répond-elle à vos besoins ? Avez-vous besoin de notifications automatiques de XERA1 (webhooks) ? Les webhooks ne sont pas inclus dans la v1 préparée.
-3. Qui sera le contact technique FindInRDC pour la revue du contrat et les essais ?
-4. Avez-vous un environnement de préproduction pour effectuer les essais ? XERA1 ne dispose pas encore d’un bac à sable partenaire isolé.
-5. Quel processus sécurisé souhaitez-vous utiliser pour remettre et faire tourner la clé API de production ? La clé ne sera transmise qu’après validation du contrat et via un canal sécurisé convenu.
+La sandbox XERA1 utilise la même base URL que la production, mais une clé test séparée. Cette clé n’accède qu’à des fixtures synthétiques stockées dans des tables différentes. Elle permet de tester les soumissions, les états, la pagination, l’historique, les permissions et les décisions sans voir ou modifier un projet réel.
 
-### D. Dons et financement des projets
+Une clé live ne devrait être créée et remise qu’après validation des points suivants :
 
-La v1 préparée ne collecte pas les dons et ne fournit pas de solde ou de transaction de don par projet. Les soutiens actuellement gérés par XERA1 sont rattachés à un créateur, pas à une cagnotte dédiée à un projet.
+- l’identité du partenaire et les responsables techniques ;
+- la finalité, les catégories et la durée de conservation ;
+- les libellés du consentement ;
+- la présentation de la provenance ;
+- les états éditoriaux et la politique de retrait ;
+- le stockage serveur de la clé et son processus de rotation.
 
-Pour définir le futur parcours, merci d’indiquer :
+Le secret de la clé est affiché une fois seulement. La clé service_role Supabase n’est pas une clé partenaire et ne doit jamais être communiquée à FindInRDC.
 
-1. Quelle plateforme encaisserait les dons : FindInRDC, XERA1 ou un prestataire tiers ?
-2. Comment le don serait-il affecté sans ambiguïté à un projet XERA1 ?
-3. Qui serait responsable du versement au porteur du projet et du suivi des remboursements ou annulations ?
-4. Quelles informations de suivi sont nécessaires dans chaque plateforme : identifiant de transaction, montant, devise, statut ou date ?
-5. Le même parcours doit-il fonctionner pour un projet en développement et un projet terminé ?
+## 9. Questions à trancher avec FindInRDC
 
-Le code de réduction partenaire déjà présent dans le parcours d’abonnement XERA1 est distinct de cette collecte et ne règle pas le financement d’un projet.
+### Sélection et publication
 
-## 5. Décisions à valider ensemble
+1. Les catégories proposées suffisent-elles pour évaluer et présenter les projets ?
+2. Quelles catégories ou critères publics sont réellement nécessaires ?
+3. Acceptez-vous les projets encore en construction, les projets terminés, ou les deux ?
+4. Qui peut changer les états et quelle note doit être envoyée au créateur ?
+5. Après publication, quelle URL ou référence stable pouvez-vous renvoyer ?
 
-| Sujet | Proposition XERA1 | Réponse FindInRDC |
-| --- | --- | --- |
-| Champs transmis | Informations publiques du projet et message facultatif du créateur | À compléter |
-| Projets éligibles | Projets personnels actifs, en développement ou terminés | À confirmer |
-| États éditoriaux | `submitted`, `under_review`, `changes_requested`, `approved`, `rejected`, `published` | À confirmer |
-| Mode de consultation | FindInRDC lit l’API XERA1 avec une clé dédiée | À confirmer |
-| Notifications | Aucun webhook dans la v1 préparée | À confirmer si nécessaire |
-| Référence de publication | URL ou identifiant externe FindInRDC | À préciser |
-| Collecte de dons | Hors périmètre de la v1 préparée | Modèle à définir |
-| Environnement d’essai | Aucun bac à sable XERA1 disponible actuellement | À convenir |
+### Traitement des données
 
-## 6. Étapes suivantes proposées
+1. Quel délai de conservation est appliqué aux projets transmis et aux projets refusés ?
+2. Sous quel délai une demande de retrait est-elle exécutée ?
+3. Les sauvegardes et exports sont-ils supprimés selon le même délai ?
+4. Quel contact répond au créateur en cas de question ou de demande ?
+5. Quelle politique de confidentialité doit être liée depuis l’écran XERA1 ?
 
-1. FindInRDC répond aux questions des sections 4 et 5.
-2. Les deux équipes valident les champs, les états éditoriaux et les règles de publication.
-3. Les équipes choisissent séparément le modèle de collecte et de versement des dons.
-4. XERA1 finalise le contrat, la migration et les contrôles de mise en production.
-5. Les équipes réalisent un essai convenu, puis échangent une clé de production par un canal sécurisé.
+### Exploitation technique
 
-## 7. Documentation technique
+1. Quel contact technique testera les routes et recevra la clé ?
+2. Quelle fréquence de lecture des nouvelles soumissions convient à FindInRDC ?
+3. Le mode de lecture périodique suffit-il ? Les webhooks ne font pas partie de la version actuelle.
+4. Quelle adresse doit recevoir les alertes opérationnelles et de rotation de clé ?
+5. Quel emplacement d’attribution XERA1 doit être utilisé sur une page de projet FindInRDC ?
 
-- Documentation intégrée à XERA1 : `/docs/api/partenaires`.
-- Contrat OpenAPI 3.1 prévu : `GET /api/v1/openapi.json`.
-- Guide détaillé : `docs/partner-api.md` dans le dépôt XERA1.
+### Dons et financement
 
-Ce document est une base de discussion. Les endpoints et clés mentionnés sont préparés localement ; ils ne doivent pas être utilisés en production avant le déploiement et la remise officielle d’une clé.
+Les dons sont hors périmètre de cette API. Aucun montant, paiement, bénéficiaire ou transaction n’est transmis. Avant une intégration de collecte, les équipes devront décider qui encaisse, comment les fonds sont affectés, quelles commissions existent, qui gère les remboursements et quel identifiant de projet relie les deux systèmes.
+
+## 10. État technique de XERA1
+
+Le socle généralisé, les permissions, les champs de consentement, la provenance et les tables de sandbox sont appliqués au projet Supabase XERA1 de production. Le lint SQL distant ne signale aucune erreur. L’interface créateur, le dashboard admin généralisé, les routes mises à jour et cette version de la documentation restent sur la branche de livraison ; ils doivent encore être publiés ensemble.
+
+La fiche historique FindInRDC est en état « clôturé » dans la base, état définitif. La migration a conservé ce statut au lieu de rouvrir l’intégration. Aucun nouveau projet n’est accepté et aucune clé de production n’a été remise. Si les deux équipes confirment le partenariat, il faudra enregistrer une nouvelle fiche sous un identifiant technique différent après avoir validé l’accord, les champs et le processus de retrait.
+
+## 11. Étapes convenues proposées
+
+1. FindInRDC répond aux questions de la section 9.
+2. Les équipes adaptent le texte de finalité, les champs et les règles à la réalité de l’intégration.
+3. Les deux équipes valident la présentation XERA1 et l’accord sur le retrait.
+4. XERA1 publie les routes, l’interface et la documentation ; les migrations de production sont déjà appliquées.
+5. FindInRDC teste avec une clé sandbox.
+6. Les équipes confirment le résultat, puis un administrateur crée la nouvelle fiche partenaire, active l’acceptation des projets et émet une clé live dédiée.

@@ -1,35 +1,242 @@
-# API partenaires XERA1 — v1
+# API partenaires XERA1 — guide complet
 
-L’API partenaires XERA1 est une interface serveur-à-serveur. Sa première intégration permet à un créateur de transmettre un projet à FindInRDC, puis à FindInRDC de l’examiner et d’enregistrer sa décision éditoriale.
+Version du contrat : 2.0
 
-Un projet n’est visible par une intégration qu’après l’accord explicite de son propriétaire. La progression du projet dans XERA1 reste indépendante de son état éditorial chez FindInRDC.
+Date de rédaction : 13 décembre 2026
 
-La page intégrée à XERA1 est disponible à `/docs/api/partenaires`. Le contrat machine-readable est accessible à `GET /api/v1/openapi.json`.
+Public : équipe XERA1 et intégrateurs partenaires
 
-## Environnements et base URL
+## 1. Résumé du service
 
-Base URL de production : `https://xera1.xyz/api/v1`.
+L’API partenaires permet à plusieurs services externes d’intégrer XERA1 sans ajouter une branche de code spécifique à chaque entreprise. Un administrateur crée une fiche dans Administration → API partenaires, définit ses permissions, ses données demandées, son identité visuelle et ses limites, puis génère ses clés.
 
-La v1 n’a pas de bac à sable distinct. Les clés de test ne sont pas acceptées par le plan de données de production. Pour un environnement de test, XERA1 doit provisionner un projet Supabase, un endpoint et des données isolés.
+Le service couvre deux usages séparés :
 
-Toutes les requêtes partenaires protégées doivent utiliser HTTPS et porter l’en-tête `Authorization: Bearer <clé>`.
+- un partenaire consulte les projets que leur propriétaire a choisi de lui transmettre, puis suit ou traite leur soumission ;
+- un site partenaire identifie XERA1 comme provenance du projet et affiche notre logo et un lien d’attribution.
 
-## Démarrage rapide
+Chaque partenaire a un identifiant immuable, une fiche de configuration et une ou plusieurs clés dédiées. Les permissions de la fiche posent le plafond du partenaire ; les permissions de chaque clé peuvent seulement réduire ce plafond.
 
-1. Dans **Administration → API partenaires**, créez une fiche partenaire avec un nom, un identifiant permanent, un contact facultatif, les permissions maximales et les limites.
-2. Gardez la fiche **En attente** pendant la revue. Activez-la après avoir validé l’identité et le besoin du partenaire. Une fiche suspendue coupe immédiatement toutes ses clés.
-3. Créez une clé liée à la fiche, avec uniquement les permissions requises. Copiez le secret lorsqu’il est affiché une fois et rangez-le dans le gestionnaire de secrets du serveur partenaire.
-4. Envoyez une première requête :
+## 2. État de livraison
 
-```sh
-curl 'https://xera1.xyz/api/v1/projects?limit=25' \
+Les migrations de base 20261213180000_general_partner_api.sql, 20261213190000_partner_api_sandbox.sql et 20261213200000_partner_review_lint_cleanup.sql ont été appliquées au projet Supabase XERA1 de production le 13 décembre 2026. Le lint SQL distant ne signale aucune erreur.
+
+Le code du serveur, le client web et les pages de documentation décrits ici sont encore sur la branche de livraison ; ils ne sont pas déployés par ce changement. Ils doivent être publiés ensemble après la revue du dépôt.
+
+La fiche historique FindInRDC était déjà clôturée dans la base. La migration respecte ce statut définitif et ne la réactive pas. Il n’est pas possible de réutiliser son identifiant findinrdc ; une reprise du partenariat demanderait une nouvelle fiche avec un identifiant différent, après validation de l’accord. Les transmissions créateur restent désactivées et aucune clé FindInRDC de production n’a été remise.
+
+## 3. Architecture et circulation d’une transmission
+
+### 3.1 Enregistrement du partenaire
+
+Dans le dashboard admin, une fiche décrit :
+
+- le nom affiché, l’identifiant technique stable, l’adresse de contact et la description ;
+- le site officiel, le logo et l’URL de confidentialité, tous en HTTPS ;
+- la finalité précise du partage ;
+- les catégories de données que le partenaire peut demander ;
+- les portées API maximales ;
+- la version du texte de consentement ;
+- les limites de requêtes et l’état de la fiche.
+
+La fiche a un état : en attente, actif, suspendu ou clôturé. Une fiche en attente ne peut pas recevoir de clé utilisable. La suspension bloque toutes ses clés à la prochaine requête. La clôture est définitive.
+
+### 3.2 Transmission par le créateur
+
+Sur un projet personnel actif, le créateur ouvre la liste des partenaires actifs, voit leur logo, leur site, la finalité et leur politique de confidentialité, puis choisit un partenaire.
+
+L’écran affiche les catégories proposées par ce partenaire. Les informations principales du projet sont requises pour transmettre. Les autres catégories sont sélectionnées explicitement par le créateur :
+
+- informations principales : titre, objectif et description ;
+- progression : statut, étape, jalons et dernière mise à jour ;
+- couverture : image publique du projet ;
+- profil : nom public, avatar et lien de profil XERA1 ;
+- message : texte facultatif écrit pour ce partenaire.
+
+L’accord est envoyé au serveur avec le projet, le partenaire, les catégories choisies et la version affichée. Le serveur vérifie une deuxième fois que le partenaire accepte les transmissions, que la version est encore la bonne, que les catégories sont autorisées et couvertes par les permissions. Si la configuration a changé pendant l’écran, la demande est refusée et le créateur doit relire le consentement.
+
+La base conserve une photographie du choix : champs partagés, version du consentement, compte ayant consenti, date et historique de transmission. Une nouvelle transmission après un refus, un retrait ou une demande de changements demande un nouvel accord.
+
+### 3.3 Lecture côté partenaire
+
+La clé est liée à un seul partenaire. Toutes les requêtes lisent l’identifiant d’intégration enregistré dans cette clé. La clé ne peut pas choisir un autre partenaire ou lire les projets d’une autre intégration.
+
+Les réponses de l’API retirent tout champ que le propriétaire n’a pas partagé ou que la clé n’a pas reçu comme permission. Un changement de version du consentement rend les anciennes transmissions invisibles à l’API jusqu’à une nouvelle transmission consentie.
+
+### 3.4 Décision éditoriale et progression XERA1
+
+La décision du partenaire suit un état séparé de l’avancement du projet dans XERA1. L’API ne peut modifier ni le projet original, ni ses preuves, ni ses jalons, ni son statut de progression.
+
+Chaque changement éditorial valide est enregistré avec son événement dans une transaction de base de données.
+
+### 3.5 Retrait
+
+Le créateur peut demander le retrait depuis XERA1. Dès cette demande, les routes API cessent de renvoyer le projet et le message du créateur ; seule l’information de retrait nécessaire au traitement reste visible. Le partenaire doit ensuite supprimer ses copies selon l’accord conclu.
+
+XERA1 ne peut pas effacer une copie déjà téléchargée chez un partenaire. Le contrat de partenariat doit donc définir le délai d’effacement, les sauvegardes, le contact responsable et la confirmation de suppression.
+
+## 4. Logo XERA1 et provenance
+
+L’API offre une identité publique avec GET /api/v1/brand :
+
+~~~json
+{
+  "brand": {
+    "id": "xera1",
+    "name": "XERA1",
+    "attribution_label": "Projet partagé depuis XERA1",
+    "home_url": "https://xera1.xyz",
+    "logo_url": "https://xera1.xyz/icons/logo.png",
+    "attribution_required": true
+  }
+}
+~~~
+
+Lorsqu’un projet est transmis, son objet contient aussi provenance avec le lien propre à sa page XERA1 :
+
+~~~json
+{
+  "provenance": {
+    "id": "xera1",
+    "name": "XERA1",
+    "attribution_label": "Projet partagé depuis XERA1",
+    "home_url": "https://xera1.xyz",
+    "logo_url": "https://xera1.xyz/icons/logo.png",
+    "attribution_required": true,
+    "project_url": "https://xera1.xyz/arc/PROJECT_UUID"
+  }
+}
+~~~
+
+Exemple d’affichage recommandé sur un site partenaire :
+
+~~~html
+<a href="https://xera1.xyz/arc/PROJECT_UUID" rel="noopener">
+  <img src="https://xera1.xyz/icons/logo.png" alt="XERA1" width="24" height="24">
+  Projet partagé depuis XERA1
+</a>
+~~~
+
+Le site partenaire peut conserver son propre logo et son identité. La provenance indique simplement d’où vient le projet ; le partenaire décide de sa publication et XERA1 reste la source de son suivi. L’accord commercial final doit confirmer l’emplacement et la présentation de cette attribution.
+
+## 5. Portées API
+
+Les portées sont des droits serveur. Une réponse n’inclut pas de donnée simplement parce qu’une case a été cochée dans l’interface : le serveur contrôle la portée sur chaque route et à chaque champ.
+
+| Portée | Effet |
+| --- | --- |
+| projects:read | Accéder aux transmissions et lire les champs principaux acceptés. |
+| progress:read | Lire l’état de progression, l’étape, les jalons et leur date de mise à jour, si consentis. |
+| media:read | Lire l’URL de couverture publique, si consentie. |
+| profiles:read | Lire le nom public, l’avatar et le lien de profil, si consentis. |
+| submissions:read | Lire l’état éditorial, la note de revue et le message créateur si ce champ a été accepté. |
+| submissions:events:read | Lire séparément l’historique chronologique. |
+| submissions:review | Faire avancer une soumission selon les transitions autorisées. |
+
+Les portées sont combinées de manière restrictive : la fiche partenaire, la clé et le consentement du créateur doivent tous permettre le champ demandé.
+
+## 6. Clés, stockage et cycle de vie
+
+Une clé a le format reconnaissable xera_live_… ou xera_test_…. Elle contient un secret aléatoire de haute entropie. XERA1 stocke uniquement son empreinte SHA-256 ; le secret brut est montré une seule fois dans le dashboard au moment de la création ou de la rotation.
+
+Le serveur recherche la clé par son préfixe public, compare son empreinte en temps constant, puis vérifie :
+
+- son environnement, son expiration et sa révocation ;
+- l’état actif de sa fiche partenaire ;
+- la correspondance entre la fiche et l’identifiant d’intégration ;
+- le sous-ensemble des portées et la limite de requêtes.
+
+Chaque clé doit être conservée côté serveur dans un gestionnaire de secrets. Elle ne doit jamais être placée dans une application web publique, un dépôt Git, un binaire client ou un journal. Une clé différente par service et par environnement simplifie la révocation et limite l’impact d’une fuite. Après exposition ou départ d’un prestataire, révoquer immédiatement la clé et en créer une nouvelle.
+
+La clé Supabase service_role n’est pas une clé partenaire. Elle donne des privilèges élevés sur la base et ne doit jamais être remise à une entreprise externe. XERA1 l’utilise uniquement dans ses serveurs pour exécuter les opérations protégées.
+
+## 7. Sandbox et production
+
+La base URL reste https://xera1.xyz/api/v1. C’est l’environnement inscrit dans la clé qui choisit les données :
+
+- une clé test utilise uniquement des soumissions synthétiques de sandbox ;
+- une clé live utilise les transmissions réelles dont le consentement correspond à la version actuelle.
+
+Les fixtures sandbox vivent dans des tables distinctes, protégées par RLS, et ne contiennent aucun projet ou compte réel. Quatre exemples synthétiques couvrent une soumission reçue, un examen, une approbation et un retrait demandé. Le partenaire peut y tester les listes, les détails, les événements, la pagination, les portées et les transitions de revue.
+
+Les réponses sandbox contiennent sandbox: true et les en-têtes X-XERA1-Environment: test et X-XERA1-Sandbox: true. Les vraies transmissions ne sont jamais copiées vers ces fixtures.
+
+Créer une clé test dans l’administration, essayer toutes les routes et transitions nécessaires, puis créer une clé live seulement après validation du contrat. Les deux environnements ont leurs propres secrets et peuvent être révoqués séparément.
+
+## 8. Limites et audit
+
+Chaque clé reçoit une limite entre 1 et 600 requêtes par minute, plafonnée par le maximum configuré sur la fiche partenaire. Le compteur et son incrément sont conservés dans Supabase. Les réponses API incluent :
+
+| En-tête | Description |
+| --- | --- |
+| X-RateLimit-Limit | Limite active de la clé. |
+| X-RateLimit-Remaining | Requêtes restantes dans la fenêtre courante. |
+| X-RateLimit-Reset | Heure Unix du prochain renouvellement. |
+| Retry-After | Délai à respecter après HTTP 429. |
+| X-Request-ID | Identifiant à transmettre au support XERA1. |
+
+Les créations et changements de partenaires et de clés sont inscrits au journal admin. Les décisions des partenaires et les demandes de retrait ont aussi leur propre journal de soumission.
+
+La v2 fonctionne en lecture périodique côté partenaire. Les webhooks sortants ne sont pas inclus ; le partenaire peut interroger GET /submissions avec un curseur et le filtre d’état.
+
+## 9. Endpoints disponibles
+
+Tous les chemins sont relatifs à https://xera1.xyz/api/v1. Sauf /health, /openapi.json et /brand, ils exigent Authorization: Bearer <clé>.
+
+| Méthode | Chemin | Portée | Description |
+| --- | --- | --- | --- |
+| GET | /health | aucune | Contrôle de vie du processus. |
+| GET | /openapi.json | aucune | Contrat machine OpenAPI 3.1. |
+| GET | /brand | aucune | Nom, logo et règles d’attribution XERA1. |
+| GET | /projects | projects:read | Projets partagés, sans détails éditoriaux. |
+| GET | /submissions | submissions:read | Soumissions, états, réponses et pagination. |
+| GET | /submissions/{id} | submissions:read | Détail d’une transmission du partenaire authentifié. |
+| GET | /submissions/{id}/events | submissions:events:read | Journal paginé de la transmission. |
+| PATCH | /submissions/{id} | submissions:review | Enregistrer une décision ou une référence. |
+
+Paramètres GET /projects et GET /submissions :
+
+- limit : entier de 1 à 100, défaut 25 ;
+- cursor : valeur opaque renvoyée par la page précédente ;
+- status sur /submissions : submitted, under_review, approved, changes_requested, rejected, published ou withdrawal_requested.
+
+Ne pas fabriquer ou décoder cursor. Quand has_more vaut true, envoyer next_cursor tel quel.
+
+## 10. Workflow et transitions
+
+| État actuel | États suivants autorisés |
+| --- | --- |
+| submitted | under_review, approved, changes_requested, rejected |
+| under_review | approved, changes_requested, rejected |
+| changes_requested | under_review, approved, rejected |
+| approved | published |
+| withdrawal_requested | withdrawn |
+| published, rejected, withdrawn | aucun changement partenaire |
+
+Un PATCH invalide renvoie HTTP 409 avec INVALID_STATUS_TRANSITION. Une décision de publication n’altère pas l’état de progression XERA1.
+
+Exemple de PATCH pour signaler le début d’examen :
+
+~~~sh
+curl -X PATCH 'https://xera1.xyz/api/v1/submissions/SUBMISSION_UUID' \
+  -H "Authorization: Bearer $XERA_PARTNER_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"under_review","review_note":"Dossier en cours d’examen."}'
+~~~
+
+## 11. Pagination et exemple d’intégration
+
+Exemple de lecture :
+
+~~~sh
+curl 'https://xera1.xyz/api/v1/submissions?limit=25&status=submitted' \
   -H "Authorization: Bearer $XERA_PARTNER_API_KEY" \
   -H 'Accept: application/json'
-```
+~~~
 
-Exemple Node.js :
+Exemple Node :
 
-```js
+~~~js
 const response = await fetch(
   'https://xera1.xyz/api/v1/submissions?limit=25&status=submitted',
   { headers: { Authorization: `Bearer ${process.env.XERA_PARTNER_API_KEY}` } }
@@ -41,247 +248,56 @@ if (!response.ok) {
 }
 
 const page = await response.json();
-```
+~~~
 
-## Authentification et clés
+Les endpoints de projets et de soumissions sont paginés par date et identifiant. Le journal utilise un curseur numérique. Conserver la valeur de curseur telle que renvoyée par XERA1.
 
-Les fiches partenaires et leurs clés sont gérées dans l’administration XERA1, onglet **API partenaires**. L’identifiant permanent (`integration_slug`) est unique et ne peut pas être changé ou réattribué après création. Chaque fiche définit les permissions maximales, une limite par défaut et un plafond ; une clé ne peut pas dépasser ces règles. Les clés disposent aussi d’une date d’expiration facultative.
-
-Les administrateurs peuvent créer, modifier, activer, suspendre et clôturer une fiche sans modifier le code. La clôture est définitive. Les actions sur les partenaires et les clés apparaissent dans le journal d’administration. La suspension prend effet dès la prochaine requête de la clé.
-
-XERA1 génère un secret aléatoire de haute entropie, n’en conserve que l’empreinte SHA-256 et n’affiche le secret brut qu’à sa création ou à sa rotation. Il ne peut pas être récupéré ensuite.
-
-Le partenaire doit :
-
-- conserver la clé dans un gestionnaire de secrets côté serveur ;
-- utiliser une clé différente par service ;
-- ne jamais placer une clé dans le navigateur, une application mobile, un dépôt source ou des logs ;
-- révoquer immédiatement toute clé exposée et mettre à jour son secret après rotation.
-
-Une clé révoquée ou expirée ne peut plus appeler les endpoints protégés. Les secrets nouvellement créés ou renouvelés reçoivent `Cache-Control: no-store`.
-
-## Permissions
-
-| Permission | Accès |
-| --- | --- |
-| `projects:read` | Lire les informations de projets transmis à cette intégration. Le champ de soumission ne contient que son identifiant. |
-| `submissions:read` | Lire les états éditoriaux, les notes, les références et l’historique des décisions. |
-| `submissions:review` | Faire avancer une soumission dans les transitions éditoriales permises. |
-
-Les permissions sont vérifiées endpoint par endpoint. Les champs éditoriaux sont disponibles sur `/submissions` et ses routes de détail, pas sur `/projects`.
-
-## Format général des réponses
-
-Les endpoints partenaires protégés renvoient du JSON. Les réponses comportent un identifiant `request_id`; le même identifiant est transmis dans l’en-tête `X-Request-ID`. Il peut être communiqué au support XERA1.
-
-Les réponses protégées portent également `Cache-Control: no-store`. Les erreurs utilisent la forme suivante :
-
-```json
-{
-  "error": {
-    "code": "INSUFFICIENT_SCOPE",
-    "message": "Cette clé ne possède pas le droit submissions:read.",
-    "request_id": "REQUEST_UUID",
-    "documentation_url": "https://xera1.xyz/docs/api/partenaires#erreurs"
-  }
-}
-```
-
-Les dates sont au format ISO 8601. Les identifiants des projets et soumissions sont des UUID.
-
-## Référence des endpoints
-
-Les chemins ci-dessous sont relatifs à `https://xera1.xyz/api/v1`.
-
-| Méthode | Chemin | Permission | Description |
-| --- | --- | --- | --- |
-| `GET` | `/health` | Aucune | Vérifie que le processus API répond ; ne teste pas Supabase. |
-| `GET` | `/openapi.json` | Aucune | Renvoie le contrat OpenAPI 3.1. |
-| `GET` | `/projects` | `projects:read` | Liste les projets transmis à l’intégration. |
-| `GET` | `/submissions` | `submissions:read` | Liste les soumissions et leurs états éditoriaux. |
-| `GET` | `/submissions/{id}` | `submissions:read` | Lit une soumission et son projet. |
-| `GET` | `/submissions/{id}/events` | `submissions:read` | Lit le journal paginé des décisions. |
-| `PATCH` | `/submissions/{id}` | `submissions:review` | Enregistre une décision éditoriale. |
-
-### `GET /health`
-
-Endpoint public de contrôle de vie. Réponse :
-
-```json
-{ "ok": true, "api": "XERA1 Partner API", "version": "v1" }
-```
-
-Une réponse positive signifie que le processus API répond ; elle ne garantit pas l’accès à la base de données.
-
-### `GET /openapi.json`
-
-Endpoint public qui renvoie la spécification OpenAPI 3.1 de la v1.
-
-### `GET /projects`
-
-Renvoie les projets explicitement transmis à l’intégration identifiée par la clé. La soumission associée ne contient que son identifiant ; les informations éditoriales nécessitent `submissions:read` sur les routes `/submissions`.
-
-Paramètres de requête :
-
-| Paramètre | Type | Défaut | Description |
-| --- | --- | --- | --- |
-| `limit` | Entier, 1 à 100 | `25` | Nombre maximum d’éléments. |
-| `cursor` | Chaîne opaque | Aucun | Curseur renvoyé par la page précédente. |
-
-Chaque objet contient `submission` et `project`. Le projet comprend son titre, son objectif, sa description, l’état d’avancement XERA1, l’étape, les jalons, la couverture, la date de mise à jour et le nom/avatar public du créateur. Il ne contient pas l’e-mail ni les messages privés.
-
-Exemple de réponse (champs raccourcis) :
-
-```json
-{
-  "data": [{
-    "submission": { "id": "SUBMISSION_UUID" },
-    "project": {
-      "id": "PROJECT_UUID",
-      "title": "Exemple de projet",
-      "goal": "Objectif du projet",
-      "description": "Description publique…",
-      "progress_status": "in_progress",
-      "stage": "prototype",
-      "milestones": [],
-      "cover_url": null,
-      "updated_at": "2026-12-12T10:30:00+00:00",
-      "creator": { "id": "USER_UUID", "name": "Nom public", "avatar": null }
-    }
-  }],
-  "pagination": { "limit": 25, "has_more": false, "next_cursor": null },
-  "request_id": "REQUEST_UUID"
-}
-```
-
-### `GET /submissions`
-
-Renvoie les projets transmis avec leurs informations éditoriales. Paramètres : `limit` (1 à 100, défaut `25`), `cursor` et `status`.
-
-Le filtre `status` accepte `submitted`, `under_review`, `approved`, `changes_requested`, `rejected` ou `published`. Les soumissions retirées ne sont pas incluses dans la liste.
-
-L’objet `submission` contient son identifiant, son état courant, le message facultatif du créateur, la référence externe et les dates de transmission, de revue et de publication. Le journal complet est disponible séparément avec `/submissions/{id}/events`.
-
-### `GET /submissions/{id}`
-
-Renvoie une soumission précise et son projet. La clé doit appartenir à la même intégration que la soumission. La réponse utilise `data.submission` et `data.project`; elle inclut la note de revue actuelle lorsqu’elle existe. Une soumission inconnue ou appartenant à une autre intégration renvoie `404 SUBMISSION_NOT_FOUND`.
-
-### `GET /submissions/{id}/events`
-
-Renvoie le journal chronologique d’une soumission. Paramètres : `limit` (1 à 100, défaut `50`) et `cursor` (identifiant numérique de l’événement précédent). Les événements exposent le type d’acteur, l’état précédent et suivant, la note éventuelle et la date.
-
-Exemple :
-
-```sh
-curl 'https://xera1.xyz/api/v1/submissions/SUBMISSION_UUID/events?limit=50' \
-  -H "Authorization: Bearer $XERA_PARTNER_API_KEY" \
-  -H 'Accept: application/json'
-```
-
-### `PATCH /submissions/{id}`
-
-Enregistre une décision FindInRDC. Le corps JSON exige `status` et accepte `review_note` (2 000 caractères maximum) et `external_reference` (255 caractères maximum).
-
-```sh
-curl -X PATCH 'https://xera1.xyz/api/v1/submissions/SUBMISSION_UUID' \
-  -H "Authorization: Bearer $XERA_PARTNER_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"status":"under_review","review_note":"Dossier en cours d’examen."}'
-```
-
-La réponse `200` contient la soumission mise à jour dans `data` et le `request_id`. La décision et son événement d’audit sont enregistrés dans la même transaction.
-
-## Pagination
-
-Les endpoints `/projects` et `/submissions` utilisent une pagination par curseur, ordonnée par date de transmission et identifiant. Cette combinaison évite de sauter des résultats ayant la même date.
-
-1. Appelez la route avec `limit` (par exemple `25`).
-2. Si `pagination.has_more` vaut `true`, récupérez `pagination.next_cursor`.
-3. Renvoyez cette valeur dans `cursor` à l’appel suivant. Ne la décodez pas et ne la construisez pas vous-même.
-
-```sh
-curl 'https://xera1.xyz/api/v1/submissions?limit=25&cursor=CURSEUR_RENVOYE' \
-  -H "Authorization: Bearer $XERA_PARTNER_API_KEY"
-```
-
-La pagination des événements est chronologique et utilise un curseur numérique propre au journal.
-
-## Workflow éditorial
-
-Le statut éditorial FindInRDC et la progression XERA1 sont indépendants. L’API partenaire ne peut pas modifier les preuves, les jalons ni la progression du projet.
-
-| État | Signification |
-| --- | --- |
-| `submitted` | Le créateur a transmis le projet. |
-| `under_review` | FindInRDC examine la soumission. |
-| `changes_requested` | FindInRDC demande des modifications. Le créateur peut transmettre de nouveau le projet. |
-| `approved` | FindInRDC accepte le projet pour publication. |
-| `published` | FindInRDC indique que le projet est publié. État terminal. |
-| `rejected` | FindInRDC refuse la soumission. Le créateur peut la transmettre de nouveau. |
-| `withdrawn` | Le créateur a retiré la soumission avant publication. |
-
-Transitions appliquées par `PATCH` :
-
-| État actuel | États suivants autorisés |
-| --- | --- |
-| `submitted` | `under_review`, `approved`, `changes_requested`, `rejected` |
-| `under_review` | `approved`, `changes_requested`, `rejected` |
-| `changes_requested` | `under_review`, `approved`, `rejected` |
-| `approved` | `published` |
-| `published` | Aucun ; état terminal. |
-| `rejected`, `withdrawn` | Aucune transition partenaire ; le créateur peut transmettre le projet de nouveau. |
-
-Une transition interdite renvoie `409 INVALID_STATUS_TRANSITION`.
-
-## Routes de transmission utilisées par le client XERA1
-
-Ces routes sont réservées à l’application XERA1. Elles utilisent la session Bearer du membre, et non une clé partenaire.
-
-| Méthode | Chemin | Fonction |
-| --- | --- | --- |
-| `GET` | `/api/partner-submissions/{project_id}` | Lire l’état FindInRDC d’un projet personnel appartenant au membre. |
-| `POST` | `/api/partner-submissions` | Transmettre un projet personnel actif avec une note facultative. |
-| `POST` | `/api/partner-submissions/{project_id}/withdraw` | Retirer la soumission avant publication. |
-
-Corps de `POST /api/partner-submissions` : `{ "project_id": "PROJECT_UUID", "note": "Message facultatif" }`. Le serveur vérifie l’identité du membre et la propriété du projet. Les soumissions sont écrites avec leur événement d’audit de façon atomique.
-
-## Limites de requêtes
-
-La limite est configurable par clé, entre 1 et 600 requêtes par minute. Le serveur utilise une fenêtre fixe d’une minute dans Supabase.
-
-Les réponses protégées incluent :
-
-| En-tête | Signification |
-| --- | --- |
-| `X-RateLimit-Limit` | Limite configurée par minute. |
-| `X-RateLimit-Remaining` | Requêtes restantes dans la fenêtre courante. |
-| `X-RateLimit-Reset` | Horodatage Unix (secondes) du prochain renouvellement. |
-| `Retry-After` | Délai en secondes à respecter après un `429`. |
-
-## Erreurs et reprise
+## 12. Erreurs
 
 | HTTP | Code courant | Action |
 | --- | --- | --- |
-| `400` | `INVALID_STATUS`, `INVALID_CURSOR`, `INVALID_REVIEW`, `STATUS_FILTER_UNSUPPORTED` | Corriger les paramètres ou le corps. |
-| `401` | `API_KEY_INVALID`, `API_KEY_EXPIRED` | Vérifier la clé et son expiration. |
-| `403` | `INSUFFICIENT_SCOPE`, `API_KEY_ENVIRONMENT`, `API_PARTNER_INACTIVE`, `API_KEY_POLICY` | Vérifier les permissions et le statut du partenaire. |
-| `404` | `SUBMISSION_NOT_FOUND` | Vérifier l’identifiant et l’intégration. |
-| `409` | `INVALID_STATUS_TRANSITION` | Relire l’état courant et appliquer une transition permise. |
-| `429` | `RATE_LIMIT_EXCEEDED` | Attendre `Retry-After`. |
-| `503` | `API_UNAVAILABLE`, `DATA_UNAVAILABLE`, `EVENTS_UNAVAILABLE` | Réessayer avec un délai progressif et conserver le `request_id`. |
+| 400 | INVALID_CURSOR, INVALID_REVIEW | Corriger la requête ou le corps JSON. |
+| 401 | API_KEY_INVALID, API_KEY_EXPIRED | Vérifier le gestionnaire de secrets et l’expiration. |
+| 403 | INSUFFICIENT_SCOPE, API_PARTNER_INACTIVE | Demander au contact XERA1 de vérifier la fiche et les portées. |
+| 404 | SUBMISSION_NOT_FOUND | Vérifier l’identifiant et l’intégration de la clé. |
+| 409 | INVALID_STATUS_TRANSITION | Recharger l’état avant de réessayer. |
+| 429 | RATE_LIMIT_EXCEEDED | Respecter Retry-After. |
+| 503 | DATA_UNAVAILABLE | Réessayer avec temporisation et journaliser request_id. |
 
-Les endpoints partenaires ne définissent pas de clé d’idempotence. Si une requête `PATCH` expire côté réseau, consultez l’état et le journal avant de la renvoyer.
+Les erreurs protégées incluent un code stable, un message lisible, un identifiant de requête et un lien vers la documentation.
 
-## Données, paiements et fonctionnalités hors périmètre
+## 13. Onboarding recommandé
 
-Les informations transmises sont les données publiques du projet prévues dans l’écran de consentement, ainsi que le message facultatif du créateur. L’API n’expose ni e-mail, ni messages privés, ni identifiants de paiement, ni identité des donateurs.
+### Avant l’accès
 
-La v1 ne fournit pas de webhooks, de bac à sable, d’endpoint de don, de solde de collecte ou de paiement de donateur. Les transactions de soutien actuelles sont rattachées à un créateur et ne constituent pas une cagnotte affectée à un projet.
+1. Identifier le nom légal et technique de l’entreprise, un contact responsable et les domaines officiels.
+2. Décrire précisément ce que le partenaire veut faire des projets reçus.
+3. Publier sa politique de confidentialité et confirmer ses délais de conservation, sa sécurité et son contact de suppression.
+4. Valider ensemble les champs, l’affichage du logo XERA1, les états éditoriaux, le processus d’effacement et la personne autorisée à utiliser chaque clé.
+5. Créer la fiche en attente et activer uniquement les portées nécessaires.
 
-Les migrations Supabase CLI sont conservées dans `supabase/migrations/` et doivent être appliquées dans l’ordre des versions. Les trois migrations du service partenaire ont été appliquées sur le projet XERA de production le 13 décembre 2026. Les premières associent les clés existantes à leurs fiches sans perdre leur fonctionnement ; la troisième crée la fiche FindInRDC en attente et bloque les transmissions jusqu’à validation et activation.
+### Pendant l’intégration
 
-La fiche FindInRDC est ajoutée en attente si elle n’existe pas. Les nouvelles transmissions de projets restent fermées jusqu’à ce que le contrat soit validé et qu’un administrateur active explicitement la fiche. Cette activation est également vérifiée dans la transaction SQL de création de soumission.
+6. Créer une clé test limitée aux routes et portées requises.
+7. Tester les erreurs, la pagination, les permissions, les changements d’état et le scénario de retrait.
+8. Garder les journaux sans secret ni données personnelles inutiles.
+9. Confirmer que l’application partenaire stocke la clé uniquement côté serveur.
 
-Les codes de réduction partenaires existants s’appliquent au parcours d’abonnement XERA1. Ils ne sont pas envoyés par cette API.
+### Passage en production
 
-Avant de remettre une clé de production à FindInRDC, les deux équipes doivent valider les champs transmis, les transitions éditoriales, le format des références externes et le futur parcours des dons.
+10. Faire valider l’accord de partage et le rendu de la provenance XERA1.
+11. Activer la fiche et créer une clé live dédiée.
+12. Remettre le secret via un gestionnaire ou un canal sécurisé convenu, jamais par dépôt Git ou messagerie non sécurisée.
+13. Vérifier la première transmission volontaire avec son propriétaire et documenter le plan de rotation.
+
+## 14. Points encore à décider avec chaque partenaire
+
+- Accord de traitement et rôles de chaque équipe en matière de données ;
+- durée de conservation, sauvegardes et délai après demande de retrait ;
+- critères de sélection et champs supplémentaires réellement nécessaires ;
+- emplacement et format de la provenance XERA1 sur le site partenaire ;
+- URL externe ou identifiant stable après publication ;
+- fréquence d’interrogation et besoin éventuel de webhooks ;
+- collecte de dons, encaissement, remboursements et attribution des fonds.
+
+La v2 ne fournit pas de collecte de dons, de traitement de paiement, ni de webhooks. Le code de réduction d’un abonnement XERA1 est indépendant de l’API partenaire et d’un éventuel financement de projet.
