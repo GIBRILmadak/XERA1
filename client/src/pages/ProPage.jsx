@@ -6,6 +6,7 @@ import ArcCard from '../components/ArcCard';
 import MentionField from '../components/MentionField';
 import MediaPicker from '../components/MediaPicker';
 import { Avatar, Badge, Button, CardSkeleton, EmptyState, Sheet, UserName } from '../components/ui';
+import C2PABadge from '../components/C2PABadge';
 import { useBadgeSets } from '../components/Badges';
 import LinkifiedText from '../components/LinkifiedText';
 import { useAuth } from '../contexts/AuthContext';
@@ -34,6 +35,30 @@ import {
 
 function PostCard({ post }) {
   const event = post.metadata?.sub_type === 'event';
+  const c2pa =
+    post.metadata?.c2pa ||
+    post.metadata?.C2PA ||
+    post.metadata?.c2pa_metadata ||
+    post.metadata?.c2paMetadata ||
+    post.metadata?.provenance;
+  const hasC2PAData = Boolean(
+    c2pa?.hasC2PA ||
+    c2pa?.provenance ||
+    c2pa?.source ||
+    c2pa?.raw ||
+    c2pa?.manifest_store ||
+    c2pa?.manifests,
+  );
+  const aiGenerated = Boolean(
+    post.metadata?.is_ai ||
+    post.metadata?.isAI ||
+    post.metadata?.ai_generated ||
+    post.metadata?.aiGenerated ||
+    c2pa?.isAI ||
+    c2pa?.is_ai ||
+    c2pa?.ai_generated ||
+    c2pa?.aiGenerated,
+  );
   return (
     <article className="card page-post">
       {post.media_url && <img src={post.media_url} alt="" loading="lazy" />}
@@ -42,7 +67,11 @@ function PostCard({ post }) {
           <Badge tone={event ? 'gold' : 'violet'} icon={event ? 'event' : 'campaign'}>
             {event ? 'Événement' : 'Actualité'}
           </Badge>
-          {post.metadata?.c2pa?.isAI === true && <Badge tone="violet">IA</Badge>}
+          {hasC2PAData ? (
+            <C2PABadge value={c2pa} />
+          ) : aiGenerated ? (
+            <Badge tone="violet">IA</Badge>
+          ) : null}
         </div>
         <h3><LinkifiedText>{post.title}</LinkifiedText></h3>
         {event && (post.metadata?.event_date || post.metadata?.location) && (

@@ -13,6 +13,7 @@ import { SUPER_ADMIN_ID, canReceiveSupport } from '../services/badges';
 import { openSupport } from '../services/payments';
 import { setTraceValidation } from '../services/pages';
 import { useMyPages } from '../hooks/useMyPages';
+import C2PABadge from './C2PABadge';
 import MediaViewer from './MediaViewer';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
@@ -234,7 +235,14 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         ...collaborators.filter((member) => member.id !== arc?.user_id),
       ]
     : [];
-  const c2paMetadata = content.metadata?.c2pa || content.metadata?.C2PA;
+  const c2paMetadata =
+    content.metadata?.c2pa ||
+    content.metadata?.C2PA ||
+    content.metadata?.c2pa_metadata ||
+    content.metadata?.c2paMetadata ||
+    content.metadata?.provenance ||
+    content.c2pa_metadata ||
+    content.c2paMetadata;
   const aiGenerated = Boolean(
     content.metadata?.is_ai === true ||
     content.metadata?.isAI === true ||
@@ -243,11 +251,13 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     c2paMetadata?.isAI === true ||
     c2paMetadata?.is_ai === true,
   );
-  const hasAiBadge = Boolean(
-    aiGenerated ||
+  const hasC2PAData = Boolean(
     c2paMetadata?.hasC2PA ||
     c2paMetadata?.provenance ||
-    c2paMetadata?.source,
+    c2paMetadata?.source ||
+    c2paMetadata?.raw ||
+    c2paMetadata?.manifest_store ||
+    c2paMetadata?.manifests,
   );
   const cardRef = useRef();
   const url = `${PUBLIC_SITE}/share/${content.id}`;
@@ -506,7 +516,11 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
             <Badge tone="success" icon="handshake">Collaboration</Badge>
           </div>
         )}
-        {hasAiBadge && <Badge tone="violet">IA</Badge>}
+        {hasC2PAData ? (
+          <C2PABadge value={c2paMetadata} />
+        ) : aiGenerated ? (
+          <Badge tone="violet">IA</Badge>
+        ) : null}
       </div>
 
       <div className="post-body">

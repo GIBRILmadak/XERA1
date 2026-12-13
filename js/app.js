@@ -1336,16 +1336,24 @@ function getProjectC2PAState(project) {
     };
 }
 
+function encodeC2PAModalPayload(payload) {
+    return encodeURIComponent(JSON.stringify(payload)).replace(
+        /[!'()*]/g,
+        (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+}
+
 function renderProjectBadgeHtml(project) {
     const state = getProjectC2PAState(project);
     if (!state.isAI) return "";
+    const payload = encodeC2PAModalPayload(state);
 
     return `
         <button
             type="button"
             class="c2pa-badge c2pa-badge--profile"
             title="Contenu certifié C2PA / AI"
-            onclick="event.stopPropagation(); if (window.openC2PAModal) { window.openC2PAModal({ isAI: true, provenance: ${JSON.stringify(state.provenance || null)}, source: ${JSON.stringify(state.source || null)} }); }"
+            onclick="event.stopPropagation(); if (window.openC2PAModalEncoded) { window.openC2PAModalEncoded('${payload}'); }"
             aria-label="Afficher les détails C2PA"
         >
             AI
@@ -1584,13 +1592,14 @@ function renderProfileTimeline(userId, viewerId = "user-1") {
                         !!projectMetadata.ai_generated ||
                         !!projectMetadata.aiGenerated ||
                         !!projectC2PA?.isAI;
-                    const payload = JSON.stringify({
+                    const payload = encodeC2PAModalPayload({
                         isAI: isAiProject,
                         provenance: projectC2PA?.provenance || null,
                         source: projectC2PA?.source || null,
+                        raw: projectC2PA,
                     });
                     const projectBadge = isAiProject
-                        ? `<div style="position: relative;"><button type="button" class="c2pa-badge c2pa-badge--profile" title="Contenu certifié C2PA / AI" onclick='event.stopPropagation(); const payload = ${payload}; if (window.openC2PAModal) { window.openC2PAModal(payload); }'>AI</button></div>`
+                        ? `<div style="position: relative;"><button type="button" class="c2pa-badge c2pa-badge--profile" title="Afficher les informations C2PA" onclick="event.stopPropagation(); if (window.openC2PAModalEncoded) { window.openC2PAModalEncoded('${payload}'); }">IA</button></div>`
                         : "";
                     return `
                 <div class="project-card" style="position: relative;">

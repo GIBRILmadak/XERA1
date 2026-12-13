@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Icon from './Icon';
 import { Sheet } from './ui';
+import { normalizeC2PAInspectionResult } from '../services/c2pa';
 
 function signatureLabel(status) {
   if (status === 'valid') return 'Manifeste C2PA validé';
@@ -10,13 +11,22 @@ function signatureLabel(status) {
 
 export default function C2PABadge({ value }) {
   const [open, setOpen] = useState(false);
-  if (!value?.hasC2PA && !value?.provenance && !value?.source) return null;
+  const details = normalizeC2PAInspectionResult(value);
+  if (!details?.hasC2PA && !details?.provenance && !details?.source) return null;
 
-  const status = value.validation?.status || 'unknown';
+  const status = details.validation?.status || 'unknown';
   const validationItems = [
-    ...(value.validation?.failures || []).map((item) => ({ ...item, kind: 'failure' })),
-    ...(value.validation?.informational || []).map((item) => ({ ...item, kind: 'information' })),
+    ...(details.validation?.failures || []).map((item) => ({ ...item, kind: 'failure' })),
+    ...(details.validation?.informational || []).map((item) => ({ ...item, kind: 'information' })),
+    ...(details.validation?.successes || []).map((item) => ({ ...item, kind: 'success' })),
   ];
+  let rawManifest = '';
+  try {
+    rawManifest = JSON.stringify(details.raw || value, null, 2);
+  } catch {
+    rawManifest = '';
+  }
+  const badgeLabel = details.isAI ? 'IA' : 'C2PA';
 
   return (
     <>
@@ -27,10 +37,11 @@ export default function C2PABadge({ value }) {
           event.stopPropagation();
           setOpen(true);
         }}
-        aria-label="Afficher les détails des Content Credentials C2PA"
+        title="Afficher les informations C2PA du média"
+        aria-label={`Afficher les informations C2PA du média${details.isAI ? ' généré par IA' : ''}`}
       >
         <Icon name={status === 'valid' ? 'verified_user' : 'policy'} size={15} />
-        {status === 'valid' ? 'C2PA validé' : status === 'invalid' ? 'C2PA en échec' : 'C2PA détecté'}
+        {badgeLabel}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Content Credentials C2PA">
         <div className="c2pa-details">
@@ -41,10 +52,30 @@ export default function C2PABadge({ value }) {
           <p className="c2pa-note">
             La validation contrôle le manifeste et ses empreintes. Elle ne certifie pas à elle seule l’identité réelle de l’émetteur ni la véracité du contenu.
           </p>
-          {value.isAI && <p className="c2pa-ai">Le manifeste indique une origine liée à l’IA.</p>}
-          {value.provenance?.tool && <p><strong>Outil :</strong> {value.provenance.tool}</p>}
-          {value.provenance?.issuer && <p><strong>Émetteur :</strong> {value.provenance.issuer}</p>}
-          {value.provenance?.createdAt && <p><strong>Date déclarée :</strong> {value.provenance.createdAt}</p>}
+          {details.isAI && <p className="c2pa-ai">Le manifeste indique une origine liée à l’IA.</p>}
+          {details.provenance?.tool && <p><strong>Outil :</strong> {details.provenance.tool}</p>}
+          {details.provenance?.issuer && <p><strong>Émetteur :</strong> {details.provenance.issuer}</p>}
+          {details.provenance?.createdAt && <p><strong>Date déclarée :</strong> {details.provenance.createdAt}</p>}
+          {details.provenance?.model && <p><strong>Version du modèle :</strong> {details.provenance.model}</p>}
+          {details.source?.vendor && <p><strong>Éditeur :</strong> {details.source.vendor}</p>}
+          {details.source?.format && <p><strong>Format :</strong> {details.source.format}</p>}
+          {details.source?.manifestId && <p><strong>Identifiant du manifeste :</strong> {details.source.manifestId}</p>}
+          {Array.isArray(details.provenance?.actionHistory) && details.provenance.actionHistory.length > 0 && (
+            <section className="c2pa-history">
+              <h4>Actions du manifeste</h4>
+              <ul className="c2pa-validation-list">
+                {details.provenance.actionHistory.map((action, index) => (
+                  <li key={`${action.action || 'action'}-${index}`}>
+                    <strong>{action.action || 'Action'}</strong>
+                    {action.digitalSourceType && <span>Source : {action.digitalSourceType}</span>}
+                    {action.when && <span>Date : {action.when}</span>}
+                    {action.description && <span>{action.description}</span>}
+                    {action.softwareAgent && <span>Outil : {typeof action.softwareAgent === 'string' ? action.softwareAgent : JSON.stringify(action.softwareAgent)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {validationItems.length > 0 && (
             <ul className="c2pa-validation-list">
               {validationItems.map((item, index) => (
@@ -54,6 +85,12 @@ export default function C2PABadge({ value }) {
                 </li>
               ))}
             </ul>
+          )}
+          {rawManifest && (
+            <details className="c2pa-manifest">
+              <summary>Afficher le rapport C2PA complet</summary>
+              <pre>{rawManifest}</pre>
+            </details>
           )}
           {status === 'unknown' && (
             <p className="c2pa-note">Le manifeste existe, mais aucun résultat explicite de validation de signature n’est disponible.</p>

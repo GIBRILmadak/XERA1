@@ -5210,6 +5210,7 @@ function getContentC2PAState(content) {
         isAI: !!rawAI || !!normalized.isAI,
         provenance: normalized.provenance || null,
         source: normalized.source || null,
+        validation: normalized.validation || null,
         raw: normalized.raw || c2paPayload || null,
     };
 }
@@ -5218,7 +5219,10 @@ function renderC2PABadgeHtml(placement = "feed-card", content = null) {
     const state = getContentC2PAState(content);
     if (!state.isAI) return "";
 
-    const safePayload = JSON.stringify(state).replace(/'/g, "&#39;");
+    const safePayload = encodeURIComponent(JSON.stringify(state)).replace(
+        /[!'()*]/g,
+        (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
     const placementClass =
         {
             "feed-card": "c2pa-badge--feed",
@@ -5231,7 +5235,7 @@ function renderC2PABadgeHtml(placement = "feed-card", content = null) {
             type="button"
             class="c2pa-badge ${placementClass}"
             title="Contenu généré par IA · détails C2PA"
-            onclick="event.stopPropagation(); window.openC2PAModal(${safePayload});"
+            onclick="event.stopPropagation(); window.openC2PAModalEncoded('${safePayload}');"
             aria-label="Afficher les détails de l’origine IA (C2PA)"
         >
             IA
@@ -5288,6 +5292,12 @@ window.openC2PAModal = function (payload) {
             : { isAI: false, provenance: null, source: null };
     const provenance = state.provenance || {};
     const source = state.source || {};
+    let rawManifest = "";
+    try {
+        rawManifest = state.raw ? JSON.stringify(state.raw, null, 2) : "";
+    } catch (error) {
+        rawManifest = "";
+    }
     const history =
         Array.isArray(provenance.actionHistory) &&
         provenance.actionHistory.length > 0
@@ -5310,16 +5320,28 @@ window.openC2PAModal = function (payload) {
                 <div><dt>Outil / API</dt><dd>${escapeHtml(provenance.tool || provenance.api || source.claimGenerator || "Non disponible")}</dd></div>
                 <div><dt>Date</dt><dd>${escapeHtml(provenance.createdAt || "Non disponible")}</dd></div>
                 <div><dt>Modèle</dt><dd>${escapeHtml(provenance.model || "Non disponible")}</dd></div>
+                <div><dt>Éditeur</dt><dd>${escapeHtml(source.vendor || "Non disponible")}</dd></div>
+                <div><dt>Format</dt><dd>${escapeHtml(source.format || "Non disponible")}</dd></div>
+                <div><dt>Identifiant du manifeste</dt><dd>${escapeHtml(source.manifestId || source.activeManifestId || "Non disponible")}</dd></div>
             </dl>
             <div class="xera-c2pa-modal__history">
                 <h4>Historique</h4>
                 <ul>${history}</ul>
             </div>
+            ${rawManifest ? `<details class="xera-c2pa-modal__raw"><summary>Afficher le rapport C2PA complet</summary><pre>${escapeHtml(rawManifest)}</pre></details>` : ""}
         </div>
     `;
 
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
+};
+
+window.openC2PAModalEncoded = function (encodedPayload) {
+    try {
+        window.openC2PAModal(JSON.parse(decodeURIComponent(encodedPayload)));
+    } catch (error) {
+        window.openC2PAModal({ isAI: false, provenance: null, source: null, raw: null });
+    }
 };
 
 window.closeC2PAModal = function () {
@@ -5466,6 +5488,20 @@ if (
         }
         .xera-c2pa-modal__history li {
             margin-bottom: 0.35rem;
+        }
+        .xera-c2pa-modal__raw { margin-top: 1rem; }
+        .xera-c2pa-modal__raw summary { cursor: pointer; font-weight: 700; }
+        .xera-c2pa-modal__raw pre {
+            max-height: 45vh;
+            overflow: auto;
+            padding: .7rem;
+            border: 1px solid rgba(148,163,184,.2);
+            border-radius: 10px;
+            background: rgba(0,0,0,.22);
+            color: rgba(248,250,252,.82);
+            font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
         }
     `;
     document.head.appendChild(c2paStyles);

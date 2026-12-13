@@ -28,6 +28,38 @@ function validationDetails(items) {
 }
 
 export function normalizeC2PAInspectionResult(report) {
+  if (
+    report &&
+    typeof report === 'object' &&
+    !report.manifest_store &&
+    !report.manifests &&
+    (report.hasC2PA !== undefined || report.provenance || report.source)
+  ) {
+    const storedReport = report.raw || report.manifest_store || {};
+    const storedManifestStore = storedReport.manifest_store || storedReport;
+    const storedValidation =
+      storedManifestStore.validation_results?.activeManifest ||
+      storedReport.validation_results?.activeManifest ||
+      {};
+    const storedFailures = validationDetails(storedValidation.failure);
+    const storedInformation = validationDetails(storedValidation.informational);
+    const storedSuccesses = validationDetails(storedValidation.success);
+    const signatureValidated = storedSuccesses.some(
+      (item) => item.code.toLowerCase() === 'claimsignature.validated',
+    );
+    return {
+      ...report,
+      hasC2PA: report.hasC2PA ?? Boolean(report.provenance || report.source),
+      validation: report.validation || {
+        status: storedFailures.length > 0 ? 'invalid' : signatureValidated ? 'valid' : 'unknown',
+        failures: storedFailures,
+        informational: storedInformation,
+        successes: storedSuccesses,
+      },
+      raw: report.raw || null,
+    };
+  }
+
   const manifestStore = report?.manifest_store || report || {};
   const activeManifestId =
     manifestStore.active_manifest || Object.keys(manifestStore.manifests || {})[0] || null;
@@ -82,6 +114,7 @@ export function normalizeC2PAInspectionResult(report) {
       provenance: null,
       source: null,
       validation: { status: 'unknown', failures: [], informational: [], successes: [] },
+      raw: report || null,
     };
   }
 
@@ -104,6 +137,7 @@ export function normalizeC2PAInspectionResult(report) {
       claimGenerator,
     },
     validation: { status, failures, informational, successes },
+    raw: report || manifestStore,
   };
 }
 

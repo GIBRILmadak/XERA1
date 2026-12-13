@@ -267,7 +267,25 @@
 .c2pa-validation-list { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
 .c2pa-validation-list li { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .c2pa-validation-list .is-failure { color: var(--failure); }
+.c2pa-validation-list .is-success { color: var(--success); }
 .c2pa-validation-list span { color: var(--text-3); }
+.c2pa-history,
+.c2pa-manifest { display: grid; gap: 7px; }
+.c2pa-history h4 { margin: 0; font-size: 12px; }
+.c2pa-manifest summary { color: var(--text-2); cursor: pointer; font-weight: 650; }
+.c2pa-manifest pre {
+  max-height: 45vh;
+  margin: 0;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .c2pa-warning { margin: 0; }
 .post-collaboration {
   display: inline-flex;
