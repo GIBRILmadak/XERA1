@@ -35,7 +35,7 @@ function unwrap({ data, error }) {
 
 // ---------------------------------------------------------------- Fil
 
-export async function fetchFeed({ filter = 'all', limit = 24, userIds, before, ids, since, order = 'recent', tags, arcIds } = {}) {
+export async function fetchFeed({ filter = 'all', limit = 24, userIds, pageIds, before, ids, since, order = 'recent', tags, arcIds } = {}) {
   if (DEMO) {
     await wait();
     return filter === 'all' ? demoContent : demoContent.filter((c) => c.state === filter);
@@ -51,6 +51,7 @@ export async function fetchFeed({ filter = 'all', limit = 24, userIds, before, i
   if (filter === 'video') query = query.eq('type', 'video');
   if (filter === 'media') query = query.in('type', ['image', 'video']);
   if (userIds?.length) query = query.in('user_id', userIds);
+  if (pageIds?.length) query = query.in('page_id', pageIds.slice(0, 20));
   if (ids?.length) query = query.in('id', ids);
   if (tags?.length) query = query.overlaps('tags', tags.slice(0, 10));
   if (arcIds?.length) query = query.in('arc_id', arcIds.slice(0, 20));

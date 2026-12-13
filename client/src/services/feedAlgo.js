@@ -29,6 +29,7 @@ export const FEED_SIGNAL_WEIGHTS = Object.freeze({
   comment: 5,
   open: 3,
   completion: 2,
+  watch: 1.25,
   view: 2,
   like: 1,
   quick_skip: -2,
@@ -38,7 +39,7 @@ export const FEED_SIGNAL_WEIGHTS = Object.freeze({
 });
 const INVERSE_ACTION = { unlike: 'like', unbookmark: 'bookmark', unfollow: 'follow', unhide_post: 'hide_post', unhide_author: 'hide_author' };
 
-const empty = () => ({ types: {}, states: {}, users: {}, tags: {}, queries: {}, arcs: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0, eventDecayVersion: 2 });
+const empty = () => ({ types: {}, states: {}, users: {}, pages: {}, tags: {}, queries: {}, arcs: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0, eventDecayVersion: 2 });
 const key = (userId) => (userId ? `immersive_prefs_v1:${userId}` : 'immersive_prefs_v1:guest');
 
 function decayMap(map, factor, floor) {
@@ -86,7 +87,7 @@ export function loadPrefs(userId) {
   } catch {
     return empty();
   }
-  for (const name of ['types', 'states', 'users', 'tags', 'queries', 'arcs']) {
+  for (const name of ['types', 'states', 'users', 'pages', 'tags', 'queries', 'arcs']) {
     const source = prefs[name] && typeof prefs[name] === 'object' && !Array.isArray(prefs[name]) ? prefs[name] : {};
     prefs[name] = Object.fromEntries(Object.entries(source).filter(([, value]) =>
       (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)),
@@ -147,6 +148,7 @@ function interactionDimensions(content) {
     type: content?.type || null,
     state: content?.state || null,
     user: content?.user_id || null,
+    page: content?.page_id || content?.arcs?.page_id || null,
     arc: content?.arc_id || null,
     content: content?.id || null,
     tags: [...new Set((Array.isArray(content?.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20),
@@ -158,6 +160,7 @@ function applyContribution(prefs, event, direction) {
   bump(prefs.types, event.dimensions.type, amount);
   bump(prefs.states, event.dimensions.state, amount * 0.7);
   bump(prefs.users, event.dimensions.user, amount);
+  bump(prefs.pages, event.dimensions.page, amount);
   bump(prefs.arcs, event.dimensions.arc, amount);
   event.dimensions.tags.forEach((tag) => bump(prefs.tags, tag, amount));
 }
@@ -201,6 +204,7 @@ export function recordInteraction(userId, content, action, { eventId, reverseEve
   prefs.lastInteractionTime = now;
   prefs.tags = prune(prefs.tags, 200);
   prefs.users = prune(prefs.users, 200);
+  prefs.pages = prune(prefs.pages, 200);
   prefs.arcs = prune(prefs.arcs, 100);
   prefs.states = prune(prefs.states, 50);
   prefs.types = prune(prefs.types, 30);
@@ -244,7 +248,12 @@ export function getFeedInterestSeeds(userId, { tags = 10, arcs = 8 } = {}) {
     .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
     .slice(0, arcs)
     .map(([id]) => id);
-  return { tags: topTags, arcIds: topArcs };
+  const pageIds = Object.entries(prefs.pages || {})
+    .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
+    .slice(0, 8)
+    .map(([id]) => id);
+  return { tags: topTags, arcIds: topArcs, pageIds };
 }
 
 /** Merge candidate sources once, preserving source priority and a hard bound. */
@@ -326,17 +335,30 @@ function roleAffinity(content, role) {
   return 0.5;
 }
 
-function affinityScore(content, prefs, followedIds, role, coldStart) {
+function contentPageId(content) {
+  return content?.page_id || content?.arcs?.page_id || null;
+}
+
+function affinityScore(content, prefs, followedIds, followedPageIds, role, coldStart) {
   const tags = [...new Set((Array.isArray(content.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20);
   const tagValues = tags.map((tag) => normalizedPreference((Number(prefs.tags[tag]) || 0) + (Number(prefs.queries[tag]) || 0), 12));
   const text = `${String(content.title || '')} ${String(content.description || '')}`.toLowerCase().slice(0, 8000);
-  const queryEntries = Object.entries(prefs.queries || {}).slice(0, 20);
+  const queryEntries = Object.entries(prefs.queries || {})
+    .filter(([, value]) => Number.isFinite(Number(value)) && Number(value) !== 0)
+    .sort((a, b) => Math.abs(Number(b[1])) - Math.abs(Number(a[1])) || a[0].localeCompare(b[0]))
+    .slice(0, 20);
   const queryValues = queryEntries.filter(([term]) => term.length >= 3 && (text.includes(term) || tags.includes(term))).map(([, value]) => normalizedPreference(value, 12));
   const followed = Boolean(content.user_id && followedIds?.has?.(content.user_id));
+  const pageId = contentPageId(content);
+  const isPagePost = content.author_type === 'PAGE_PRO' || Boolean(pageId);
+  const followedPage = Boolean(pageId && followedPageIds?.has?.(pageId));
+  const pagePreference = pageId ? normalizedPreference(prefs.pages[pageId], 16) : 0.5;
+  const pageAffinity = pageId ? 0.7 * pagePreference + 0.3 * (followedPage ? 1 : 0.5) : 0.5;
   const affinity = [
-    [normalizedPreference(prefs.types[content.type], 12), 0.12],
-    [normalizedPreference(prefs.states[content.state], 12), 0.10],
-    [normalizedPreference(prefs.users[content.user_id], 16), coldStart ? 0.08 : 0.18],
+    [normalizedPreference(prefs.types[content.type], 12), 0.10],
+    [normalizedPreference(prefs.states[content.state], 12), 0.08],
+    [normalizedPreference(prefs.users[content.user_id], 16), coldStart ? 0.08 : isPagePost ? 0.12 : 0.18],
+    [pageAffinity, isPagePost ? 0.18 : 0.04],
     [tagValues.length ? tagValues.reduce((a, b) => a + b, 0) / tagValues.length : 0.5, 0.20],
     [normalizedPreference(prefs.arcs[content.arc_id], 12), 0.12],
     [queryValues.length ? queryValues.reduce((a, b) => a + b, 0) / queryValues.length : 0.5, coldStart ? 0.08 : 0.10],
@@ -344,7 +366,13 @@ function affinityScore(content, prefs, followedIds, role, coldStart) {
     [roleAffinity(content, role), 0.05],
   ];
   const totalWeight = affinity.reduce((sum, [, weight]) => sum + weight, 0);
-  return clamp(affinity.reduce((sum, [value, weight]) => sum + value * weight, 0) / totalWeight);
+  return {
+    value: clamp(affinity.reduce((sum, [value, weight]) => sum + value * weight, 0) / totalWeight),
+    pageAffinity,
+    followedPage,
+    followedUser: followed,
+    matchingTags: tags.filter((tag) => Number(prefs.tags[tag]) > 0).slice(0, 10),
+  };
 }
 
 function regularityScore(content) {
@@ -353,12 +381,13 @@ function regularityScore(content) {
   return clamp((content.arc_id ? 0.35 : 0) + (day > 0 ? Math.min(0.4, Math.log1p(day) / Math.log1p(90) * 0.4) : 0) + momentum * 0.25);
 }
 
-function scoreBreakdown(content, { prefs, followedIds, role, coldStart, now, user, badgeSets }) {
+function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, coldStart, now, user, badgeSets }) {
   const createdAt = Date.parse(content.created_at || '');
   const ageHours = Number.isFinite(createdAt) ? Math.max(0, (now - createdAt) / 3600000) : Infinity;
   const freshness = Number.isFinite(ageHours) ? 0.5 ** (ageHours / FEED_RANKING_CONFIG.freshnessHalfLifeHours) : 0;
   const localSignal = localContentSignal(prefs, content.id, now);
-  const affinity = affinityScore(content, prefs, followedIds, role, coldStart);
+  const affinityDetail = affinityScore(content, prefs, followedIds, followedPageIds, role, coldStart);
+  const affinity = affinityDetail.value;
   const engagement = engagementScore(content, localSignal);
   const quality = proofQuality(content);
   const regularity = regularityScore(content);
@@ -392,7 +421,13 @@ function scoreBreakdown(content, { prefs, followedIds, role, coldStart, now, use
     penalties,
     contributions,
     factors: { seenPenalty, ownPenalty, negativeSignalPenalty },
-    signals: { recentContentInteractionNet: localSignal.net },
+    signals: {
+      recentContentInteractionNet: localSignal.net,
+      pageAffinity: affinityDetail.pageAffinity,
+      followedPage: affinityDetail.followedPage,
+      followedUser: affinityDetail.followedUser,
+      matchingTags: affinityDetail.matchingTags,
+    },
     baseScore,
     fataMultiplier,
     planMultiplier,
@@ -401,13 +436,13 @@ function scoreBreakdown(content, { prefs, followedIds, role, coldStart, now, use
 }
 
 /** Explainable, deterministic ranking for a bounded candidate array. */
-export function rankFeedDetailed(items, { user, followedIds = new Set(), badgeSets, now = Date.now() } = {}) {
+export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), badgeSets, now = Date.now() } = {}) {
   if (!Array.isArray(items) || items.length === 0) return { items: [], details: [] };
   const prefs = loadPrefs(user?.id);
   const role = viewerRole(user);
   const coldStart = prefs.interactionCount < 15;
   const scored = items.filter((content) => content && content.id && content.is_deleted !== true).map((content) => {
-    const detail = scoreBreakdown(content, { prefs, followedIds, role, coldStart, now, user, badgeSets });
+    const detail = scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, coldStart, now, user, badgeSets });
     return { content, detail };
   });
   scored.sort((a, b) => b.detail.finalScore - a.detail.finalScore
@@ -428,6 +463,11 @@ function stableHash(value) {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
+}
+
+function feedAuthorKey(content) {
+  if (content.author_type === 'PAGE_PRO') return content.page_id || content.author_id || content.user_id || `unknown:${content.id}`;
+  return content.user_id || `unknown:${content.id}`;
 }
 
 /** Session-seeded exploration and a strict rolling 2-per-10 author limit. */
@@ -453,8 +493,9 @@ export function distributeFeed(items, details = [], { sessionId = 'cold-start', 
   const exploratoryIds = [];
 
   const canAdd = (entry) => {
-    const authorId = entry.content.user_id || `unknown:${entry.content.id}`;
-    return out.slice(-9).filter((item) => (item.user_id || `unknown:${item.id}`) === authorId).length < 2;
+    const authorId = feedAuthorKey(entry.content);
+    const lookback = FEED_RANKING_CONFIG.authorWindowSize - 1;
+    return out.slice(-lookback).filter((item) => feedAuthorKey(item) === authorId).length < FEED_RANKING_CONFIG.maxPostsPerAuthorWindow;
   };
   const takeBest = (pool, requireVariety = false) => {
     const eligible = pool.filter(canAdd);

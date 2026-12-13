@@ -7,6 +7,7 @@ import { supabase } from './supabase';
 import { USER_BADGE_COLUMNS } from './badges';
 import { DEMO } from './demo';
 import { notifyMentionedContent } from './data';
+import { recordInteraction } from './feedAlgo';
 
 export const CERT_TYPES = [
   ['employee', 'Employé'],
@@ -131,8 +132,12 @@ export async function setPageFollow(pageId, userId, on) {
     const { error } = await supabase.from('page_followers').insert({ page_id: pageId, user_id: userId });
     if (error && error.code !== '23505') throw new Error(error.message);
   } else {
-    await supabase.from('page_followers').delete().eq('page_id', pageId).eq('user_id', userId);
+    const { error } = await supabase.from('page_followers').delete().eq('page_id', pageId).eq('user_id', userId);
+    if (error) throw new Error(error.message);
   }
+  const pageTarget = { id: `page:${pageId}`, page_id: pageId, author_type: 'PAGE_PRO', type: 'page', tags: [] };
+  const eventId = `page-follow:${pageId}`;
+  recordInteraction(userId, pageTarget, on ? 'follow' : 'unfollow', { eventId, reverseEventId: eventId });
 }
 
 // ---------------- Publications de la page (actualités, événements)

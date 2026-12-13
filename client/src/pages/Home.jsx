@@ -183,7 +183,12 @@ function Feed() {
               recordFeedTiming(userId, sessionId, 'candidate_fetch', 'candidate-pool', candidatesStartedAt);
               const follows = candidatePool.followingIds;
               followed.current = follows;
-              const ranked = rankFeedDetailed(visible(candidatePool.items), { user, followedIds: new Set(follows), badgeSets });
+              const ranked = rankFeedDetailed(visible(candidatePool.items), {
+                user,
+                followedIds: new Set(follows),
+                followedPageIds: new Set(candidatePool.followingPageIds || []),
+                badgeSets,
+              });
               if (import.meta.env.DEV && import.meta.env.VITE_FEED_DEBUG === 'true') {
                 globalThis.__XERA1_FEED_SCORE_DETAILS__ = ranked.details;
               }

@@ -39,6 +39,7 @@ function FeedVideo({ src, poster, onOpen, onPlaybackEvent }) {
   const lastTime = useRef(0);
   const completedCycle = useRef(false);
   const cycle = useRef(0);
+  const watchedProgress = useRef(new Set());
   const [muted, setMuted] = useState(true);
   useEffect(() => {
     const v = ref.current;
@@ -73,11 +74,23 @@ function FeedVideo({ src, poster, onOpen, onPlaybackEvent }) {
           if (current + 0.5 < lastTime.current) {
             cycle.current += 1;
             completedCycle.current = false;
+            watchedProgress.current.clear();
             onPlaybackEvent?.('video_replay', { duration_ms: Math.round(duration * 1000), completion_rate: 0, cycle: cycle.current });
           }
-          if (!completedCycle.current && current / duration >= 0.9) {
+          const completionRate = Math.min(1, current / duration);
+          const threshold = [0.25, 0.5, 0.75].find((value) => completionRate >= value && !watchedProgress.current.has(value));
+          if (threshold !== undefined) {
+            watchedProgress.current.add(threshold);
+            onPlaybackEvent?.('video_progress', {
+              duration_ms: Math.round(current * 1000),
+              completion_rate: completionRate,
+              cycle: cycle.current,
+              threshold,
+            });
+          }
+          if (!completedCycle.current && completionRate >= 0.9) {
             completedCycle.current = true;
-            onPlaybackEvent?.('video_completion', { duration_ms: Math.round(current * 1000), completion_rate: Math.min(1, current / duration), cycle: cycle.current });
+            onPlaybackEvent?.('video_completion', { duration_ms: Math.round(current * 1000), completion_rate: completionRate, cycle: cycle.current });
           }
           lastTime.current = current;
         }}
@@ -537,6 +550,12 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
               }}
               onPlaybackEvent={(eventType, metrics) => {
                 if (!user?.id) return;
+                if (eventType === 'video_progress') {
+                  recordInteraction(user.id, content, 'watch', {
+                    eventId: `video-progress:${content.id}:${metrics.cycle}:${metrics.threshold}`,
+                  });
+                  return;
+                }
                 const eventId = getFeedEventId(user.id, feedSessionId, eventType, `${content.id}:${metrics.cycle}`);
                 if (eventType === 'video_completion') recordInteraction(user.id, content, 'completion', { eventId });
                 queueFeedEvent(user.id, {

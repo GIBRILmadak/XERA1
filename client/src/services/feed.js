@@ -24,7 +24,7 @@ export async function fetchFeedPage({ filter = 'all', before, limit = 20, userId
 
 /** Bounded, batched candidate pool for the V2 personalized feed. */
 export async function fetchForYouCandidates({ userId, user } = {}) {
-  if (DEMO) return { items: mergeFeedCandidates([demoContent], 200), followingIds: ['u2', 'u3'] };
+  if (DEMO) return { items: mergeFeedCandidates([demoContent], 200), followingIds: ['u2', 'u3'], followingPageIds: [] };
   const interests = getFeedInterestSeeds(userId);
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const role = getViewerRole(user);
@@ -34,7 +34,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       ? ['cherche_investissement', 'cherche_collab']
       : [];
 
-  const [recentResult, trendResult, topicResult, arcResult, followResult, intentArcResult] = await Promise.allSettled([
+  const [recentResult, trendResult, topicResult, arcResult, followResult, intentArcResult, pageFollowResult] = await Promise.allSettled([
     fetchFeedPage({ limit: 80 }),
     fetchFeed({ order: 'top', since: weekAgo, limit: 35 }),
     interests.tags.length ? fetchFeed({ tags: interests.tags, limit: 30 }) : Promise.resolve([]),
@@ -47,20 +47,28 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       if (error) throw error;
       return (data || []).map((arc) => arc.id).filter(Boolean);
     }) : Promise.resolve([]),
+    userId ? supabase.from('page_followers').select('page_id').eq('user_id', userId).order('page_id', { ascending: true }).limit(200).then(({ data, error }) => {
+      if (error) throw error;
+      return (data || []).map((row) => row.page_id).filter(Boolean);
+    }) : Promise.resolve([]),
   ]);
 
   if (recentResult.status === 'rejected') throw recentResult.reason;
   const followingIds = followResult.status === 'fulfilled' ? followResult.value : [];
+  const followingPageIds = pageFollowResult.status === 'fulfilled' ? [...new Set(pageFollowResult.value)] : [];
   const professionalArcIds = intentArcResult.status === 'fulfilled' ? intentArcResult.value : [];
-  const [followedResult, professionalResult] = await Promise.all([
+  const candidatePageIds = [...new Set([...followingPageIds, ...(interests.pageIds || [])])].slice(0, 20);
+  const [followedContentResults, professionalContentResults, pageContentResults] = await Promise.all([
     followingIds.length ? Promise.allSettled([fetchFeedPage({ userIds: followingIds, limit: 35 })]) : Promise.resolve([]),
     professionalArcIds.length ? Promise.allSettled([fetchFeed({ arcIds: professionalArcIds, limit: 25 })]) : Promise.resolve([]),
+    candidatePageIds.length ? Promise.allSettled([fetchFeed({ pageIds: candidatePageIds, limit: 35 })]) : Promise.resolve([]),
   ]);
-  const optionalResults = [trendResult, topicResult, arcResult, ...followedResult, ...professionalResult];
+  const optionalResults = [trendResult, topicResult, arcResult, ...followedContentResults, ...professionalContentResults, ...pageContentResults];
   const optionalGroups = optionalResults.flatMap((result) => result.status === 'fulfilled' ? [result.value || []] : []);
   return {
     items: mergeFeedCandidates([recentResult.value || [], ...optionalGroups], 200),
     followingIds,
+    followingPageIds,
   };
 }
 

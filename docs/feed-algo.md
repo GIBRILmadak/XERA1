@@ -404,6 +404,33 @@ and search preferences rather than allowing search entries to overwrite tag
 weights. Event reversals subtract the event's currently decayed contribution so
 removing an old bookmark or encouragement does not erase newer affinity.
 
-Phase 7 checks: pending until implementation verification. This remains a
-client-side preference model; server events do not yet provide cross-device
-ranking features. No production lift is claimed.
+Phase 7 checks: `npm.cmd test` exited 0 (all suites passed; 18 feed tests),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; main chunk warning).
+The full test run used dummy Supabase server values and printed the existing
+placeholder VAPID warning. This remains a client-side preference model; server
+events do not yet provide cross-device ranking features. No production lift is
+claimed.
+
+## Phase 8 — consumption and page identity
+
+Video playback now records local preference signals at 25%, 50%, and 75%
+completion, once per playback cycle, in addition to the existing completion
+signal. Progress events are local-only; the server event schema is unchanged.
+Page-authored content and linked page ARCs now contribute to a separate page
+affinity, and the diversity author key uses `page_id` for PAGE_PRO posts instead
+of the publishing user's account. Following or unfollowing a page updates the
+local page preference ledger after the database operation succeeds.
+
+The V2 candidate pool adds up to 35 recent posts from pages the viewer follows
+or has positively engaged with. It obtains followed page IDs from
+`page_followers(user_id, page_id)`; this table's live RLS and types have not been
+verified here. If that optional query fails, other candidate sources continue
+to work. Page post interactions remain in local browser preferences, so page
+affinity is not yet shared across devices.
+
+Phase 8 checks: `npm.cmd test` exited 0 (all suites passed; 19 feed tests),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; main chunk warning).
+The full test run used dummy Supabase server values and printed the existing
+placeholder VAPID warning. No new SQL was created or applied.

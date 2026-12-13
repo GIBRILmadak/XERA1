@@ -123,6 +123,42 @@ test('keeps strong negative interests during pruning and combines search and tag
   assert.deepEqual(getFeedInterestSeeds('combined-seeds', { tags: 2 }).tags, ['alpha', 'beta']);
 });
 
+test('learns page affinity and reverses a page follow without confusing it with its owner', () => {
+  const pageViewer = 'page-viewer';
+  const now = Date.now() + 2000;
+  const pagePost = {
+    ...post,
+    id: 'page-post',
+    user_id: 'owner-one',
+    page_id: 'page-one',
+    author_type: 'PAGE_PRO',
+    created_at: new Date(now).toISOString(),
+  };
+  const otherPagePost = {
+    ...pagePost,
+    id: 'other-page-post',
+    user_id: 'owner-two',
+    page_id: 'page-two',
+  };
+
+  assert.equal(recordInteraction(pageViewer, pagePost, 'bookmark', { eventId: 'page-bookmark' }), true);
+  let ranked = rankFeedDetailed([otherPagePost, pagePost], { user: { id: pageViewer }, now });
+  assert.equal(ranked.items[0].id, 'page-post');
+  assert.ok(ranked.details.find((detail) => detail.contentId === 'page-post').signals.pageAffinity > 0.5);
+
+  const pageTarget = { id: 'page:page-two', page_id: 'page-two', author_type: 'PAGE_PRO', type: 'page', tags: [] };
+  assert.equal(recordInteraction(pageViewer, pageTarget, 'follow', { eventId: 'page-follow:page-two' }), true);
+  assert.equal(loadPrefs(pageViewer).pages['page-two'], 8);
+  ranked = rankFeedDetailed([pagePost, otherPagePost], {
+    user: { id: pageViewer },
+    followedPageIds: new Set(['page-two']),
+    now,
+  });
+  assert.equal(ranked.details.find((detail) => detail.contentId === 'other-page-post').signals.followedPage, true);
+  assert.equal(recordInteraction(pageViewer, pageTarget, 'unfollow', { reverseEventId: 'page-follow:page-two' }), true);
+  assert.equal(loadPrefs(pageViewer).pages['page-two'], undefined);
+});
+
 test('retains ARC interests and returns a bounded, deduplicated candidate pool in source order', () => {
   const arcPost = { ...post, id: 'arc-post', arc_id: 'arc-1' };
   assert.equal(recordInteraction(viewer, arcPost, 'bookmark', { eventId: 'bookmark:arc-post' }), true);
@@ -247,6 +283,16 @@ test('distribution caps every rolling ten-card window at two posts per author an
   assert.ok(maxTypeRun < 4);
   assert.ok(new Set(distributed.items.slice(0, 20).map((content) => content.state)).size > 1);
   assert.ok(new Set(distributed.items.slice(0, 20).map((content) => content.arc_id)).size > 1);
+
+  const pagePosts = Array.from({ length: 3 }, (_, index) => ({
+    id: `page-${index}`,
+    user_id: `page-owner-${index}`,
+    page_id: 'same-page',
+    author_type: 'PAGE_PRO',
+  }));
+  const pageMix = [pagePosts[0], ...Array.from({ length: 8 }, (_, index) => ({ id: `regular-${index}`, user_id: `regular-author-${index}` })), ...pagePosts.slice(1)];
+  const pageDistributed = distributeFeed(pageMix, [], { sessionId: 'page-author-cap', explorationRate: 0 });
+  assert.ok(pageDistributed.items.slice(0, 10).filter((item) => item.page_id === 'same-page').length <= 2);
 });
 
 test('event migration enforces auth identity, bounded batches, idempotency and 90-day retention', () => {
