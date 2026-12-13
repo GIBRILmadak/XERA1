@@ -320,6 +320,7 @@ test('personalizes by positive interests and lowers a quickly skipped post', () 
   const preferredDetail = withNegative.details.find((detail) => detail.contentId === 'preferred');
   assert.ok(skippedDetail.penalties > preferredDetail.penalties);
   assert.ok(skippedDetail.factors.negativeSignalPenalty > 0);
+  assert.ok(skippedDetail.factors.quickSkipPenalty > 0);
   assert.ok(skippedDetail.finalScore < ordinaryScore);
 });
 

@@ -326,12 +326,15 @@ const normalizedPreference = (value, scale) => 0.5 + 0.5 * Math.tanh(finiteNumbe
 
 function localContentSignal(prefs, contentId, now) {
   let total = 0;
+  let quickSkipNet = 0;
   for (const event of Object.values(prefs.events || {})) {
     if (!event.active || event.dimensions?.content !== contentId) continue;
     if (now - Number(event.at) > 90 * 864e5) continue;
-    total += eventWeightAt(event, now);
+    const weight = eventWeightAt(event, now);
+    total += weight;
+    if (event.action === 'quick_skip') quickSkipNet += weight;
   }
-  return { value: clamp(0.5 + total / 20), net: total };
+  return { value: clamp(0.5 + total / 20), net: total, quickSkipNet };
 }
 
 function engagementScore(content, localSignal, ageHours) {
@@ -438,7 +441,8 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
     : 0;
   const ownPenalty = user?.id && content.user_id === user.id ? FEED_RANKING_CONFIG.ownPostPenalty : 0;
   const negativeSignalPenalty = Math.min(1.5, Math.max(0, -localSignal.net) / 8);
-  const penalties = Math.min(FEED_RANKING_CONFIG.maxPenalty, seenPenalty + ownPenalty + negativeSignalPenalty);
+  const quickSkipPenalty = Math.min(4, Math.max(0, -localSignal.quickSkipNet) * 2);
+  const penalties = Math.min(FEED_RANKING_CONFIG.maxPenalty, seenPenalty + ownPenalty + negativeSignalPenalty + quickSkipPenalty);
   const weights = FEED_RANKING_CONFIG.weights;
   const contributions = {
     affinity: affinity * weights.affinity,
@@ -460,7 +464,7 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
     regularity,
     penalties,
     contributions,
-    factors: { seenPenalty, ownPenalty, negativeSignalPenalty },
+    factors: { seenPenalty, ownPenalty, negativeSignalPenalty, quickSkipPenalty },
     signals: {
       recentContentInteractionNet: localSignal.net,
       authorAffinity: affinityDetail.authorAffinity,
@@ -520,7 +524,7 @@ export function distributeFeed(items, details = [], { sessionId = 'cold-start', 
     content,
     detail: detailById.get(content.id) || { contentId: content.id, finalScore: items.length - index },
     index,
-  }));
+  })).filter(({ detail }) => finiteNumber(detail?.factors?.quickSkipPenalty, 0) < 1);
   const exploreCount = Math.floor(ranked.length * rate);
   const exploreStart = Math.floor(ranked.length * 0.25);
   const exploration = ranked.slice(exploreStart).sort((a, b) =>
@@ -538,24 +542,31 @@ export function distributeFeed(items, details = [], { sessionId = 'cold-start', 
     const lookback = FEED_RANKING_CONFIG.authorWindowSize - 1;
     return out.slice(-lookback).filter((item) => feedAuthorKey(item) === authorId).length < FEED_RANKING_CONFIG.maxPostsPerAuthorWindow;
   };
-  const takeBest = (pool, requireVariety = false) => {
+  const takeBest = (pool) => {
     const eligible = pool.filter(canAdd);
     if (!eligible.length) return null;
+    const bestEntry = eligible.reduce((best, entry) =>
+      finiteNumber(entry.detail.finalScore, 0) > finiteNumber(best.detail.finalScore, 0) ? entry : best,
+    );
+    const bestScore = finiteNumber(bestEntry.detail.finalScore, 0);
+    const diversityMargin = Math.max(0.75, Math.abs(bestScore) * 0.08);
     const variationScore = (content) => [
       out.slice(-2).filter((item) => item.type === content.type).length >= 2 ? 1 : 0,
       content.state && out.slice(-4).filter((item) => item.state === content.state).length >= 3 ? 1 : 0,
       content.arc_id && out.slice(-5).filter((item) => item.arc_id === content.arc_id).length >= 3 ? 1 : 0,
     ];
-    const typeVaried = eligible.filter(({ content }) => variationScore(content)[0] === 0);
-    if (requireVariety && !typeVaried.length) return null;
-    const choices = requireVariety ? typeVaried : eligible;
+    const typeVaried = eligible.filter(({ content, detail }) => variationScore(content)[0] === 0
+      && bestScore - finiteNumber(detail.finalScore, 0) <= diversityMargin);
+    const choices = typeVaried.length ? typeVaried : [bestEntry];
     let selected = choices[0];
     let selectedScore = variationScore(selected.content);
     for (const entry of choices.slice(1)) {
       const score = variationScore(entry.content);
       if (score[0] < selectedScore[0]
         || (score[0] === selectedScore[0] && score[1] < selectedScore[1])
-        || (score[0] === selectedScore[0] && score[1] === selectedScore[1] && score[2] < selectedScore[2])) {
+        || (score[0] === selectedScore[0] && score[1] === selectedScore[1] && score[2] < selectedScore[2])
+        || (score[0] === selectedScore[0] && score[1] === selectedScore[1] && score[2] === selectedScore[2]
+          && finiteNumber(entry.detail.finalScore, 0) > finiteNumber(selected.detail.finalScore, 0))) {
         selected = entry;
         selectedScore = score;
       }
@@ -569,9 +580,9 @@ export function distributeFeed(items, details = [], { sessionId = 'cold-start', 
     const explorationSlot = Math.floor((position + 1) * rate) > Math.floor(position * rate);
     const preferredPool = explorationSlot ? explorationPool : rankingPool;
     const otherPool = explorationSlot ? rankingPool : explorationPool;
-    const selected = (explorationSlot && takeBest(explorationPool, true))
-      || takeBest(rankingPool, true)
-      || takeBest(explorationPool, true)
+    const selected = (explorationSlot && takeBest(explorationPool))
+      || takeBest(rankingPool)
+      || takeBest(explorationPool)
       || takeBest(preferredPool)
       || takeBest(otherPool);
     if (!selected) break;

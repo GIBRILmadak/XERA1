@@ -519,8 +519,55 @@ business multipliers. The age-based decay is an initial calibration proxy, not
 a measured production optimum; impression-level engagement timestamps and a
 controlled online experiment are needed to tune it.
 
+The distribution stage now suppresses candidates whose decayed quick-skip
+penalty is at least 1. A single skip starts at 4 and falls below that threshold
+after about six days with the configured 72-hour half-life; repeated skips are
+bounded. Diversity chooses a different format only when its score is within
+8% (or 0.75 points) of the best eligible candidate, so format variety cannot
+silently replace a much more relevant post. The hard two-per-creator/page limit
+per rolling ten-card window is unchanged.
+
 Engagement calibration checks: `npm.cmd test` exited 0 (all suites passed; 24
 feed tests, using dummy Supabase server values),
 `npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
 `npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; 546.65 kB main chunk
 warning). The existing placeholder VAPID warning remains in the test run.
+
+## Offline evaluation and online measurement
+
+Run `npm.cmd run eval:feed-v2` for the deterministic 40-item labeled fixture.
+It prints NDCG@10, precision/recall@10, creator coverage, freshness, type
+diversity, negative-feedback suppression, and professional-page exposure, next
+to a simple lifetime-view popularity baseline. The fixture encodes one
+investor's saved topic, followed page, quick skip, and known relevant items;
+its labels are synthetic and intentionally exercise those signals. The current
+run reports V2 NDCG@10 0.9533, precision@10 1.00, recall@10 0.5556, freshness
+within seven days 1.00, 9/35 candidate creators/pages covered (25.7%), two
+distinct formats, no skipped item in the top ten, and 20% professional-page
+exposure. The popularity baseline reports NDCG@10 0 and precision@10 0 on this
+fixture, with slightly higher creator coverage (10/35) and three formats.
+This is a regression fixture, not a representative offline quality estimate;
+its labels and baseline are not independent production data, and it does not
+compare against the legacy V1 feed.
+
+No A/B assignment or production lift measurement exists yet. Before comparing
+V1 and V2, use a stable viewer-level holdout with comparable exposure windows,
+pre-register qualified watch time per visible impression as the primary metric,
+and monitor hide/quick-skip/report rates, creator and page coverage, new-creator
+exposure, fallback rate, and p95 feed latency as guardrails. Break out cold
+start, professional-page, recruiter, and investor cohorts; use confidence
+intervals and a pre-set stopping rule. Current client-reported events can guide
+direction but are not authoritative labels. Do not claim a TikTok-level match
+or production gain from these synthetic results.
+
+The existing aggregate metrics RPC does not yet report engaged-view duration,
+so the proposed watch-time primary metric cannot currently be read as a cohort
+comparison. Phase 6 adds a bounded, aggregate-only duration RPC for operators;
+stable V1/V2 assignment and cohort-specific reporting remain future work.
+
+Offline evaluation checks: `npm.cmd test` exited 0 (all suites passed; 24
+algorithm tests plus one labeled evaluation test, using dummy Supabase server
+values), `npm.cmd --prefix client run lint` exited 0 (22 existing warnings),
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; 547.07 kB main chunk
+warning), and `npm.cmd run eval:feed-v2` exited 0 with the metrics above. The
+full test run emitted the existing placeholder VAPID warning.
