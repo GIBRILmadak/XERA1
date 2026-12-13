@@ -5,6 +5,7 @@ import Icon from './Icon';
 import MentionField from './MentionField';
 import { Avatar, Badge, Button, IconButton, Sheet, UserName } from './ui';
 import { compact, displayName, STATE_META, timeAgo } from '../lib/format';
+import { extractHashtags } from '../lib/hashtags';
 import { countView, deleteContent, fetchArcCollaborators, isEncouraged, notifyMentionedContent, toggleEncouragement, updateContent } from '../services/data';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
@@ -174,9 +175,14 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     e.preventDefault();
     try {
       const metadata = { ...(content.metadata || {}), mentions: editing.mentions || [] };
-      await updateContent(content.id, { title: editing.title.trim(), description: editing.description.trim(), state: editing.state, metadata });
+      if (extractHashtags(editing.title).length) {
+        toast('error', 'Placez les hashtags dans le texte, pas dans le titre.');
+        return;
+      }
+      const tags = extractHashtags(editing.description);
+      await updateContent(content.id, { title: editing.title.trim(), description: editing.description.trim(), state: editing.state, tags, metadata });
       await notifyMentionedContent(content.id, editing.mentions || []);
-      setLocal({ title: editing.title.trim(), description: editing.description.trim(), state: editing.state, metadata });
+      setLocal({ title: editing.title.trim(), description: editing.description.trim(), state: editing.state, tags, metadata });
       setEditing(null);
       toast('success', 'Preuve modifiée');
     } catch (err) {
@@ -445,7 +451,10 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   if (removed) return null;
   content = { ...content, ...local };
   const gallery = [...new Set([media, ...(content.media_urls || [])].filter(Boolean))];
-  const tags = [...new Set([...(content.tags || []), ...(content.hashtags || [])].map((t) => String(t || '').replace(/^#/, '').trim()).filter(Boolean))].slice(0, 6);
+  const inlineHashtags = new Set(extractHashtags(content.description || ''));
+  const tags = [...new Set([...(content.tags || []), ...(content.hashtags || [])]
+    .map((tag) => String(tag || '').replace(/^#/, '').trim())
+    .filter((tag) => tag && !inlineHashtags.has(tag.toLowerCase())))].slice(0, 6);
 
   return (
     <article ref={cardRef} className={`post card is-${content.state || 'pause'}${expanded ? ' is-expanded' : ''}`} style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
@@ -524,7 +533,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       </div>
 
       <div className="post-body">
-        {content.title && <h3><LinkifiedText>{content.title}</LinkifiedText></h3>}
+        {content.title && <h3><LinkifiedText enableHashtags={false}>{content.title}</LinkifiedText></h3>}
         {content.description && <p className={long && !expanded ? 'clamp' : ''}><LinkifiedText mentions={content.metadata?.mentions}>{content.description}</LinkifiedText></p>}
         {long && (
           <button className="more" onClick={() => setExpanded((v) => !v)}>
@@ -534,7 +543,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         <div className="post-tags">
           {STATE_TAG[content.state] && <span className="post-tag is-state">{STATE_TAG[content.state]}</span>}
           {tags.map((t) => (
-            <Link key={t} to={`/explorer?q=${encodeURIComponent(t)}`} className="post-tag">
+            <Link key={t} to={`/explorer?tag=${encodeURIComponent(t)}`} className="post-tag">
               #{t}
             </Link>
           ))}

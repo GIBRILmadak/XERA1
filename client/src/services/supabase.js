@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 // Les liens envoyés par e-mail et le retour de Google doivent viser le site
 // public : dans l'APK, window.location.origin vaut https://localhost.
 export const AUTH_RETURN_BASE = Capacitor.isNativePlatform() ? 'https://xera1.xyz' : window.location.origin;
+export const PENDING_GOOGLE_CONSENT_KEY = 'xera-google-account-consent-v1';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://ssbuagqwjptyhavinkxg.supabase.co";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_o7_j9WXXd96YKXa-fmfs1Q_OEwNTh1M";
@@ -90,6 +91,9 @@ export async function signUp(email, password, username, metadata = {}) {
   if (!isValidEmail(safeEmail)) return { success: false, error: "Adresse email invalide." };
   if (!safeUsername || safeUsername.length < 3) return { success: false, error: "Nom d'utilisateur invalide." };
   if (!passwordPolicyOk(password)) return { success: false, error: "Le mot de passe doit contenir au moins 8 caractères, une majuscule, une minuscule et un chiffre." };
+  if (metadata.accepted_terms !== true || metadata.accepted_privacy !== true) {
+    return { success: false, error: "Vous devez accepter les CGU et la Politique de confidentialité pour créer un compte." };
+  }
   try {
     const { data, error } = await supabase.auth.signUp({
       email: safeEmail,
@@ -117,7 +121,10 @@ export const NATIVE_AUTH_CALLBACK = "com.xera.app://auth-callback";
  *   navigateur du téléphone, et Supabase renvoie vers com.xera.app://auth-callback,
  *   que l'appli intercepte (voir handleNativeAuthCallback).
  */
-export async function signInWithGoogle() {
+export async function signInWithGoogle(consent) {
+  if (consent?.accepted_terms !== true || consent?.accepted_privacy !== true) {
+    return { data: null, error: new Error("Vous devez accepter les CGU et la Politique de confidentialité.") };
+  }
   if (!Capacitor.isNativePlatform()) {
     return supabase.auth.signInWithOAuth({
       provider: "google",

@@ -149,7 +149,7 @@ export default function MentionField({
         aria-controls={trigger ? listId : undefined}
         aria-activedescendant={trigger && targets.length ? `${listId}-${activeIndex}` : undefined}
       />
-      <small className="mention-hint">Tapez @ pour mentionner un compte ou une Page Pro.</small>
+      <small className="mention-hint">Les #hashtags sont reconnus automatiquement. Pour un lien de profil, tapez @ puis choisissez le compte ou la Page Pro dans les suggestions.</small>
       {trigger && (
         <div className="mention-suggestions" id={listId} role="listbox" aria-label="Comptes à mentionner" aria-busy={loading}>
           {loading ? (

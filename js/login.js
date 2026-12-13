@@ -210,7 +210,7 @@ async function checkExistingSession() {
         const user = await checkAuth();
         if (user) {
             const storedConsent = sessionStorage.getItem(
-                "xera-google-terms-consent",
+                "xera-google-account-consent-v1",
             );
             if (
                 storedConsent &&
@@ -219,12 +219,35 @@ async function checkExistingSession() {
             ) {
                 try {
                     const consent = JSON.parse(storedConsent);
-                    const result = await upsertUserProfile(user.id, {
-                        accepted_terms: consent.accepted_terms === true,
-                        accepted_terms_at: consent.accepted_terms_at,
-                    });
-                    if (result?.success) {
-                        sessionStorage.removeItem("xera-google-terms-consent");
+                    if (
+                        consent.accepted_terms === true &&
+                        consent.accepted_privacy === true
+                    ) {
+                        const { data: { user: authUser }, error: authError } =
+                            await supabase.auth.getUser();
+                        if (!authError && authUser?.id === user.id) {
+                            const { error: metadataError } =
+                                await supabase.auth.updateUser({
+                                    data: {
+                                        ...authUser.user_metadata,
+                                        accepted_terms: true,
+                                        accepted_terms_at: consent.accepted_terms_at,
+                                        accepted_privacy: true,
+                                        accepted_privacy_at: consent.accepted_privacy_at,
+                                    },
+                                });
+                            if (!metadataError) {
+                                // accepted_terms existe déjà dans le profil public;
+                                // le consentement confidentialité reste dans Auth metadata.
+                                await upsertUserProfile(user.id, {
+                                    accepted_terms: true,
+                                    accepted_terms_at: consent.accepted_terms_at,
+                                });
+                                sessionStorage.removeItem(
+                                    "xera-google-account-consent-v1",
+                                );
+                            }
+                        }
                     }
                 } catch (error) {
                     console.warn(
@@ -648,9 +671,12 @@ function toggleConsentModal(show) {
 }
 
 function acceptPendingTerms() {
+    const acceptedAt = new Date().toISOString();
     pendingTermsAcceptance = {
         accepted_terms: true,
-        accepted_terms_at: new Date().toISOString(),
+        accepted_terms_at: acceptedAt,
+        accepted_privacy: true,
+        accepted_privacy_at: acceptedAt,
     };
 }
 
@@ -867,7 +893,9 @@ async function handleSubmitInternal(e) {
                                 user?.user_metadata?.avatar_url ||
                                 user?.user_metadata?.picture ||
                                 null,
-                            ...pendingTermsAcceptance,
+                            accepted_terms: true,
+                            accepted_terms_at:
+                                pendingTermsAcceptance.accepted_terms_at,
                         });
                     } catch (e) {
                         console.warn(
@@ -903,6 +931,7 @@ async function handleSubmitInternal(e) {
                 throw new Error("La fonction de connexion n'est pas chargée.");
             }
 
+            sessionStorage.removeItem("xera-google-account-consent-v1");
             const result = await signIn(email, password);
 
             if (result.success) {
@@ -1180,6 +1209,15 @@ async function handleForgotPassword(event) {
 
 // Gérer la connexion avec Google
 async function signInWithGoogle() {
+    if (
+        pendingTermsAcceptance?.accepted_terms !== true ||
+        pendingTermsAcceptance?.accepted_privacy !== true
+    ) {
+        return {
+            success: false,
+            error: "Vous devez accepter les CGU et la Politique de confidentialité.",
+        };
+    }
     try {
         const { error } = await supabase.auth.signInWithOAuth({
             provider: "google",
@@ -1205,7 +1243,7 @@ async function handleGoogleSignIn(isConsentValidated = false) {
 
         acceptPendingTerms();
         sessionStorage.setItem(
-            "xera-google-terms-consent",
+            "xera-google-account-consent-v1",
             JSON.stringify(pendingTermsAcceptance),
         );
         googleSigninBtn.disabled = true;

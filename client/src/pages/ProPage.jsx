@@ -12,6 +12,7 @@ import LinkifiedText from '../components/LinkifiedText';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { compact, timeAgo } from '../lib/format';
+import { findHashtags } from '../lib/hashtags';
 import { isPlanActive } from '../services/badges';
 import {
   CERT_TYPES,
@@ -73,7 +74,7 @@ function PostCard({ post }) {
             <Badge tone="violet">IA</Badge>
           ) : null}
         </div>
-        <h3><LinkifiedText>{post.title}</LinkifiedText></h3>
+        <h3><LinkifiedText enableHashtags={false}>{post.title}</LinkifiedText></h3>
         {event && (post.metadata?.event_date || post.metadata?.location) && (
           <p className="page-post-meta">
             {post.metadata.event_date && (
@@ -105,6 +106,7 @@ function PostSheet({ open, onClose, page, onCreated }) {
   async function submit(e) {
     e.preventDefault();
     if (!f.title.trim() || !f.description.trim()) return toast('error', 'Titre et texte requis');
+    if (findHashtags(f.title).length) return toast('error', 'Placez les hashtags dans le texte, pas dans le titre.');
     setBusy(true);
     try {
       const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, mentions, media_url: f.media?.url, c2pa: f.media?.c2pa || null, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
@@ -131,6 +133,7 @@ function PostSheet({ open, onClose, page, onCreated }) {
           </button>
         </div>
         <input className="input" placeholder={kind === 'event' ? 'Ex. Meetup XERA1 à Goma' : 'Titre de votre actualité'} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={140} aria-label="Titre" />
+        <small className="hint">Les hashtags se placent dans le texte, pas dans le titre.</small>
         {kind === 'event' && (
           <>
             <div className="row">

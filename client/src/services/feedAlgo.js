@@ -6,6 +6,7 @@
  * Les préférences restent dans la même clé locale que l'ancienne interface
  * (immersive_prefs_v1:<userId>) : l'apprentissage déjà acquis est conservé.
  */
+import { extractHashtags } from '../lib/hashtags.js';
 
 export const FEED_RANKING_CONFIG = Object.freeze({
   freshnessHalfLifeHours: 72,
@@ -42,6 +43,14 @@ export const FEED_SIGNAL_WEIGHTS = Object.freeze({
 const INVERSE_ACTION = { unlike: 'like', unbookmark: 'bookmark', unfollow: 'follow', unhide_post: 'hide_post', unhide_author: 'hide_author' };
 
 const empty = () => ({ types: {}, states: {}, users: {}, pages: {}, tags: {}, queries: {}, arcs: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0, eventDecayVersion: 2 });
+
+function contentTags(content) {
+  const stored = Array.isArray(content?.tags) ? content.tags : [];
+  const textTags = extractHashtags(content?.description || '');
+  return [...new Set([...stored, ...textTags]
+    .map((tag) => String(tag || '').replace(/^#/, '').trim().toLowerCase())
+    .filter(Boolean))].slice(0, 20);
+}
 const key = (userId) => (userId ? `immersive_prefs_v1:${userId}` : 'immersive_prefs_v1:guest');
 
 function decayMap(map, factor, floor) {
@@ -154,7 +163,7 @@ function interactionDimensions(content) {
     page: content?.page_id || content?.arcs?.page_id || null,
     arc: content?.arc_id || null,
     content: content?.id || null,
-    tags: [...new Set((Array.isArray(content?.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20),
+    tags: contentTags(content),
   };
 }
 
@@ -382,7 +391,7 @@ function contentPageId(content) {
 }
 
 function affinityScore(content, prefs, followedIds, followedPageIds, role, coldStart) {
-  const tags = [...new Set((Array.isArray(content.tags) ? content.tags : []).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+  const tags = contentTags(content);
   const tagValues = tags.map((tag) => normalizedPreference((Number(prefs.tags[tag]) || 0) + (Number(prefs.queries[tag]) || 0), 12));
   const text = `${String(content.title || '')} ${String(content.description || '')}`.toLowerCase().slice(0, 8000);
   const queryEntries = Object.entries(prefs.queries || {})

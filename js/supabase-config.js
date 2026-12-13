@@ -283,6 +283,16 @@ async function signUp(email, password, username, metadata = {}) {
         };
     }
 
+    if (
+        metadata.accepted_terms !== true ||
+        metadata.accepted_privacy !== true
+    ) {
+        return {
+            success: false,
+            error: "Vous devez accepter les CGU et la Politique de confidentialité pour créer un compte.",
+        };
+    }
+
     try {
         const { data, error } = await supabase.auth.signUp({
             email: safeEmail,

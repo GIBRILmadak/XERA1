@@ -988,6 +988,77 @@
   color: var(--text-3);
   margin-top: -8px;
 }
+.auth-consent-checks {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.auth-consent-checks legend {
+  padding: 0 5px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.auth-consent-checks label,
+.auth-consent-dialog label {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.5;
+}
+.auth-consent-checks input,
+.auth-consent-dialog input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.auth-consent-checks a,
+.auth-consent-dialog a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.auth-consent-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 68%);
+}
+.auth-consent-dialog {
+  width: min(100%, 460px);
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+}
+.auth-consent-dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.auth-consent-dialog p {
+  margin: -8px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.auth-consent-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
 .or {
   display: flex;
   align-items: center;

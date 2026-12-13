@@ -8,6 +8,7 @@ import { Button } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { STATE_META } from '../lib/format';
+import { findHashtags } from '../lib/hashtags';
 import { createProof, fetchUserArcs, nextDayNumber } from '../services/data';
 import { syncQueue } from '../services/fata';
 
@@ -51,6 +52,7 @@ export default function CreateProof() {
     e.preventDefault();
     setError('');
     if (!title.trim()) return setError('Donnez un titre à votre preuve.');
+    if (findHashtags(title).length) return setError('Les hashtags doivent être placés dans le texte, pas dans le titre.');
     setBusy(true);
     try {
       const day = arcId ? await nextDayNumber(arcId) : null;
@@ -136,7 +138,7 @@ export default function CreateProof() {
           <div className="field">
             <label htmlFor="p-desc">Ce que vous avez fait</label>
             <MentionField id="p-desc" className="textarea" placeholder="Racontez l’avancée, l’obstacle ou la pause, avec des détails concrets." value={description} onChange={setDescription} onMentionsChange={setMentions} userId={user.id} maxLength={3000} />
-            <span className="hint">Une preuve avec média et description compte pour le challenge Fata.</span>
+            <span className="hint">Ajoutez les #hashtags dans ce texte, pas dans le titre : ils aident à recommander votre preuve. Avec un média et une description, elle compte aussi pour le challenge Fata.</span>
           </div>
 
           {error && (

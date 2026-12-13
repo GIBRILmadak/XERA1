@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { findHashtags } from '../lib/hashtags';
 
 const URL_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
 
@@ -66,12 +67,16 @@ function mentionRanges(text, mentions, occupiedRanges) {
 }
 
 /** Rend les URL externes et les mentions enregistrées comme des liens sûrs. */
-export default function LinkifiedText({ children, mentions = [], className = 'post-text-link' }) {
+export default function LinkifiedText({ children, mentions = [], className = 'post-text-link', enableHashtags = true }) {
   const text = String(children ?? '');
   const parts = [];
   let cursor = 0;
   const urls = urlRanges(text);
-  const ranges = [...urls, ...mentionRanges(text, mentions, urls)]
+  const mentionLinks = mentionRanges(text, mentions, urls);
+  const tags = (enableHashtags ? findHashtags(text) : []).filter((tag) =>
+    !mentionLinks.some((mention) => tag.start < mention.end && tag.end > mention.start),
+  );
+  const ranges = [...urls, ...mentionLinks, ...tags.map((tag) => ({ ...tag, kind: 'hashtag' }))]
     .sort((a, b) => a.start - b.start || b.end - a.end);
 
   for (const range of ranges) {
@@ -83,12 +88,18 @@ export default function LinkifiedText({ children, mentions = [], className = 'po
           {range.text}
         </a>,
       );
-    } else {
+    } else if (range.kind === 'mention') {
       const href = range.target.type === 'page'
         ? `/page/${encodeURIComponent(range.target.slug || range.target.id)}`
         : `/u/${encodeURIComponent(range.target.id)}`;
       parts.push(
         <Link key={`mention-${range.start}`} className="post-mention-link" to={href} title={range.target.label || range.target.name}>
+          {range.text}
+        </Link>,
+      );
+    } else {
+      parts.push(
+        <Link key={`hashtag-${range.start}`} className="post-hashtag-link" to={`/explorer?tag=${encodeURIComponent(range.normalized)}`}>
           {range.text}
         </Link>,
       );

@@ -101,7 +101,7 @@ export default function MediaViewer({
             </div>
           )}
 
-          {title && <h2 className="viewer-title"><LinkifiedText>{title}</LinkifiedText></h2>}
+          {title && <h2 className="viewer-title"><LinkifiedText enableHashtags={false}>{title}</LinkifiedText></h2>}
           {caption && <p className="viewer-caption"><LinkifiedText mentions={mentions}>{caption}</LinkifiedText></p>}
 
           {encouragements !== null && (

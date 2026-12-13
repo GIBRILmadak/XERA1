@@ -3,22 +3,30 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ArcCard from '../components/ArcCard';
+import ContentCard from '../components/ContentCard';
 import LiveRail from '../components/LiveRail';
-import { Avatar, EmptyState, IconButton, Skeleton, UserName } from '../components/ui';
+import { Avatar, Button, EmptyState, IconButton, Skeleton, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { displayName } from '../lib/format';
 import { recordSearch } from '../services/feedAlgo';
 import { queueFeedEvent } from '../services/feedEvents';
-import { fetchRecentArcs, fetchSuggestedUsers, search } from '../services/data';
+import { fetchContentByTag, fetchRecentArcs, fetchSuggestedUsers, search } from '../services/data';
 
 export default function Explore() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [term, setTerm] = useState(params.get('q') || '');
   const [results, setResults] = useState(null);
+  const [tagPosts, setTagPosts] = useState([]);
+  const [tagHasMore, setTagHasMore] = useState(false);
+  const [tagLoading, setTagLoading] = useState(false);
+  const [tagError, setTagError] = useState(false);
   const [arcs, setArcs] = useState(null);
   const [people, setPeople] = useState([]);
   const timer = useRef();
+  const tagRequest = useRef(0);
+  const tagLoadingRef = useRef(false);
+  const activeTag = String(params.get('tag') || '').replace(/^#/, '').trim().toLowerCase();
 
   useEffect(() => {
     fetchRecentArcs().then(setArcs).catch(() => setArcs([]));
@@ -26,6 +34,47 @@ export default function Explore() {
   }, [user?.id]);
 
   useEffect(() => {
+    const requestId = ++tagRequest.current;
+    if (!activeTag) {
+      tagLoadingRef.current = false;
+      setTagPosts([]);
+      setTagHasMore(false);
+      setTagLoading(false);
+      setTagError(false);
+      return undefined;
+    }
+
+    setTerm(`#${activeTag}`);
+    setResults(null);
+    setTagPosts([]);
+    setTagHasMore(false);
+    setTagError(false);
+    tagLoadingRef.current = true;
+    setTagLoading(true);
+    if (user) {
+      recordSearch(user.id, `#${activeTag}`);
+      queueFeedEvent(user.id, { event_type: 'search' });
+    }
+    fetchContentByTag(activeTag)
+      .then((result) => {
+        if (requestId !== tagRequest.current) return;
+        setTagPosts(result.posts);
+        setTagHasMore(result.hasMore);
+      })
+      .catch(() => {
+        if (requestId === tagRequest.current) setTagError(true);
+      })
+      .finally(() => {
+        if (requestId === tagRequest.current) {
+          tagLoadingRef.current = false;
+          setTagLoading(false);
+        }
+      });
+    return undefined;
+  }, [activeTag, user]);
+
+  useEffect(() => {
+    if (activeTag) return undefined;
     clearTimeout(timer.current);
     const q = term.trim();
     setParams(q ? { q } : {}, { replace: true });
@@ -44,7 +93,28 @@ export default function Explore() {
         .catch(() => setResults({ users: [], arcs: [] }));
     }, 280);
     return () => clearTimeout(timer.current);
-  }, [term, setParams, user]);
+  }, [activeTag, term, setParams, user]);
+
+  async function loadMoreTagPosts() {
+    if (!activeTag || !tagHasMore || tagLoadingRef.current) return;
+    const requestId = ++tagRequest.current;
+    tagLoadingRef.current = true;
+    setTagLoading(true);
+    try {
+      const result = await fetchContentByTag(activeTag, { offset: tagPosts.length });
+      if (requestId !== tagRequest.current) return;
+      setTagPosts((current) => [...current, ...result.posts]);
+      setTagHasMore(result.hasMore);
+      setTagError(false);
+    } catch {
+      if (requestId === tagRequest.current) setTagError(true);
+    } finally {
+      if (requestId === tagRequest.current) {
+        tagLoadingRef.current = false;
+        setTagLoading(false);
+      }
+    }
+  }
 
   return (
     <>
@@ -55,21 +125,52 @@ export default function Explore() {
           <input
             className="input"
             type="search"
-            placeholder="Rechercher un bâtisseur ou un projet"
+            placeholder="Rechercher un bâtisseur, un projet, une publication ou un #hashtag"
             value={term}
-            onChange={(e) => setTerm(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value;
+              setTerm(value);
+              if (activeTag) setParams(value.trim() ? { q: value.trim() } : {}, { replace: true });
+            }}
             aria-label="Rechercher"
             autoFocus={Boolean(params.get('q'))}
           />
           {term && (
             <span className="trailing">
-              <IconButton icon="close" label="Effacer" onClick={() => setTerm('')} />
+              <IconButton icon="close" label="Effacer" onClick={() => {
+                setTerm('');
+                if (activeTag) setParams({}, { replace: true });
+              }} />
             </span>
           )}
         </div>
 
-        {results ? (
-          results.users.length + results.arcs.length === 0 ? (
+        {activeTag ? (
+          <>
+            <div className="section-title">
+              <div>
+                <h2>#{activeTag}</h2>
+                <p className="muted">Publications portant ce hashtag</p>
+              </div>
+            </div>
+            {tagError && tagPosts.length === 0 ? (
+              <EmptyState art="empty" icon="error" title="Recherche indisponible" text="Impossible de charger les publications pour ce hashtag." />
+            ) : tagLoading && tagPosts.length === 0 ? (
+              <div className="stack">{[0, 1, 2].map((i) => <Skeleton key={i} height={230} radius={18} />)}</div>
+            ) : tagPosts.length === 0 ? (
+              <EmptyState art="empty" icon="tag" title="Aucune publication pour le moment" text={`Aucun contenu ne porte #${activeTag}.`} />
+            ) : (
+              <>
+                {tagError && <p className="form-error" role="alert">Le chargement des publications supplémentaires a échoué. Réessaie.</p>}
+                <div className="stack">
+                  {tagPosts.map((post, index) => <ContentCard key={post.id} content={post} index={index} />)}
+                </div>
+                {tagHasMore && <Button variant="primary" block loading={tagLoading} onClick={loadMoreTagPosts}>Afficher plus</Button>}
+              </>
+            )}
+          </>
+        ) : results ? (
+          results.users.length + results.arcs.length + (results.posts?.length || 0) === 0 ? (
             <EmptyState art="empty" icon="search_off" title="Aucun résultat" text={`Rien ne correspond à « ${term} ».`} />
           ) : (
             <>
@@ -100,6 +201,18 @@ export default function Explore() {
                   <div className="arc-grid">
                     {results.arcs.map((a) => (
                       <ArcCard key={a.id} arc={a} />
+                    ))}
+                  </div>
+                </>
+              )}
+              {results.posts?.length > 0 && (
+                <>
+                  <div className="section-title">
+                    <h2>Publications</h2>
+                  </div>
+                  <div className="stack">
+                    {results.posts.map((post, index) => (
+                      <ContentCard key={post.id} content={post} index={index} />
                     ))}
                   </div>
                 </>

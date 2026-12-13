@@ -6,6 +6,7 @@
 import { supabase } from './supabase';
 import { USER_BADGE_COLUMNS } from './badges';
 import { DEMO } from './demo';
+import { extractHashtags, findHashtags } from '../lib/hashtags';
 import { notifyMentionedContent } from './data';
 import { recordInteraction } from './feedAlgo';
 
@@ -156,6 +157,9 @@ export async function pagePosts(pageId) {
 }
 
 export async function createPagePost(page, userId, post) {
+  if (findHashtags(post.title || '').length) {
+    throw new Error('Les hashtags doivent être placés dans le texte, pas dans le titre.');
+  }
   const payload = {
     page_id: page.id,
     user_id: userId,
@@ -167,6 +171,7 @@ export async function createPagePost(page, userId, post) {
     day_number: 0,
     title: post.title.trim(),
     description: post.description.trim(),
+    tags: extractHashtags(post.description || ''),
     media_url: post.media_url || null,
     media_urls: post.media_url ? [post.media_url] : [],
     metadata: {

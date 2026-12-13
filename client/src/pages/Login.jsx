@@ -6,7 +6,7 @@ import { Button } from '../components/ui';
 import Art from '../components/Illustrations';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
-import { AUTH_RETURN_BASE, signIn, signInWithGoogle, signUp, supabase } from '../services/supabase';
+import { AUTH_RETURN_BASE, PENDING_GOOGLE_CONSENT_KEY, signIn, signInWithGoogle, signUp, supabase } from '../services/supabase';
 
 function GoogleLogo() {
   return (
@@ -72,6 +72,11 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
+  const [googleConsentOpen, setGoogleConsentOpen] = useState(false);
+  const [googleTermsAccepted, setGoogleTermsAccepted] = useState(false);
+  const [googlePrivacyAccepted, setGooglePrivacyAccepted] = useState(false);
 
   if (user && mode !== 'newpass') return <Navigate to={redirect} replace />;
 
@@ -94,7 +99,17 @@ export default function Login() {
         setSent(true);
         return;
       }
-      const res = mode === 'login' ? await signIn(email, password) : await signUp(email, password, username);
+      const consentAt = new Date().toISOString();
+      const consent = {
+        accepted_terms: acceptedTerms,
+        accepted_terms_at: consentAt,
+        accepted_privacy: acceptedPrivacy,
+        accepted_privacy_at: consentAt,
+      };
+      if (mode === 'login') sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
+      const res = mode === 'login'
+        ? await signIn(email, password)
+        : await signUp(email, password, username, consent);
       if (!res.success) throw new Error(res.error);
       if (mode === 'signup' && !res.session) {
         setSent(true);
@@ -110,8 +125,37 @@ export default function Login() {
   }
 
   async function google() {
-    const { error: err } = await signInWithGoogle();
-    if (err) setError('Connexion Google indisponible.');
+    setError('');
+    sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
+    setGoogleTermsAccepted(false);
+    setGooglePrivacyAccepted(false);
+    setGoogleConsentOpen(true);
+  }
+
+  async function confirmGoogleConsent() {
+    if (!googleTermsAccepted || !googlePrivacyAccepted || busy) return;
+    const consentAt = new Date().toISOString();
+    const consent = {
+      accepted_terms: true,
+      accepted_terms_at: consentAt,
+      accepted_privacy: true,
+      accepted_privacy_at: consentAt,
+    };
+    setBusy(true);
+    setError('');
+    try {
+      sessionStorage.setItem(PENDING_GOOGLE_CONSENT_KEY, JSON.stringify(consent));
+      const { error: err } = await signInWithGoogle(consent);
+      if (err) {
+        sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
+        throw err;
+      }
+      setGoogleConsentOpen(false);
+    } catch {
+      setError('Connexion Google indisponible. Réessayez.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -198,6 +242,19 @@ export default function Login() {
                 </div>
               )}
               {(mode === 'signup' || mode === 'newpass') && <p className="muted" style={{ fontSize: 12.5 }}>8 caractères minimum, avec une majuscule, une minuscule et un chiffre.</p>}
+              {mode === 'signup' && (
+                <fieldset className="auth-consent-checks">
+                  <legend>Votre accord est requis pour créer un compte</legend>
+                  <label>
+                    <input type="checkbox" required checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} />
+                    <span>J’accepte les <Link to="/cgu" target="_blank" rel="noreferrer">CGU</Link>.</span>
+                  </label>
+                  <label>
+                    <input type="checkbox" required checked={acceptedPrivacy} onChange={(e) => setAcceptedPrivacy(e.target.checked)} />
+                    <span>J’accepte la <Link to="/privacy" target="_blank" rel="noreferrer">Politique de confidentialité</Link>.</span>
+                  </label>
+                </fieldset>
+              )}
               {error && (
                 <div className="form-error">
                   <Icon name="error" />
@@ -208,7 +265,7 @@ export default function Login() {
                 {mode === 'login' ? 'Se connecter' : mode === 'signup' ? 'Créer mon compte' : mode === 'newpass' ? 'Enregistrer' : 'Envoyer le lien'}
               </Button>
             </form>
-            <div style={{ textAlign: 'center' }}>
+            {mode === 'signup' ? null : <div style={{ textAlign: 'center' }}>
               {mode === 'login' ? (
                 <button type="button" className="muted" style={{ fontSize: 13.5, fontWeight: 600 }} onClick={() => setMode('reset')}>
                   Mot de passe oublié ?
@@ -222,11 +279,31 @@ export default function Login() {
                   En continuant, vous acceptez les <Link to="/cgu" style={{ textDecoration: 'underline' }}>conditions</Link> et la <Link to="/privacy" style={{ textDecoration: 'underline' }}>politique de confidentialité</Link>.
                 </p>
               )}
-            </div>
+            </div>}
           </>
         )}
       </div>
       </div>
+      {googleConsentOpen && (
+        <div className="auth-consent-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setGoogleConsentOpen(false); }}>
+          <section className="auth-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="google-consent-title">
+            <h2 id="google-consent-title">Avant de continuer avec Google</h2>
+            <p>Confirmez votre accord aux deux documents avant de continuer. Cet accord est requis pour tout nouveau compte créé avec Google.</p>
+            <label>
+              <input type="checkbox" checked={googleTermsAccepted} onChange={(e) => setGoogleTermsAccepted(e.target.checked)} />
+              <span>J’accepte les <Link to="/cgu" target="_blank" rel="noreferrer">Conditions générales d’utilisation</Link>.</span>
+            </label>
+            <label>
+              <input type="checkbox" checked={googlePrivacyAccepted} onChange={(e) => setGooglePrivacyAccepted(e.target.checked)} />
+              <span>J’accepte la <Link to="/privacy" target="_blank" rel="noreferrer">Politique de confidentialité</Link>.</span>
+            </label>
+            <div className="auth-consent-actions">
+              <Button variant="ghost" type="button" disabled={busy} onClick={() => setGoogleConsentOpen(false)}>Annuler</Button>
+              <Button variant="primary" type="button" loading={busy} disabled={!googleTermsAccepted || !googlePrivacyAccepted} onClick={confirmGoogleConsent}>Continuer</Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

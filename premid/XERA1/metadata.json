@@ -1,0 +1,18 @@
+{
+  "author": {
+    "name": "XERA1",
+    "id": "DISCORD_USER_ID_REQUIRED"
+  },
+  "service": "XERA1",
+  "description": {
+    "en": "See when builders are exploring public projects on XERA1.",
+    "fr": "Affiche quand un builder consulte les projets publics de XERA1."
+  },
+  "url": "xera1.xyz",
+  "version": "1.0.0",
+  "logo": "https://xera1.xyz/icons/logo-512x512.png",
+  "thumbnail": "https://xera1.xyz/icons/logo-512x512.png",
+  "color": "#10B981",
+  "category": "other",
+  "tags": ["social", "community", "building"]
+}

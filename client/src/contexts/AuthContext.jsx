@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { buildAuthProfileData, supabase, isProUser, signOut as supabaseSignOut } from '../services/supabase';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { buildAuthProfileData, PENDING_GOOGLE_CONSENT_KEY, supabase, isProUser, signOut as supabaseSignOut } from '../services/supabase';
 import { DEMO, demoMe } from '../services/demo';
 
 const AuthContext = createContext(null);
@@ -7,10 +7,42 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   // undefined = chargement, null = déconnecté
   const [user, setUser] = useState(DEMO ? (new URLSearchParams(window.location.search).has('invite') ? null : demoMe) : undefined);
+  const consentUpdateInFlight = useRef(new Set());
 
   const loadFullUser = useCallback(async (authUser) => {
+    let resolvedAuthUser = authUser;
+    let pendingConsentRequired = false;
+    if (
+      sessionStorage.getItem(PENDING_GOOGLE_CONSENT_KEY)
+      && consentUpdateInFlight.current.has(authUser.id)
+    ) return;
     try {
-      let { data: profile } = await supabase.from('users').select('*').eq('id', authUser.id).maybeSingle();
+      // OAuth quitte puis recharge la page. Récupérer l’accord mis de côté avant
+      // la redirection et l’enregistrer dans les métadonnées Auth du compte.
+      const rawConsent = sessionStorage.getItem(PENDING_GOOGLE_CONSENT_KEY);
+      if (rawConsent) {
+        pendingConsentRequired = true;
+        consentUpdateInFlight.current.add(authUser.id);
+        try {
+          const consent = JSON.parse(rawConsent);
+          if (consent?.accepted_terms !== true || consent?.accepted_privacy !== true) {
+            throw new Error('Le consentement Google est incomplet.');
+          }
+          const { data, error } = await supabase.auth.updateUser({
+            data: { ...authUser.user_metadata, ...consent },
+          });
+          if (error || !data?.user) throw error || new Error('Consentement non enregistré.');
+          resolvedAuthUser = data.user;
+          sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
+        } finally {
+          consentUpdateInFlight.current.delete(authUser.id);
+        }
+      }
+
+      const consentMetadata = resolvedAuthUser.user_metadata || {};
+      const acceptedTerms = consentMetadata.accepted_terms === true;
+      const acceptedTermsAt = consentMetadata.accepted_terms_at || null;
+      let { data: profile } = await supabase.from('users').select('*').eq('id', resolvedAuthUser.id).maybeSingle();
       if (!profile) {
         // Premier passage (nouveau compte, Google…) : crée la fiche publique,
         // sans quoi le profil est « introuvable » et rien ne peut être publié.
@@ -18,14 +50,34 @@ export function AuthProvider({ children }) {
         const name = String(base.name || '').replace(/\b(undefined|null)\b/gi, '').trim() || (authUser.email || '').split('@')[0] || 'Membre XERA1';
         const { data: created } = await supabase
           .from('users')
-          .upsert({ id: authUser.id, name, avatar: base.avatar || null, account_type: 'personal', account_subtype: 'fan', updated_at: new Date().toISOString() }, { onConflict: 'id' })
+          .upsert({
+            id: resolvedAuthUser.id,
+            name,
+            avatar: base.avatar || null,
+            account_type: 'personal',
+            account_subtype: 'fan',
+            ...(acceptedTerms ? { accepted_terms: true, accepted_terms_at: acceptedTermsAt } : {}),
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'id' })
           .select('*')
           .maybeSingle();
         profile = created;
+      } else if (acceptedTerms && profile.accepted_terms_at !== acceptedTermsAt) {
+        const { error } = await supabase
+          .from('users')
+          .update({ accepted_terms: true, accepted_terms_at: acceptedTermsAt })
+          .eq('id', resolvedAuthUser.id);
+        if (!error) profile = { ...profile, accepted_terms: true, accepted_terms_at: acceptedTermsAt };
       }
-      setUser(profile ? { ...authUser, ...profile, id: authUser.id } : authUser);
+      setUser(profile ? { ...resolvedAuthUser, ...profile, id: resolvedAuthUser.id } : resolvedAuthUser);
     } catch {
-      setUser(authUser);
+      if (pendingConsentRequired) {
+        sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
+        try { await supabase.auth.signOut(); } catch { /* fermeture locale assurée ci-dessous */ }
+        setUser(null);
+        return;
+      }
+      setUser(resolvedAuthUser);
     }
   }, []);
 

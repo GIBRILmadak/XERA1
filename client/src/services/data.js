@@ -6,6 +6,7 @@
 import { supabase } from './supabase';
 import { apiFetch } from './api';
 import { prepareUpload } from '../lib/compress';
+import { extractHashtags, findHashtags } from '../lib/hashtags';
 import { USER_BADGE_COLUMNS } from './badges';
 import { recordInteraction } from './feedAlgo';
 import { queueFeedEvent } from './feedEvents';
@@ -447,6 +448,9 @@ export async function createArc(userId, arc) {
  * d'envoi Fata dans la même transaction (contrat §8).
  */
 export async function createProof(userId, proof) {
+  if (findHashtags(proof.title || '').length) {
+    throw new Error('Les hashtags doivent être placés dans le texte, pas dans le titre.');
+  }
   if (DEMO) {
     await wait(500);
     const created = {
@@ -458,6 +462,7 @@ export async function createProof(userId, proof) {
       media_urls: proof.media_url ? [proof.media_url] : [],
       created_at: new Date().toISOString(),
       ...proof,
+      tags: extractHashtags(proof.description || ''),
       metadata: { ...(proof.metadata || {}), ...(proof.mentions?.length ? { mentions: proof.mentions } : {}) },
     };
     demoContent.unshift({
@@ -477,6 +482,7 @@ export async function createProof(userId, proof) {
     state: proof.state || 'success',
     title: proof.title.trim(),
     description: proof.description?.trim() || '',
+    tags: extractHashtags(proof.description || ''),
     media_url: proof.media_url || null,
     media_urls: proof.media_url ? [proof.media_url] : [],
     metadata: { ...(proof.metadata || {}), ...(proof.mentions?.length ? { mentions: proof.mentions } : {}) },
@@ -683,20 +689,89 @@ export async function countUserContent(userId) {
 
 export async function search(term) {
   const q = term.trim();
-  if (!q) return { users: [], arcs: [] };
+  if (!q) return { users: [], arcs: [], posts: [] };
   if (DEMO) {
     const l = q.toLowerCase();
     return {
       users: demoUsers.filter((u) => u.name.toLowerCase().includes(l)),
       arcs: demoArcs.filter((a) => a.title.toLowerCase().includes(l)),
+      posts: demoContent.filter((post) =>
+        String(post.title || '').toLowerCase().includes(l)
+        || String(post.description || '').toLowerCase().includes(l)
+        || (Array.isArray(post.tags) && post.tags.some((tag) => String(tag).replace(/^#/, '').toLowerCase() === l.replace(/^#/, ''))),
+      ).slice(0, 12),
     };
   }
   const like = `%${q.replace(/[%_]/g, '')}%`;
-  const [users, arcs] = await Promise.all([
+  const tagQuery = q.replace(/^#/, '').toLowerCase();
+  const [users, arcs, titlePosts, descriptionPosts, tagPosts] = await Promise.all([
     supabase.from('users').select(`${USER_BADGE_COLUMNS}, title`).ilike('name', like).limit(12),
     supabase.from('arcs').select(`id, title, goal, status, milestones, media_url, user_id, users(${USER_BADGE_COLUMNS})`).ilike('title', like).limit(12),
+    supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).ilike('title', like).order('created_at', { ascending: false }).limit(12),
+    supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).ilike('description', like).order('created_at', { ascending: false }).limit(12),
+    supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).overlaps('tags', [tagQuery]).order('created_at', { ascending: false }).limit(12),
   ]);
-  return { users: users.data || [], arcs: arcs.data || [] };
+  const posts = [...new Map([
+    ...(tagPosts.data || []),
+    ...(titlePosts.data || []),
+    ...(descriptionPosts.data || []),
+  ].map((post) => [post.id, post])).values()].slice(0, 12);
+  return { users: users.data || [], arcs: arcs.data || [], posts };
+}
+
+/** Publications portant exactement un hashtag, avec pagination pour tout parcourir. */
+export async function fetchContentByTag(tag, { offset = 0, limit = 24 } = {}) {
+  const normalized = String(tag || '').replace(/^#/, '').trim().toLowerCase();
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  const safeLimit = Math.min(50, Math.max(1, Math.floor(Number(limit) || 24)));
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,49}$/u.test(normalized)) return { posts: [], hasMore: false };
+
+  if (DEMO) {
+    const matching = demoContent.filter((post) =>
+      (Array.isArray(post.tags) && post.tags.some((value) => String(value).replace(/^#/, '').trim().toLowerCase() === normalized))
+      || extractHashtags(post.description || '').includes(normalized),
+    );
+    const posts = matching.slice(safeOffset, safeOffset + safeLimit);
+    return { posts, hasMore: safeOffset + posts.length < matching.length };
+  }
+
+  const needed = safeOffset + safeLimit + 1;
+  const candidatePageSize = 100;
+  async function scanMatches({ query, matches }) {
+    const found = [];
+    let candidateOffset = 0;
+    while (found.length < needed) {
+      const { data, error } = await query()
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(candidateOffset, candidateOffset + candidatePageSize - 1);
+      if (error) throw error;
+      const rows = data || [];
+      found.push(...rows.filter(matches));
+      candidateOffset += rows.length;
+      if (rows.length < candidatePageSize) break;
+    }
+    return found.slice(0, needed);
+  }
+
+  const [tagMatches, textMatches] = await Promise.all([
+    scanMatches({
+      query: () => supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).contains('tags', [normalized]),
+      matches: () => true,
+    }),
+    scanMatches({
+      // ilike narrows candidates; parsing the body below enforces an exact hashtag boundary.
+      query: () => supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).ilike('description', `%#${normalized}%`),
+      matches: (post) => findHashtags(post.description || '').some((found) => found.normalized === normalized),
+    }),
+  ]);
+  const allMatches = [...new Map([...tagMatches, ...textMatches].map((post) => [post.id, post])).values()]
+    .sort((a, b) => {
+      const dateOrder = String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      return dateOrder || String(a.id).localeCompare(String(b.id));
+    });
+  const posts = allMatches.slice(safeOffset, safeOffset + safeLimit);
+  return { posts, hasMore: allMatches.length > safeOffset + safeLimit };
 }
 
 /** Recherche de profils et de Pages Pro pour les mentions dans une publication. */
