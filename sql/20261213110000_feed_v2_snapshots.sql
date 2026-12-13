@@ -4,7 +4,7 @@
 
 BEGIN;
 
-CREATE TABLE public.feed_v2_snapshots (
+CREATE TABLE IF NOT EXISTS public.feed_v2_snapshots (
     viewer_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     session_id uuid NOT NULL,
     feed_mode text NOT NULL CHECK (feed_mode = 'for_you'),
@@ -18,7 +18,7 @@ CREATE TABLE public.feed_v2_snapshots (
         CHECK (cardinality(content_ids) <= 200)
 );
 
-CREATE INDEX feed_v2_snapshots_expires_idx
+CREATE INDEX IF NOT EXISTS feed_v2_snapshots_expires_idx
     ON public.feed_v2_snapshots (expires_at);
 
 ALTER TABLE public.feed_v2_snapshots ENABLE ROW LEVEL SECURITY;
@@ -28,9 +28,11 @@ GRANT SELECT ON TABLE public.feed_v2_snapshots TO authenticated;
 GRANT INSERT (viewer_id, session_id, feed_mode, filter_key, content_ids)
     ON TABLE public.feed_v2_snapshots TO authenticated;
 
+DROP POLICY IF EXISTS feed_v2_snapshots_select_own ON public.feed_v2_snapshots;
 CREATE POLICY feed_v2_snapshots_select_own
     ON public.feed_v2_snapshots FOR SELECT TO authenticated
     USING (viewer_id = auth.uid());
+DROP POLICY IF EXISTS feed_v2_snapshots_insert_own ON public.feed_v2_snapshots;
 CREATE POLICY feed_v2_snapshots_insert_own
     ON public.feed_v2_snapshots FOR INSERT TO authenticated
     WITH CHECK (viewer_id = auth.uid());
@@ -56,7 +58,8 @@ BEGIN
       AND s.created_at >= now() - interval '1 hour';
     SELECT count(*)::integer INTO v_existing_snapshots
     FROM public.feed_v2_snapshots s
-    WHERE s.viewer_id = v_viewer;
+    WHERE s.viewer_id = v_viewer
+      AND s.expires_at > now();
     IF v_recent_creations >= 10 OR v_existing_snapshots >= 100 THEN
         RAISE EXCEPTION 'FEED_SNAPSHOT_RATE_LIMIT_EXCEEDED' USING ERRCODE = '54000';
     END IF;
@@ -64,6 +67,7 @@ BEGIN
 END;
 $function$;
 
+DROP TRIGGER IF EXISTS feed_v2_snapshots_rate_limit ON public.feed_v2_snapshots;
 CREATE TRIGGER feed_v2_snapshots_rate_limit
     BEFORE INSERT ON public.feed_v2_snapshots
     FOR EACH ROW EXECUTE FUNCTION public.xera1_guard_feed_v2_snapshot_insert();
@@ -197,24 +201,5 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.xera1_purge_feed_v2_snapshots() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.xera1_purge_feed_v2_snapshots() TO service_role;
-
-DO $schedule$
-DECLARE
-    v_job_id bigint;
-BEGIN
-    IF EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'pg_cron') THEN
-        BEGIN
-            EXECUTE 'SELECT cron.schedule($1, $2, $3)'
-            INTO v_job_id
-            USING 'xera1-purge-feed-v2-snapshots', '29 3 * * *',
-                  'SELECT public.xera1_purge_feed_v2_snapshots();';
-        EXCEPTION WHEN OTHERS THEN
-            RAISE NOTICE 'pg_cron could not schedule feed snapshot cleanup; schedule xera1_purge_feed_v2_snapshots daily.';
-        END;
-    ELSE
-        RAISE NOTICE 'pg_cron is not installed; schedule xera1_purge_feed_v2_snapshots daily before enabling V2.';
-    END IF;
-END;
-$schedule$;
 
 COMMIT;

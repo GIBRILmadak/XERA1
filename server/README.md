@@ -67,11 +67,13 @@ Rappels email (optionnels)
     - `RETURN_REMINDER_EMAIL_API_KEY=<cle API>` (si provider `resend`)
     - `RETURN_REMINDER_EMAIL_WEBHOOK_URL=https://...` (si provider `webhook`)
     - `RETURN_REMINDER_EMAIL_WEBHOOK_TOKEN=<token optionnel>`
-- En `Vercel Hobby`, les crons `*/10 * * * *` ne sont pas acceptes. Utilisez un scheduler externe qui appelle:
+- En `Vercel Hobby`, les crons `*/10 * * * *` ne sont pas acceptes. Utilisez un scheduler externe pour les traitements fréquents, par exemple:
     - `GET /api/cron/send-reminder-emails`
     - `GET /api/cron/sweep-subscriptions`
-    - header recommande: `Authorization: Bearer <CRON_SECRET>`
-- Si vous passez plus tard sur `Vercel Pro`, vous pouvez reintroduire des crons Vercel avec le meme `CRON_SECRET`.
+    - header: `Authorization: Bearer <CRON_SECRET>`
+- Le cron quotidien `/api/cron/daily` est déclaré dans `vercel.json` et lance aussi la purge quotidienne Feed V2.
+- Configurez `CRON_SECRET` dans les variables Vercel et dans le scheduler externe. Les routes cron répondent `503` si cette variable manque et refusent (`401`) un secret incorrect.
+- Les traitements plus fréquents que quotidien restent externalisés tant que le plan Vercel n'autorise pas leur fréquence.
 - Les confirmations de paiement KPay utilisent le meme fournisseur email (`resend` ou `webhook`) mais restent transactionnelles : `RETURN_REMINDER_EMAIL_ENABLED` peut rester a `0` sans bloquer l'email d'activation. Configurez le fournisseur, l'expediteur et sa cle API.
 - Campagnes email actuellement gerees:
     - rappel de post du jour avec lien direct vers l'ouverture du formulaire

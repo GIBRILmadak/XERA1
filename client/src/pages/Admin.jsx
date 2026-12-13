@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
@@ -403,12 +403,21 @@ function PartnerApi() {
     const response = await api('/api/admin/partner-api/audit?limit=30');
     return response.items || [];
   }, []);
-  const activePartners = (partners || []).filter((partner) => partner.status === 'active');
+  const activePartners = useMemo(
+    () => (partners || []).filter((partner) => partner.status === 'active'),
+    [partners],
+  );
   const selectedPartner = activePartners.find((partner) => partner.id === keyForm.partner_id);
 
   useEffect(() => {
-    if (!keyForm.partner_id && activePartners.length) {
-      const partner = activePartners[0];
+    const partner = selectedPartner || activePartners[0];
+    if (!partner) {
+      if (keyForm.partner_id) {
+        setKeyForm((current) => ({ ...current, partner_id: '' }));
+      }
+      return;
+    }
+    if (partner.id !== keyForm.partner_id) {
       setKeyForm((current) => ({
         ...current,
         partner_id: partner.id,
@@ -416,7 +425,7 @@ function PartnerApi() {
         rate_limit_per_minute: String(partner.default_rate_limit_per_minute),
       }));
     }
-  }, [partners, keyForm.partner_id]);
+  }, [activePartners, keyForm.partner_id, selectedPartner]);
 
   function refreshAll() {
     loadPartners();

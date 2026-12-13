@@ -4,7 +4,7 @@
 
 BEGIN;
 
-CREATE TABLE public.feed_v2_events (
+CREATE TABLE IF NOT EXISTS public.feed_v2_events (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     viewer_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     event_id uuid NOT NULL,
@@ -38,14 +38,14 @@ CREATE TABLE public.feed_v2_events (
     )
 );
 
-CREATE INDEX feed_v2_events_viewer_created_idx
+CREATE INDEX IF NOT EXISTS feed_v2_events_viewer_created_idx
     ON public.feed_v2_events (viewer_id, created_at DESC);
-CREATE INDEX feed_v2_events_created_idx
+CREATE INDEX IF NOT EXISTS feed_v2_events_created_idx
     ON public.feed_v2_events (created_at);
-CREATE INDEX feed_v2_events_content_type_created_idx
+CREATE INDEX IF NOT EXISTS feed_v2_events_content_type_created_idx
     ON public.feed_v2_events (content_id, event_type, created_at DESC)
     WHERE content_id IS NOT NULL;
-CREATE INDEX feed_v2_events_target_type_created_idx
+CREATE INDEX IF NOT EXISTS feed_v2_events_target_type_created_idx
     ON public.feed_v2_events (target_user_id, event_type, created_at DESC)
     WHERE target_user_id IS NOT NULL;
 
@@ -54,9 +54,11 @@ ALTER TABLE public.feed_v2_events FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.feed_v2_events FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.feed_v2_events TO authenticated;
 
+DROP POLICY IF EXISTS feed_v2_events_select_own ON public.feed_v2_events;
 CREATE POLICY feed_v2_events_select_own
     ON public.feed_v2_events FOR SELECT TO authenticated
     USING (viewer_id = auth.uid());
+DROP POLICY IF EXISTS feed_v2_events_insert_own ON public.feed_v2_events;
 CREATE POLICY feed_v2_events_insert_own
     ON public.feed_v2_events FOR INSERT TO authenticated
     WITH CHECK (viewer_id = auth.uid());
@@ -196,26 +198,5 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.xera1_purge_feed_events_v2() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.xera1_purge_feed_events_v2() TO service_role;
-
--- Use pg_cron when enabled; otherwise schedule this function daily before
--- enabling V2. Failure to schedule is non-fatal and is documented.
-DO $schedule$
-DECLARE
-    v_job_id bigint;
-BEGIN
-    IF EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'pg_cron') THEN
-        BEGIN
-            EXECUTE 'SELECT cron.schedule($1, $2, $3)'
-            INTO v_job_id
-            USING 'xera1-purge-feed-events-v2', '17 3 * * *',
-                  'SELECT public.xera1_purge_feed_events_v2();';
-        EXCEPTION WHEN OTHERS THEN
-            RAISE NOTICE 'pg_cron could not schedule feed event retention; schedule xera1_purge_feed_events_v2 daily.';
-        END;
-    ELSE
-        RAISE NOTICE 'pg_cron is not installed; schedule xera1_purge_feed_events_v2 daily before enabling V2.';
-    END IF;
-END;
-$schedule$;
 
 COMMIT;
