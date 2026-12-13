@@ -21,7 +21,9 @@ Chaque partenaire a un identifiant immuable, une fiche de configuration et une o
 
 Les migrations de base 20261213180000_general_partner_api.sql, 20261213190000_partner_api_sandbox.sql et 20261213200000_partner_review_lint_cleanup.sql ont été appliquées au projet Supabase XERA1 de production le 13 décembre 2026. Le lint SQL distant ne signale aucune erreur.
 
-Le code du serveur, le client web et les pages de documentation décrits ici sont encore sur la branche de livraison ; ils ne sont pas déployés par ce changement. Ils doivent être publiés ensemble après la revue du dépôt.
+Le code du serveur, le client web et les pages de documentation sont fusionnés dans main par la PR #43 (commit 90752d71). Ils ne sont toutefois pas encore déployés sur xera1.xyz : le contrôle public de GET /api/v1/brand renvoie toujours 404, et cet environnement de travail n’a pas de session ni de jeton Vercel.
+
+Le schéma de production est prêt, mais les nouvelles routes et interfaces ne sont pas encore actives pour les utilisateurs. Il faut publier la version de main dans le projet Vercel XERA1 puis vérifier GET /api/v1/brand avant d’annoncer la mise en service.
 
 La fiche historique FindInRDC était déjà clôturée dans la base. La migration respecte ce statut définitif et ne la réactive pas. Il n’est pas possible de réutiliser son identifiant findinrdc ; une reprise du partenariat demanderait une nouvelle fiche avec un identifiant différent, après validation de l’accord. Les transmissions créateur restent désactivées et aucune clé FindInRDC de production n’a été remise.
 
