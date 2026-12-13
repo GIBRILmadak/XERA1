@@ -38,7 +38,7 @@ export const FEED_SIGNAL_WEIGHTS = Object.freeze({
 });
 const INVERSE_ACTION = { unlike: 'like', unbookmark: 'bookmark', unfollow: 'follow', unhide_post: 'hide_post', unhide_author: 'hide_author' };
 
-const empty = () => ({ types: {}, states: {}, users: {}, tags: {}, queries: {}, arcs: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0 });
+const empty = () => ({ types: {}, states: {}, users: {}, tags: {}, queries: {}, arcs: {}, seen: {}, updatedAt: Date.now(), interactionCount: 0, eventDecayVersion: 2 });
 const key = (userId) => (userId ? `immersive_prefs_v1:${userId}` : 'immersive_prefs_v1:guest');
 
 function decayMap(map, factor, floor) {
@@ -53,7 +53,7 @@ function decayMap(map, factor, floor) {
 function prune(obj, max) {
   const keys = Object.keys(obj || {});
   if (keys.length <= max) return obj;
-  keys.sort((a, b) => (obj[b] || 0) - (obj[a] || 0));
+  keys.sort((a, b) => Math.abs(Number(obj[b]) || 0) - Math.abs(Number(obj[a]) || 0) || a.localeCompare(b));
   return Object.fromEntries(keys.slice(0, max).map((k) => [k, obj[k]]));
 }
 
@@ -78,9 +78,11 @@ function save(userId, prefs) {
 /** Charge les préférences et applique une décroissance configurable de 72 h. */
 export function loadPrefs(userId) {
   let prefs;
+  let storedPrefs = null;
   try {
     const raw = localStorage.getItem(key(userId));
-    prefs = raw ? { ...empty(), ...JSON.parse(raw) } : empty();
+    storedPrefs = raw ? JSON.parse(raw) : null;
+    prefs = storedPrefs ? { ...empty(), ...storedPrefs } : empty();
   } catch {
     return empty();
   }
@@ -94,15 +96,29 @@ export function loadPrefs(userId) {
   const rawEvents = prefs.events && typeof prefs.events === 'object' && !Array.isArray(prefs.events) ? prefs.events : {};
   const now = Date.now();
   const eventCutoff = now - 90 * 864e5;
+  const migrateEventDecay = storedPrefs && Number(storedPrefs.eventDecayVersion) !== 2;
+  const previousUpdatedAt = finiteNumber(storedPrefs?.updatedAt, now, 0, now + 60000);
   prefs.events = Object.fromEntries(Object.entries(rawEvents).filter(([, event]) =>
     event && typeof event === 'object' && Number.isFinite(Number(event.weight)) &&
     Number.isFinite(Number(event.at)) && Number(event.at) >= eventCutoff && Number(event.at) <= now + 60000 &&
     event.dimensions && typeof event.dimensions === 'object' && Array.isArray(event.dimensions.tags),
-  ));
-  if (Object.keys(prefs.events).length !== Object.keys(rawEvents).length) save(userId, prefs);
+  ).map(([id, event]) => {
+    // Earlier versions decayed each event here and then decayed it again while
+    // scoring a content item. Restore its original magnitude once on upgrade;
+    // inactive toggle events are never used as ranking signals.
+    if (!migrateEventDecay || event.active !== true) return [id, event];
+    const ageAtLastDecayHours = Math.max(0, Math.min(90 * 24, (previousUpdatedAt - Number(event.at)) / 3600000));
+    const restoredWeight = Number(event.weight) * 2 ** (ageAtLastDecayHours / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
+    return [id, { ...event, weight: Math.max(-8, Math.min(8, restoredWeight)) }];
+  }));
+  const prefsNeedSave = Object.keys(prefs.events).length !== Object.keys(rawEvents).length || migrateEventDecay;
+  prefs.eventDecayVersion = 2;
   prefs.interactionCount = Math.max(0, Number(prefs.interactionCount) || 0);
   const elapsed = Math.max(0, now - (Number(prefs.updatedAt) || now));
-  if (elapsed < FEED_RANKING_CONFIG.preferenceUpdateIntervalHours * 3600e3) return prefs;
+  if (elapsed < FEED_RANKING_CONFIG.preferenceUpdateIntervalHours * 3600e3) {
+    if (prefsNeedSave) save(userId, prefs);
+    return prefs;
+  }
   const factor = 0.5 ** (elapsed / 3600e3 / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
   const floor = 0.008;
   const decayed = {
@@ -113,7 +129,6 @@ export function loadPrefs(userId) {
     tags: decayMap(prefs.tags, factor, floor),
     queries: decayMap(prefs.queries, factor, floor),
     arcs: decayMap(prefs.arcs, factor, floor),
-    events: Object.fromEntries(Object.entries(prefs.events).map(([id, event]) => [id, { ...event, weight: Number(event.weight) * factor }]).filter(([, event]) => Number.isFinite(event.weight))),
     updatedAt: now,
   };
   save(userId, decayed);
@@ -139,12 +154,19 @@ function interactionDimensions(content) {
 }
 
 function applyContribution(prefs, event, direction) {
-  const amount = event.weight * direction;
+  const amount = Number(event.weight) * direction;
   bump(prefs.types, event.dimensions.type, amount);
   bump(prefs.states, event.dimensions.state, amount * 0.7);
   bump(prefs.users, event.dimensions.user, amount);
   bump(prefs.arcs, event.dimensions.arc, amount);
   event.dimensions.tags.forEach((tag) => bump(prefs.tags, tag, amount));
+}
+
+function eventWeightAt(event, now) {
+  const at = finiteNumber(event?.at, NaN, 0, now + 60000);
+  if (!Number.isFinite(at) || at > now) return 0;
+  const ageHours = Math.max(0, (now - at) / 3600000);
+  return finiteNumber(event?.weight, 0, -8, 8) * 0.5 ** (ageHours / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
 }
 
 /** Apprentissage : encouragement (« like »), vue prolongée (« view »). */
@@ -160,7 +182,7 @@ export function recordInteraction(userId, content, action, { eventId, reverseEve
     const sourceId = reverseEventId || `${inverse}:${contentKey}`;
     const previous = prefs.events[sourceId];
     if (!previous?.active) return false;
-    applyContribution(prefs, previous, -1);
+    applyContribution(prefs, { ...previous, weight: eventWeightAt(previous, now) }, -1);
     previous.active = false;
     previous.at = now;
     prefs.interactionCount = Math.max(0, prefs.interactionCount - 1);
@@ -208,7 +230,11 @@ export function recordSearch(userId, query) {
 /** Bounded local interests used only to choose candidate queries. */
 export function getFeedInterestSeeds(userId, { tags = 10, arcs = 8 } = {}) {
   const prefs = loadPrefs(userId);
-  const topTags = Object.entries({ ...prefs.tags, ...prefs.queries })
+  const combinedTags = { ...prefs.tags };
+  for (const [tag, score] of Object.entries(prefs.queries || {})) {
+    combinedTags[tag] = (Number(combinedTags[tag]) || 0) + (Number(score) || 0);
+  }
+  const topTags = Object.entries(combinedTags)
     .filter(([, score]) => Number.isFinite(Number(score)) && Number(score) > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))
     .slice(0, tags)
@@ -260,13 +286,8 @@ function localContentSignal(prefs, contentId, now) {
   let total = 0;
   for (const event of Object.values(prefs.events || {})) {
     if (!event.active || event.dimensions?.content !== contentId) continue;
-    const at = finiteNumber(event.at, NaN, 0, now + 60000);
-    if (!Number.isFinite(at) || at > now) continue;
-    const hours = (now - at) / 3600000;
-    if (hours > 90 * 24) continue;
-    const weight = finiteNumber(event.weight, 0, -8, 8);
-    const halfLife = FEED_RANKING_CONFIG.freshnessHalfLifeHours;
-    total += weight * 0.5 ** (hours / halfLife);
+    if (now - Number(event.at) > 90 * 864e5) continue;
+    total += eventWeightAt(event, now);
   }
   return { value: clamp(0.5 + total / 20), net: total };
 }

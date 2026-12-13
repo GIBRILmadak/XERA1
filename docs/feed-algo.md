@@ -386,3 +386,24 @@ the snapshot RPC's need to select `content` through authenticated RLS,
 `feedback_inbox` sender checks, and the installed `increment_views` and
 `toggle_courage` bodies/grants. The implementation has not been validated
 against those live results.
+
+## Phase 7 — signal correctness
+
+The first hardening pass corrects three ranking-signal issues without changing
+the configured Fata or plan multipliers. Stored per-interaction events now keep
+their original bounded weight; ranking applies one 72-hour half-life based on
+the event timestamp. Aggregate preference maps still decay on the existing
+three-hour update cadence. On first load, older local preference records are
+upgraded to event-decay version 2 by approximately restoring the decay applied
+by earlier versions, using their saved `updatedAt` and event timestamps. This
+cannot recover precision already lost in old browser state.
+
+Preference pruning now keeps the strongest positive and negative values by
+absolute magnitude, with a stable key tie-break. Topic candidate seeds add tag
+and search preferences rather than allowing search entries to overwrite tag
+weights. Event reversals subtract the event's currently decayed contribution so
+removing an old bookmark or encouragement does not erase newer affinity.
+
+Phase 7 checks: pending until implementation verification. This remains a
+client-side preference model; server events do not yet provide cross-device
+ranking features. No production lift is claimed.

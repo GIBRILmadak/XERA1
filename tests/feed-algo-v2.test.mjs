@@ -78,6 +78,51 @@ test('rejects invalid preference values loaded from local storage', () => {
   assert.equal(prefs.tags.build, 100);
 });
 
+test('event signals decay once and upgrades previously double-decayed local events', () => {
+  const now = Date.now();
+  const event = { active: true, weight: 4, at: now - 72 * 3600000, dimensions: { content: 'decay-target', tags: [] } };
+  storage.set('immersive_prefs_v1:legacy-decay', JSON.stringify({
+    updatedAt: now,
+    interactionCount: 1,
+    events: { legacy: event },
+  }));
+  const upgraded = loadPrefs('legacy-decay');
+  assert.equal(upgraded.eventDecayVersion, 2);
+  assert.equal(upgraded.events.legacy.weight, 8);
+  const ranked = rankFeedDetailed([{ ...post, id: 'decay-target', created_at: new Date(now).toISOString() }], {
+    user: { id: 'legacy-decay' },
+    now,
+  });
+  assert.equal(ranked.details[0].signals.recentContentInteractionNet, 4);
+
+  storage.set('immersive_prefs_v1:single-decay', JSON.stringify({
+    updatedAt: now,
+    eventDecayVersion: 2,
+    interactionCount: 1,
+    events: { current: { ...event, weight: 6, dimensions: { content: 'single-decay-target', tags: [] } } },
+  }));
+  const current = loadPrefs('single-decay');
+  assert.equal(current.events.current.weight, 6);
+  const currentRank = rankFeedDetailed([{ ...post, id: 'single-decay-target' }], { user: { id: 'single-decay' }, now });
+  assert.equal(currentRank.details[0].signals.recentContentInteractionNet, 3);
+});
+
+test('keeps strong negative interests during pruning and combines search and tag weights', () => {
+  const now = Date.now();
+  const tags = Object.fromEntries(Array.from({ length: 199 }, (_, index) => [`positive-${index}`, index + 1]));
+  tags['negative-strong'] = -50;
+  storage.set('immersive_prefs_v1:negative-prune', JSON.stringify({ updatedAt: now, tags }));
+  recordInteraction('negative-prune', { ...post, tags: ['new-positive'] }, 'bookmark', { eventId: 'negative-prune-bookmark' });
+  assert.equal(loadPrefs('negative-prune').tags['negative-strong'], -50);
+
+  storage.set('immersive_prefs_v1:combined-seeds', JSON.stringify({
+    updatedAt: now,
+    tags: { alpha: 2 },
+    queries: { alpha: 3, beta: 4 },
+  }));
+  assert.deepEqual(getFeedInterestSeeds('combined-seeds', { tags: 2 }).tags, ['alpha', 'beta']);
+});
+
 test('retains ARC interests and returns a bounded, deduplicated candidate pool in source order', () => {
   const arcPost = { ...post, id: 'arc-post', arc_id: 'arc-1' };
   assert.equal(recordInteraction(viewer, arcPost, 'bookmark', { eventId: 'bookmark:arc-post' }), true);
