@@ -9,6 +9,7 @@
 
 export const FEED_RANKING_CONFIG = Object.freeze({
   freshnessHalfLifeHours: 72,
+  engagementEvidenceHalfLifeHours: 168,
   preferenceHalfLifeHours: 72,
   preferenceUpdateIntervalHours: 3,
   weights: Object.freeze({ affinity: 8, engagement: 6, proofQuality: 6, freshness: 4, regularity: 3 }),
@@ -333,13 +334,18 @@ function localContentSignal(prefs, contentId, now) {
   return { value: clamp(0.5 + total / 20), net: total };
 }
 
-function engagementScore(content, localSignal) {
+function engagementScore(content, localSignal, ageHours) {
   const views = Math.floor(finiteNumber(content.views, 0, 0, 1e9));
   const rawEncouragements = Math.floor(finiteNumber(content.encouragements_count ?? content.encouragements, 0, 0, 1e9));
   if (views === 0 && rawEncouragements === 0) return 0.75 * 0.5 + 0.25 * localSignal.value;
-  const encouragements = Math.min(rawEncouragements, views + 1000);
-  // Beta prior (2/20) keeps a handful of early reactions from dominating.
-  const posteriorRate = (encouragements + 2) / (views + 20);
+  const evidenceAge = Number.isFinite(ageHours) ? Math.max(0, ageHours) : Infinity;
+  const evidenceFactor = 0.5 ** (evidenceAge / FEED_RANKING_CONFIG.engagementEvidenceHalfLifeHours);
+  // Lifetime counters have no impression timestamps in the current schema.
+  // Decay their effective sample size by post age and cap positives at views.
+  const effectiveViews = views * evidenceFactor;
+  const effectiveEncouragements = Math.min(rawEncouragements, views) * evidenceFactor;
+  // A Beta prior (2 positives / 20 impressions) smooths small samples.
+  const posteriorRate = (effectiveEncouragements + 2) / (effectiveViews + 20);
   const countSignal = clamp((posteriorRate - 0.04) / 0.36);
   return clamp(0.75 * countSignal + 0.25 * localSignal.value);
 }
@@ -422,7 +428,7 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
   const localSignal = localContentSignal(prefs, content.id, now);
   const affinityDetail = affinityScore(content, prefs, followedIds, followedPageIds, role, coldStart);
   const affinity = affinityDetail.value;
-  const engagement = engagementScore(content, localSignal);
+  const engagement = engagementScore(content, localSignal, ageHours);
   const quality = proofQuality(content);
   const regularity = regularityScore(content);
   const seenAt = finiteNumber(prefs.seen?.[content.id], NaN, 0, now + 60000);

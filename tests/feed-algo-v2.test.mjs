@@ -275,7 +275,7 @@ test('retains ARC interests and returns a bounded, deduplicated candidate pool i
   assert.equal(merged.filter((item) => item.id === 'recent-0').length, 1);
 });
 
-test('uses a deterministic 72-hour freshness half-life and preserves Fata and plan multipliers', () => {
+test('uses age-aware engagement confidence and preserves Fata and plan multipliers', () => {
   const now = Date.parse('2026-12-13T12:00:00.000Z');
   const fresh = { ...post, id: 'fresh', created_at: new Date(now).toISOString(), views: 10, encouragements_count: 2 };
   const old = { ...fresh, id: 'old', created_at: new Date(now - 72 * 3600000).toISOString() };
@@ -287,12 +287,20 @@ test('uses a deterministic 72-hour freshness half-life and preserves Fata and pl
   const details = Object.fromEntries(first.details.map((detail) => [detail.contentId, detail]));
   assert.equal(details.fresh.freshness, 1);
   assert.equal(details.old.freshness, 0.5);
+  assert.ok(details.old.engagement < details.fresh.engagement);
   assert.equal(details['fata-pro'].fataMultiplier, FATA_BOOST);
   assert.equal(details['fata-pro'].planMultiplier, 5);
   assert.equal(details['fata-pro'].finalScore, details['fata-pro'].baseScore * 25);
   assert.equal(Object.values(details.fresh.contributions).reduce((sum, value) => sum + value, 0), details.fresh.baseScore);
   assert.equal(FEED_RANKING_CONFIG.freshnessHalfLifeHours, 72);
+  assert.equal(FEED_RANKING_CONFIG.engagementEvidenceHalfLifeHours, 168);
   assert.deepEqual(PLAN_BOOST, { pro: 5, medium: 1.5, standard: 1.125 });
+
+  const counters = rankFeedDetailed([
+    { ...fresh, id: 'capped', encouragements_count: 10 },
+    { ...fresh, id: 'inflated', encouragements_count: 1000 },
+  ], { user: { id: viewer }, now });
+  assert.equal(counters.details[0].engagement, counters.details[1].engagement);
 });
 
 test('personalizes by positive interests and lowers a quickly skipped post', () => {

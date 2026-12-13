@@ -501,3 +501,26 @@ using `SUPABASE_URL=https://test.supabase.co` and a dummy service key),
 chunk warning). The test import prints the existing placeholder VAPID warning.
 SQL runtime/RLS behavior remains unverified; no production ranking lift is
 claimed. No migration or remote database call was executed.
+
+## Performance follow-up — age-aware engagement confidence
+
+Aggregate encouragements are capped at the observed view count, so an
+inconsistent or inflated reaction counter cannot outrank every candidate.
+Engagement uses the existing Beta prior (2 positives / 20 impressions), with
+the effective lifetime views and reactions decaying together over a configured
+168-hour half-life based on post age. This shrinks old aggregate rates toward
+the prior as evidence gets stale; it does not pretend that the schema has
+time-stamped impressions. Viewer-specific event signals still use their own
+72-hour event decay. Fata ×5 and all plan multipliers are unchanged.
+
+Tests compare same-rate fresh and old content, verify that reactions above view
+count are capped, and reassert deterministic ordering and the configured
+business multipliers. The age-based decay is an initial calibration proxy, not
+a measured production optimum; impression-level engagement timestamps and a
+controlled online experiment are needed to tune it.
+
+Engagement calibration checks: `npm.cmd test` exited 0 (all suites passed; 24
+feed tests, using dummy Supabase server values),
+`npm.cmd --prefix client run lint` exited 0 (22 existing warnings), and
+`npm.cmd --prefix client run build` exited 0 (Vite 8.2.1; 546.65 kB main chunk
+warning). The existing placeholder VAPID warning remains in the test run.
