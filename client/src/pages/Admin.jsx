@@ -600,16 +600,16 @@ function PartnerApi() {
 
   return (
     <div className="stack">
-      <section className="card card--pad stack">
-        <div className="row" style={{ alignItems: 'flex-start', gap: 14 }}>
-          <span className="lead-icon"><Icon name="api" /></span>
+      <section className="card card--pad stack partner-api-hero">
+        <div className="row partner-api-hero-head" style={{ alignItems: 'flex-start', gap: 14 }}>
+          <span className="lead-icon partner-api-hero-icon"><Icon name="api" /></span>
           <div className="grow">
             <h2 style={{ margin: 0, fontSize: 18 }}>Accès partenaires</h2>
             <p className="muted" style={{ margin: '5px 0 0' }}>Créez et suspendez des intégrations ici. Chaque clé appartient à une fiche partenaire ; les projets restent privés tant que leur propriétaire ne les transmet pas.</p>
           </div>
           <Badge>{(keys || []).filter((key) => !key.revoked_at && (!key.expires_at || Date.parse(key.expires_at) > Date.now())).length} clé(s) utilisable(s)</Badge>
         </div>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="row partner-api-highlights" style={{ flexWrap: 'wrap', gap: 8 }}>
           <Badge icon="security">Secret affiché une fois</Badge>
           <Badge icon="tune">Permissions par partenaire et par clé</Badge>
           <Badge icon="speed">Limites appliquées côté serveur</Badge>
