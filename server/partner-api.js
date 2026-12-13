@@ -145,12 +145,15 @@ function createPartnerApiRouter({ supabase }) {
             }
 
             req.partnerApiKey = { ...key, partner };
-            supabase
+            void supabase
                 .from("xera_partner_api_keys")
                 .update({ last_used_at: new Date().toISOString() })
                 .eq("id", key.id)
                 .then(({ error: updateError }) => {
-                    if (updateError) console.error("Partner API key usage update failed:", updateError.code || updateError.message);
+                    if (updateError) throw updateError;
+                })
+                .catch((updateError) => {
+                    console.error("Partner API key usage update failed:", updateError?.code || updateError?.message || "unknown error");
                 });
             return next();
         } catch (error) {
