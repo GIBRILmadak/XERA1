@@ -23,7 +23,7 @@ Les décisions éditoriales de FindInRDC ne changent pas la progression du proje
 
 ## 3. Ce que XERA1 a déjà préparé
 
-Le socle API et l’interface de documentation sont préparés dans l’environnement de développement local. **Ils ne sont pas encore déployés en production, la migration Supabase n’a pas été appliquée et aucune clé n’a été remise à FindInRDC.**
+Le socle API, le dashboard partenaires et l’interface de documentation sont préparés sur la branche de livraison. Les trois migrations Supabase sont appliquées au projet XERA de production. **Le nouveau serveur et l’interface ne sont pas encore déployés ; la fiche FindInRDC est en attente de validation et aucune clé n’a été remise à FindInRDC.**
 
 ### Fonctionnalités préparées
 

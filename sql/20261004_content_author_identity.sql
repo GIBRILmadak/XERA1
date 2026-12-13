@@ -1,1 +1,2 @@
-par exemple 
+-- This migration has been applied and is tracked by Supabase CLI at:
+-- supabase/migrations/20261004111534_separate_content_author_identity.sql

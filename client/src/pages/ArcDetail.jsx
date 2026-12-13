@@ -251,6 +251,7 @@ export default function ArcDetail() {
   const [collaborators, setCollaborators] = useState([]);
   const [collabBusy, setCollabBusy] = useState(false);
   const [findinSubmission, setFindinSubmission] = useState(null);
+  const [findinAvailable, setFindinAvailable] = useState(false);
   const [findinSheet, setFindinSheet] = useState(false);
   const [findinBusy, setFindinBusy] = useState(false);
   const { toast } = useUi();
@@ -276,9 +277,16 @@ export default function ArcDetail() {
       setCollaborators(members);
       if (a && user?.id === a.user_id && !a.page_id) {
         apiFetch(`/api/partner-submissions/${encodeURIComponent(a.id)}`)
-          .then((response) => setFindinSubmission(response.submission || null))
-          .catch(() => setFindinSubmission(null));
+          .then((response) => {
+            setFindinAvailable(response.available === true);
+            setFindinSubmission(response.submission || null);
+          })
+          .catch(() => {
+            setFindinAvailable(false);
+            setFindinSubmission(null);
+          });
       } else {
+        setFindinAvailable(false);
         setFindinSubmission(null);
       }
     } catch (error) {
@@ -365,7 +373,7 @@ export default function ArcDetail() {
           (isOwner || isCollaborator) && (
             <>
               {canContribute && <IconLink to={`/creer/preuve?arc=${arc.id}`} icon="add_photo_alternate" label="Ajouter une preuve" />}
-              {isOwner && !arc.page_id && (
+              {isOwner && !arc.page_id && findinAvailable && (
                 <button className="icon-btn" onClick={() => setFindinSheet(true)} aria-label="Transmettre à FindInRDC" title="Transmettre à FindInRDC"><Icon name="send" /></button>
               )}
               {isOwner && <button className="icon-btn" onClick={() => setEditArc(true)} aria-label="Modifier le projet"><Icon name="edit" /></button>}
@@ -374,7 +382,7 @@ export default function ArcDetail() {
         }
       />
       {isOwner && <ArcEditSheet open={editArc} onClose={() => setEditArc(false)} arc={arc} onSaved={(saved) => setArc((a) => ({ ...a, ...saved }))} />}
-      {isOwner && <FindInSubmissionSheet open={findinSheet} onClose={() => setFindinSheet(false)} arc={arc} submission={findinSubmission} onSubmitted={setFindinSubmission} />}
+      {isOwner && findinAvailable && <FindInSubmissionSheet open={findinSheet} onClose={() => setFindinSheet(false)} arc={arc} submission={findinSubmission} onSubmitted={setFindinSubmission} />}
       <main className="main">
         <section className="arc-hero">
           <div className="cover" onClick={() => arc.media_url && setViewer(arc.media_url)} role={arc.media_url ? 'button' : undefined} aria-label={arc.media_url ? 'Voir la couverture en grand' : undefined}>

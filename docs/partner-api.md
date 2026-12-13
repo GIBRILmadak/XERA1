@@ -278,7 +278,9 @@ Les informations transmises sont les données publiques du projet prévues dans 
 
 La v1 ne fournit pas de webhooks, de bac à sable, d’endpoint de don, de solde de collecte ou de paiement de donateur. Les transactions de soutien actuelles sont rattachées à un créateur et ne constituent pas une cagnotte affectée à un projet.
 
-La migration initiale `sql/20261212120000_partner_api_keys.sql` doit précéder `sql/20261213120000_partner_api_registry.sql`. La deuxième migration crée le registre des partenaires, associe les clés existantes au partenaire correspondant et rend la fiche active pour préserver l’intégration déjà configurée. Appliquez et vérifiez les migrations avant de déployer le nouveau serveur ou d’émettre de nouvelles clés.
+Les migrations Supabase CLI sont conservées dans `supabase/migrations/` et doivent être appliquées dans l’ordre des versions. Les trois migrations du service partenaire ont été appliquées sur le projet XERA de production le 13 décembre 2026. Les premières associent les clés existantes à leurs fiches sans perdre leur fonctionnement ; la troisième crée la fiche FindInRDC en attente et bloque les transmissions jusqu’à validation et activation.
+
+La fiche FindInRDC est ajoutée en attente si elle n’existe pas. Les nouvelles transmissions de projets restent fermées jusqu’à ce que le contrat soit validé et qu’un administrateur active explicitement la fiche. Cette activation est également vérifiée dans la transaction SQL de création de soumission.
 
 Les codes de réduction partenaires existants s’appliquent au parcours d’abonnement XERA1. Ils ne sont pas envoyés par cette API.
 

@@ -406,6 +406,11 @@ function createPartnerApiRouter({ supabase }) {
 function createPartnerSubmissionRouter({ supabase }) {
     const router = express.Router();
 
+    router.use((_req, res, next) => {
+        res.setHeader("Cache-Control", "no-store, private");
+        return next();
+    });
+
     async function getUser(req, res) {
         const authorization = String(req.headers.authorization || "");
         const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -437,13 +442,16 @@ function createPartnerSubmissionRouter({ supabase }) {
                 .maybeSingle();
             if (arcError) throw arcError;
             if (!arc || arc.user_id !== user.id || arc.page_id) return res.status(404).json({ error: "Projet introuvable." });
-            const { data, error } = await supabase.from("xera_partner_submissions")
-                .select("id,status,creator_note,review_note,external_reference,submitted_at,reviewed_at,published_at")
-                .eq("integration_slug", "findinrdc")
-                .eq("project_id", arc.id)
-                .maybeSingle();
-            if (error) throw error;
-            return res.json({ submission: data || null });
+            const [{ data: partner, error: partnerError }, { data, error }] = await Promise.all([
+                supabase.from("xera_api_partners").select("status").eq("integration_slug", "findinrdc").maybeSingle(),
+                supabase.from("xera_partner_submissions")
+                    .select("id,status,creator_note,review_note,external_reference,submitted_at,reviewed_at,published_at")
+                    .eq("integration_slug", "findinrdc")
+                    .eq("project_id", arc.id)
+                    .maybeSingle(),
+            ]);
+            if (partnerError || error) throw partnerError || error;
+            return res.json({ available: partner?.status === "active", submission: data || null });
         } catch (error) {
             console.error("FindIn submission status error:", error?.code || error?.message || "unknown error");
             return res.status(503).json({ error: "Le statut de transmission est indisponible." });
@@ -457,6 +465,13 @@ function createPartnerSubmissionRouter({ supabase }) {
         const note = String(req.body?.note || "").trim();
         if (!UUID.test(projectId) || note.length > 2000) return res.status(400).json({ error: "Projet ou note invalide." });
         try {
+            const { data: partner, error: partnerError } = await supabase.from("xera_api_partners")
+                .select("status")
+                .eq("integration_slug", "findinrdc")
+                .maybeSingle();
+            if (partnerError) throw partnerError;
+            if (partner?.status !== "active") return res.status(409).json({ error: "La transmission FindInRDC sera disponible après validation et activation du partenariat." });
+
             const { data: arc, error: arcError } = await supabase.from("arcs")
                 .select("id,user_id,page_id,title,status")
                 .eq("id", projectId)
@@ -479,6 +494,7 @@ function createPartnerSubmissionRouter({ supabase }) {
                 p_user_id: user.id,
                 p_note: note || null,
             });
+            if (error?.code === "55000") return res.status(409).json({ error: "La transmission FindInRDC n’est pas activée." });
             if (error?.code === "42501") return res.status(404).json({ error: "Seul le propriétaire d'un projet personnel actif peut le transmettre." });
             if (error?.code === "23505") return res.status(409).json({ error: "Ce projet a déjà une transmission active vers FindInRDC." });
             if (error) throw error;
