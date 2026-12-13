@@ -138,7 +138,7 @@ Les dons sont hors périmètre de cette API. Aucun montant, paiement, bénéfici
 
 ## 10. État technique de XERA1
 
-Le socle généralisé, les permissions, les champs de consentement, la provenance et les tables de sandbox sont appliqués au projet Supabase XERA1 de production. Le lint SQL distant ne signale aucune erreur. L’interface créateur, le dashboard admin généralisé, les routes mises à jour et cette version de la documentation restent sur la branche de livraison ; ils doivent encore être publiés ensemble.
+Le socle généralisé, les permissions, les champs de consentement, la provenance et les tables de sandbox sont appliqués au projet Supabase XERA1 de production. Le lint SQL distant ne signale aucune erreur. L’interface créateur, le dashboard admin généralisé, les routes mises à jour et cette version de la documentation sont fusionnés dans main par la PR #43 (commit 90752d71), mais ne sont pas encore déployés sur xera1.xyz. Le contrôle public GET /api/v1/brand renvoie toujours 404 et l’environnement de travail n’a pas de session ni de jeton Vercel.
 
 La fiche historique FindInRDC est en état « clôturé » dans la base, état définitif. La migration a conservé ce statut au lieu de rouvrir l’intégration. Aucun nouveau projet n’est accepté et aucune clé de production n’a été remise. Si les deux équipes confirment le partenariat, il faudra enregistrer une nouvelle fiche sous un identifiant technique différent après avoir validé l’accord, les champs et le processus de retrait.
 
