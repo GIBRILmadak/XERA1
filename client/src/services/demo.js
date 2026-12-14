@@ -31,6 +31,27 @@ export const demoArcCollaborations = [
 ];
 
 export const demoContent = [
+  {
+    id: 'c6',
+    user_id: 'u2',
+    state: 'success',
+    type: 'image',
+    day_number: 34,
+    title: 'Prototype de caisse généré avec l’IA',
+    description: 'Démo : une maquette générée avec l’IA, puis adaptée au parcours des boutiques. Le manifeste C2PA signale une origine liée à l’intelligence artificielle.',
+    media_url: img('proof-ai'),
+    created_at: ago(0.5),
+    views: 520,
+    encouragements: 34,
+    metadata: {
+      is_ai: true,
+      c2pa: {
+        hasC2PA: true,
+        provenance: { tool: 'Générateur IA de démonstration' },
+        source: { vendor: 'Démo XERA1', format: 'C2PA' },
+      },
+    },
+  },
   { id: 'c1', user_id: 'u1', arc_id: 'a1', state: 'success', type: 'image', day_number: 21, title: 'Synchronisation qui tient enfin', description: "200 ventes saisies hors-ligne dans la boutique de Maman Furaha, tout est remonté ce soir sans doublon. Le correctif de l'horodatage a marché.", media_url: img('proof-sync'), created_at: ago(2), views: 1840, encouragements: 126, tags: ['android', 'offline'] },
   { id: 'c2', user_id: 'u3', arc_id: 'a2', state: 'failure', type: 'image', day_number: 12, title: "Le boîtier prend l'eau", description: "Premier test sous la pluie : humidité dans le capteur après 40 minutes. Je passe à un joint silicone et à une ventilation par le bas.", media_url: img('proof-rain'), created_at: ago(5), views: 640, encouragements: 58, tags: ['hardware'] },
   { id: 'c3', user_id: 'u2', state: 'pause', type: 'text', day_number: 33, title: 'Pause volontaire cette semaine', description: 'On revoit la direction artistique avec nos premiers clients avant de continuer. Retour lundi avec les nouvelles maquettes.', created_at: ago(9), views: 310, encouragements: 21 },

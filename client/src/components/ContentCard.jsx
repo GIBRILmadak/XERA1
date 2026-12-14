@@ -533,7 +533,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
           </div>
         )}
         {hasC2PAData ? (
-          <C2PABadge value={c2paMetadata} />
+          <C2PABadge value={c2paMetadata} isAI={aiGenerated} />
         ) : aiGenerated ? (
           <Badge tone="violet">IA</Badge>
         ) : null}

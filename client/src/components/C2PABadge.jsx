@@ -9,12 +9,13 @@ function signatureLabel(status) {
   return 'C2PA détecté · validation indéterminée';
 }
 
-export default function C2PABadge({ value }) {
+export default function C2PABadge({ value, isAI = false }) {
   const [open, setOpen] = useState(false);
   const details = normalizeC2PAInspectionResult(value);
   if (!details?.hasC2PA && !details?.provenance && !details?.source) return null;
 
   const status = details.validation?.status || 'unknown';
+  const aiDetected = details.isAI || isAI;
   const validationItems = [
     ...(details.validation?.failures || []).map((item) => ({ ...item, kind: 'failure' })),
     ...(details.validation?.informational || []).map((item) => ({ ...item, kind: 'information' })),
@@ -26,7 +27,7 @@ export default function C2PABadge({ value }) {
   } catch {
     rawManifest = '';
   }
-  const badgeLabel = details.isAI ? 'IA' : 'C2PA';
+  const badgeLabel = aiDetected ? 'IA' : 'C2PA';
 
   return (
     <>
@@ -38,7 +39,7 @@ export default function C2PABadge({ value }) {
           setOpen(true);
         }}
         title="Afficher les informations C2PA du média"
-        aria-label={`Afficher les informations C2PA du média${details.isAI ? ' généré par IA' : ''}`}
+        aria-label={`Afficher les informations C2PA du média${aiDetected ? ' généré par IA' : ''}`}
       >
         <Icon name={status === 'valid' ? 'verified_user' : 'policy'} size={15} />
         {badgeLabel}
@@ -52,7 +53,7 @@ export default function C2PABadge({ value }) {
           <p className="c2pa-note">
             La validation contrôle le manifeste et ses empreintes. Elle ne certifie pas à elle seule l’identité réelle de l’émetteur ni la véracité du contenu.
           </p>
-          {details.isAI && <p className="c2pa-ai">Le manifeste indique une origine liée à l’IA.</p>}
+          {aiDetected && <p className="c2pa-ai">Une origine liée à l’IA a été détectée pour ce média.</p>}
           {details.provenance?.tool && <p><strong>Outil :</strong> {details.provenance.tool}</p>}
           {details.provenance?.issuer && <p><strong>Émetteur :</strong> {details.provenance.issuer}</p>}
           {details.provenance?.createdAt && <p><strong>Date déclarée :</strong> {details.provenance.createdAt}</p>}
