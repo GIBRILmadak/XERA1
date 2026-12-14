@@ -560,9 +560,16 @@ export async function fetchUser(id) {
   if (DEMO) return demoUsers.find((u) => u.id === id || u.username === id) || null;
   const profile = unwrap(await supabase.from('users').select('*').eq('id', id).maybeSingle());
   if (!profile) return null;
-  const location = unwrap(
-    await supabase.from('profile_locations').select('city, province, country, visible').eq('user_id', profile.id).maybeSingle(),
-  );
+  // La fiche doit rester visible même si la table facultative de localisation
+  // n'est pas disponible (migration en attente ou erreur réseau temporaire).
+  let location = null;
+  try {
+    location = unwrap(
+      await supabase.from('profile_locations').select('city, province, country, visible').eq('user_id', profile.id).maybeSingle(),
+    );
+  } catch {
+    /* Les champs de localisation sont facultatifs. */
+  }
   return {
     ...profile,
     location_city: location?.city || '',

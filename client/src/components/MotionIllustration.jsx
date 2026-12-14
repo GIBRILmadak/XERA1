@@ -135,7 +135,7 @@ export default function MotionIllustration({
       {!reducedMotion && asset.animated !== false && visible && (
         <span className="motion-illustration__player" aria-hidden="true" data-player-state={playerState}>
           <Suspense fallback={null}>
-            <DotLottieCanvas src={asset.src} onReady={handleReady} onError={handleError} />
+            <DotLottieCanvas key={asset.src} src={asset.src} onReady={handleReady} onError={handleError} />
           </Suspense>
         </span>
       )}

@@ -213,7 +213,7 @@ function recordFeedTiming(userId, sessionId, eventType, scope, startedAt) {
 export default function Home() {
   const { user: me, loading } = useAuth();
   if (loading) return <main className="main app-loading"><BrandLoader label="Connexion à XERA1…" /></main>;
-  if (Capacitor.isNativePlatform()) return me ? <NativeHome user={me} /> : <NativeWelcome />;
+  if (Capacitor.isNativePlatform()) return me ? <NativeHome user={me} feed={<Feed key={me.id} embedded />} /> : <NativeWelcome />;
   if (!me) return <Landing />;
   return <Feed key={me.id} />;
 }
@@ -248,7 +248,7 @@ function Composer({ user }) {
   );
 }
 
-function Feed() {
+function Feed({ embedded = false }) {
   const { user } = useAuth();
   const userId = user?.id;
   const { toast } = useUi();
@@ -663,9 +663,11 @@ function Feed() {
     video: ['movie', 'Aucune vidéo pour le moment', 'Montrez votre projet en mouvement : publiez une preuve vidéo.'],
   }[filter] || ['auto_awesome', 'Aucune preuve pour le moment', 'Soyez le premier à partager votre progression.'];
 
+  const FeedRoot = embedded ? 'div' : 'main';
+
   return (
     <>
-      <TopBar
+      {!embedded && <TopBar
         brand
         title="Accueil"
         actions={
@@ -674,8 +676,8 @@ function Feed() {
             <IconLink to="/notifications" icon="notifications" label="Notifications" badge={unread.notifications} className="mobile-only" />
           </>
         }
-      />
-      <main className="main feed">
+      />}
+      <FeedRoot className={`feed${embedded ? ' feed--embedded' : ' main'}`}>
         <div ref={topRef} className="feed-head">
           <Composer user={user} />
 
@@ -762,7 +764,7 @@ function Feed() {
             <span className="feed-end-line" />
           </div>
         )}
-      </main>
+      </FeedRoot>
     </>
   );
 }

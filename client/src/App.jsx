@@ -124,7 +124,7 @@ function NativeInteractionFeedback() {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       const control = target?.closest('button, a, [role="button"]');
       if (!control || control.matches(':disabled, [aria-disabled="true"]') || control.closest('[data-feedback="none"]')) return;
-      playMobileFeedback();
+      playMobileFeedback(control.dataset.feedback || 'tap');
     };
     document.addEventListener('click', handleClick, true);
     return () => document.removeEventListener('click', handleClick, true);
@@ -325,10 +325,15 @@ function NativeAuthReturn() {
       const res = await handleNativeAuthCallback(url);
       if (!res.handled) return;
       if (!active) return;
-      if (res.error) toast('error', 'Connexion Google impossible', res.error);
+      if (res.error) toast('error', 'Authentification impossible', res.error);
       else {
-        toast('success', 'Bienvenue sur XERA1');
-        navigate('/', { replace: true });
+        if (res.next === 'reset') {
+          toast('success', 'Lien confirmé', 'Choisis ton nouveau mot de passe.');
+          navigate('/connexion?mode=nouveau', { replace: true });
+        } else {
+          toast('success', 'XERA1 est prêt');
+          navigate('/', { replace: true });
+        }
       }
     };
     const handle = CapApp.addListener('appUrlOpen', ({ url }) => processUrl(url));

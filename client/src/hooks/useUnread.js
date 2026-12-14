@@ -23,7 +23,8 @@ export function useUnread(user) {
         if (alive && currentRequestId === requestId) {
           const next = { notifications, messages };
           const previous = previousCounts.current;
-          if (previous && (notifications > previous.notifications || messages > previous.messages)) playMobileNotificationFeedback();
+          if (previous && messages > previous.messages) playMobileNotificationFeedback('incoming-message');
+          else if (previous && notifications > previous.notifications) playMobileNotificationFeedback('notification');
           previousCounts.current = next;
           setState(next);
         }

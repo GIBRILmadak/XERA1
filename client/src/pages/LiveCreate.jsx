@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Art from '../components/Illustrations';
@@ -21,12 +22,14 @@ export default function LiveCreate() {
   const video = useRef();
   const stage = useRef();
   const gesture = useRef(null);
+  const prepareGeneration = useRef(0);
   const media = useRef({ camera: null, screen: null, composite: null, out: null });
   const [source, setSource] = useState('camera');
   const [cameras, setCameras] = useState([]);
   const [cameraId, setCameraId] = useState('');
   const [micOn, setMicOn] = useState(true);
   const [ready, setReady] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -39,6 +42,8 @@ export default function LiveCreate() {
   const [cameraDimensions, setCameraDimensions] = useState({ width: 16, height: 9 });
   const [stageDimensions, setStageDimensions] = useState({ width: 0, height: 0 });
   const secure = window.isSecureContext && navigator.mediaDevices?.getUserMedia;
+  const screenShareSupported = !Capacitor.isNativePlatform() && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  const availableSources = screenShareSupported ? SOURCES : SOURCES.filter((item) => item.id === 'camera');
 
   useEffect(() => {
     if (!stage.current || typeof ResizeObserver === 'undefined') return undefined;
@@ -126,37 +131,56 @@ export default function LiveCreate() {
     gesture.current = null;
   }
 
-  function stopAll(keep) {
+  function stopAll() {
     const m = media.current;
     m.composite?.stop();
-    [m.camera, m.screen].forEach((s) => s !== keep && s?.getTracks().forEach((t) => t.stop()));
+    const tracks = new Set([m.camera, m.screen, m.out].flatMap((s) => s?.getTracks() || []));
+    tracks.forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
+    if (video.current) video.current.srcObject = null;
+    m.camera = m.screen = m.composite = m.out = null;
   }
 
   async function prepare(nextSource = source, deviceId = cameraId) {
+    const generation = ++prepareGeneration.current;
+    const isStale = () => generation !== prepareGeneration.current;
     setError('');
     setReady(false);
+    setPreparing(true);
     const m = media.current;
     let nextCameraDimensions = cameraDimensions;
     let nextScreenDimensions = screenDimensions;
     try {
       stopAll();
-      m.camera = m.screen = m.composite = null;
+      m.camera = m.screen = m.composite = m.out = null;
       const audio = { echoCancellation: true, noiseSuppression: true };
       if (nextSource === 'camera' || nextSource === 'pip') {
         m.camera = await navigator.mediaDevices.getUserMedia({
           video: deviceId ? { ...videoConstraints(user), deviceId: { exact: deviceId } } : videoConstraints(user),
           audio,
         });
+        if (isStale()) {
+          m.camera.getTracks().forEach((track) => track.stop());
+          return;
+        }
         const cameraSettings = m.camera.getVideoTracks()[0]?.getSettings();
         if (cameraSettings?.width && cameraSettings?.height) {
           nextCameraDimensions = { width: cameraSettings.width, height: cameraSettings.height };
           setCameraDimensions(nextCameraDimensions);
         }
         const devices = await navigator.mediaDevices.enumerateDevices();
+        if (isStale()) return;
         setCameras(devices.filter((d) => d.kind === 'videoinput'));
       }
       if (nextSource === 'screen' || nextSource === 'pip') {
+        if (!screenShareSupported) throw new Error('Le partage d’écran n’est pas disponible dans cette version de l’application.');
         m.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+        if (isStale()) {
+          m.screen.getTracks().forEach((track) => track.stop());
+          return;
+        }
         const screenSettings = m.screen.getVideoTracks()[0]?.getSettings();
         if (screenSettings?.width && screenSettings?.height) {
           nextScreenDimensions = { width: screenSettings.width, height: screenSettings.height };
@@ -179,6 +203,10 @@ export default function LiveCreate() {
       if (!audioTrack && nextSource === 'screen') {
         try {
           const mic = await navigator.mediaDevices.getUserMedia({ audio });
+          if (isStale()) {
+            mic.getTracks().forEach((track) => track.stop());
+            return;
+          }
           m.camera = mic;
         } catch {
           /* live sans micro */
@@ -186,19 +214,28 @@ export default function LiveCreate() {
       }
       const finalAudio = m.camera?.getAudioTracks()[0] || m.screen?.getAudioTracks()[0];
       if (finalAudio) finalAudio.enabled = micOn;
+      if (isStale()) return;
+      if (videoTrack) videoTrack.enabled = true;
       m.out = new MediaStream([videoTrack, finalAudio].filter(Boolean));
       if (video.current) video.current.srcObject = m.out;
       setReady(true);
     } catch (e) {
-      setError(e?.name === 'NotAllowedError' ? 'Autorisez l’accès à la caméra / au micro dans votre navigateur.' : 'Impossible d’accéder à la caméra ou à l’écran.');
+      if (!isStale()) {
+        stopAll();
+        setError(e?.message || (e?.name === 'NotAllowedError' ? 'Autorisez l’accès à la caméra / au micro dans les réglages de votre appareil.' : 'Impossible d’accéder à la caméra ou à l’écran.'));
+      }
+    } finally {
+      if (!isStale()) setPreparing(false);
     }
   }
 
   useEffect(() => {
+    const activeMedia = media.current;
     if (secure) prepare('camera');
     return () => {
       // Arrêt seulement si on quitte sans lancer le live.
-      if (!media.current.launched) stopAll();
+      prepareGeneration.current += 1;
+      if (!activeMedia.launched) stopAll();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -288,7 +325,7 @@ export default function LiveCreate() {
                       <>
                         <Icon name="videocam_off" size={34} />
                         <span>{error}</span>
-                        <Button size="sm" onClick={() => prepare(source)}>Réessayer</Button>
+                        <Button size="sm" loading={preparing} onClick={() => prepare(source)}>Réessayer</Button>
                       </>
                     ) : (
                       <span className="spinner" style={{ width: 28, height: 28 }} />
@@ -297,14 +334,15 @@ export default function LiveCreate() {
                 )}
                 <span className="live-preview-tag">Aperçu</span>
               </div>
-              <div className="live-sources" role="radiogroup" aria-label="Source vidéo">
-                {SOURCES.map((s) => (
+              <div className={`live-sources${availableSources.length === 1 ? ' live-sources--single' : ''}`} role="radiogroup" aria-label="Source vidéo">
+                {availableSources.map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     role="radio"
                     aria-checked={source === s.id}
                     className={source === s.id ? 'is-on' : ''}
+                    disabled={preparing}
                     onClick={() => {
                       setSource(s.id);
                       prepare(s.id);
@@ -340,7 +378,7 @@ export default function LiveCreate() {
                 </div>
               )}
               <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-                <Button size="sm" icon={micOn ? 'mic' : 'mic_off'} onClick={toggleMic} type="button">
+                <Button size="sm" icon={micOn ? 'mic' : 'mic_off'} onClick={toggleMic} type="button" disabled={preparing}>
                   {micOn ? 'Micro activé' : 'Micro coupé'}
                 </Button>
                 {cameras.length > 1 && source !== 'screen' && (
@@ -348,6 +386,7 @@ export default function LiveCreate() {
                     className="select"
                     style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}
                     value={cameraId}
+                    disabled={preparing}
                     onChange={(e) => {
                       setCameraId(e.target.value);
                       prepare(source, e.target.value);
@@ -377,7 +416,7 @@ export default function LiveCreate() {
                 <label htmlFor="lv-desc">Description</label>
                 <textarea id="lv-desc" className="textarea" placeholder="Ce que vous allez construire, ce qu’on peut vous demander…" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={600} />
               </div>
-              <button type="button" className="list-item" disabled={!hasPrivateLive(user)} onClick={() => setIsPrivate((v) => !v)} style={{ padding: '10px 4px', opacity: hasPrivateLive(user) ? 1 : 0.6 }}>
+              <button type="button" className="list-item" disabled={!hasPrivateLive(user)} aria-pressed={isPrivate} onClick={() => setIsPrivate((v) => !v)} style={{ padding: '10px 4px', opacity: hasPrivateLive(user) ? 1 : 0.6 }}>
                 <span className="lead-icon"><Icon name="lock" /></span>
                 <span className="grow">
                   <span className="title" style={{ display: 'block' }}>Live privé</span>

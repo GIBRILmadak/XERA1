@@ -151,21 +151,21 @@ export default function Settings() {
             <Row
               icon="vibration"
               title="Retour haptique"
-              sub="Une vibration légère sur les actions principales"
+              sub="Retour adapté aux réactions, messages et appels"
               onClick={() => saveMobilePreference(MOBILE_HAPTICS_KEY, !mobileHaptics, setMobileHaptics)}
               trailing={<span className={`switch${mobileHaptics ? ' is-on' : ''}`} role="switch" aria-checked={mobileHaptics} />}
             />
             <Row
               icon="volume_up"
               title="Sons de commande"
-              sub="Un son discret lors des pressions"
+              sub="Sons distincts pour un j’aime et l’envoi d’un message"
               onClick={() => saveMobilePreference(MOBILE_SOUNDS_KEY, !mobileSounds, setMobileSounds)}
               trailing={<span className={`switch${mobileSounds ? ' is-on' : ''}`} role="switch" aria-checked={mobileSounds} />}
             />
             <Row
               icon="notifications_active"
               title="Sons de notification"
-              sub="Un signal à l’arrivée d’un message ou d’une alerte, app ouverte"
+              sub="Sons séparés pour un nouveau message, un appel et une alerte"
               onClick={() => saveMobilePreference(MOBILE_NOTIFICATION_SOUNDS_KEY, !notificationSounds, setNotificationSounds)}
               trailing={<span className={`switch${notificationSounds ? ' is-on' : ''}`} role="switch" aria-checked={notificationSounds} />}
             />

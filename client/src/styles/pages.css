@@ -2678,6 +2678,7 @@ video.dm-media {
   gap: 8px;
   margin-top: 12px;
 }
+.live-sources--single { grid-template-columns: 1fr; }
 .live-sources button {
   display: grid;
   justify-items: center;
@@ -2704,6 +2705,7 @@ video.dm-media {
   background: var(--card-bg);
   overflow: hidden;
 }
+.live-chat--locked { min-height: 180px; height: auto; padding: 24px; align-content: center; justify-items: center; gap: 10px; text-align: center; }
 .live-chat header {
   display: flex;
   align-items: center;
@@ -4376,6 +4378,7 @@ video.dm-media {
   flex-wrap: wrap;
   margin-top: 16px;
 }
+.ps-footer--account { justify-content: flex-end; }
 .profile-cover {
   background: var(--bg);
 }

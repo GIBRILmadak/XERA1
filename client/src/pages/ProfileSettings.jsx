@@ -764,8 +764,7 @@ export default function ProfileSettings() {
               ))}
           </section>
         </div>
-        <div className="row ps-footer">
-          <Button variant="primary" size="lg" loading={busy} disabled={!locationLoaded || locationSearchPending || locationBusy} icon="save" onClick={save}>Enregistrer les modifications</Button>
+        <div className="row ps-footer ps-footer--account">
           <Button
             variant="ghost"
             className="btn--danger"

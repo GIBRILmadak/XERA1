@@ -7,10 +7,27 @@
  * - présence dans stream_viewers (battement toutes les 20 s, actif < 30 s).
  */
 import { supabase } from './supabase';
+import { API_BASE, getAccessToken } from './api';
 import { USER_BADGE_COLUMNS, isPlanActive } from './badges';
 import { DEMO, demoUsers } from './demo';
 
 const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+
+async function loadLiveIceServers() {
+  try {
+    const token = await getAccessToken();
+    if (!token) return RTC_CONFIG.iceServers;
+    const response = await fetch(`${API_BASE}/api/dm-calls/ice-servers`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) return RTC_CONFIG.iceServers;
+    const result = await response.json();
+    return Array.isArray(result.iceServers) && result.iceServers.length ? result.iceServers : RTC_CONFIG.iceServers;
+  } catch {
+    return RTC_CONFIG.iceServers;
+  }
+}
 
 /** Flux préparé sur la page de création, repris par la page du live (navigation sans rechargement). */
 let preparedStream = null;
@@ -76,12 +93,20 @@ export async function notifyFollowers(user, stream) {}
 
 export async function endSession(stream, userId) {
   if (DEMO || !stream?.id) return;
-  await supabase
+  const { data, error } = await supabase
     .from('streaming_sessions')
     .update({ status: 'ended', ended_at: new Date().toISOString() })
     .eq('id', stream.id)
     .eq('user_id', userId)
-    .eq('status', 'live');
+    .eq('status', 'live')
+    .select('id')
+    .maybeSingle();
+  if (error) throw new Error(error.message || 'La session n’a pas pu être terminée.');
+  if (!data) {
+    const current = await getStream(stream.id);
+    if (current?.status === 'ended') return;
+    throw new Error('La session n’a pas été terminée. Vérifiez votre connexion puis réessayez.');
+  }
 }
 
 export async function isFollower(viewerId, hostId) {
@@ -204,18 +229,26 @@ export function subscribeChat(streamId, onMessage) {
  */
 export function hostSignaling(streamId, hostId, getStream) {
   const peers = new Map();
-  const channel = supabase.channel(`stream-signal-${streamId}`);
+  const pendingCandidates = new Map();
+  const channel = supabase.channel(`stream-signal-${streamId}`, {
+    config: { private: true, broadcast: { self: false } },
+  });
   const send = (payload) => channel.send({ type: 'broadcast', event: 'signal', payload: { streamId, from: hostId, ...payload } });
+  let closed = false;
 
   async function onViewer(viewerId) {
     const stream = getStream();
     if (!viewerId || !stream) return;
+    const iceServers = await loadLiveIceServers();
+    if (closed) return;
     peers.get(viewerId)?.close();
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    pendingCandidates.set(viewerId, []);
+    const pc = new RTCPeerConnection({ iceServers });
     peers.set(viewerId, pc);
     pc.onicecandidate = (e) => e.candidate && send({ type: 'ice', to: viewerId, candidate: e.candidate });
     pc.onconnectionstatechange = () => {
-      if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
+      if (peers.get(viewerId) !== pc) return;
+      if (['failed', 'closed'].includes(pc.connectionState)) {
         pc.close();
         peers.delete(viewerId);
       }
@@ -232,8 +265,19 @@ export function hostSignaling(streamId, hostId, getStream) {
       if (payload.to && payload.to !== hostId) return;
       try {
         if (payload.type === 'viewer-join') await onViewer(payload.from);
-        else if (payload.type === 'answer') await peers.get(payload.from)?.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-        else if (payload.type === 'ice') await peers.get(payload.from)?.addIceCandidate(new RTCIceCandidate(payload.candidate));
+        else if (payload.type === 'answer') {
+          const pc = peers.get(payload.from);
+          if (!pc) return;
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          const queued = pendingCandidates.get(payload.from) || [];
+          pendingCandidates.set(payload.from, []);
+          for (const candidate of queued) await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } else if (payload.type === 'ice') {
+          const pc = peers.get(payload.from);
+          if (!pc) return;
+          if (!pc.remoteDescription) pendingCandidates.get(payload.from)?.push(payload.candidate);
+          else await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+        }
       } catch {
         /* négociation ratée : le spectateur relancera */
       }
@@ -250,8 +294,10 @@ export function hostSignaling(streamId, hostId, getStream) {
       });
     },
     close() {
+      closed = true;
       peers.forEach((pc) => pc.close());
       peers.clear();
+      pendingCandidates.clear();
       supabase.removeChannel(channel);
     },
   };
@@ -260,7 +306,11 @@ export function hostSignaling(streamId, hostId, getStream) {
 /** Spectateur : annonce son arrivée et reçoit le flux de l'hôte. */
 export function viewerSignaling(streamId, viewerId, onStream) {
   let pc = null;
-  const channel = supabase.channel(`stream-signal-${streamId}`);
+  const pendingCandidates = [];
+  let closed = false;
+  const channel = supabase.channel(`stream-signal-${streamId}`, {
+    config: { private: true, broadcast: { self: false } },
+  });
   const send = (payload) => channel.send({ type: 'broadcast', event: 'signal', payload: { streamId, from: viewerId, ...payload } });
   channel
     .on('broadcast', { event: 'signal' }, async ({ payload }) => {
@@ -269,16 +319,20 @@ export function viewerSignaling(streamId, viewerId, onStream) {
       try {
         if (payload.type === 'offer') {
           pc?.close();
-          pc = new RTCPeerConnection(RTC_CONFIG);
+          const iceServers = await loadLiveIceServers();
+          if (closed) return;
+          pc = new RTCPeerConnection({ iceServers });
           const hostId = payload.from;
           pc.onicecandidate = (e) => e.candidate && send({ type: 'ice', to: hostId, candidate: e.candidate });
           pc.ontrack = (e) => e.streams?.[0] && onStream(e.streams[0]);
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          while (pendingCandidates.length) await pc.addIceCandidate(new RTCIceCandidate(pendingCandidates.shift()));
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           send({ type: 'answer', to: hostId, sdp: pc.localDescription });
         } else if (payload.type === 'ice') {
-          await pc?.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          if (!pc || !pc.remoteDescription) pendingCandidates.push(payload.candidate);
+          else await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
         }
       } catch {
         /* nouvelle tentative au prochain « viewer-join » */
@@ -290,7 +344,9 @@ export function viewerSignaling(streamId, viewerId, onStream) {
   return {
     rejoin: () => send({ type: 'viewer-join', to: null }),
     close() {
+      closed = true;
       pc?.close();
+      pendingCandidates.length = 0;
       supabase.removeChannel(channel);
     },
   };

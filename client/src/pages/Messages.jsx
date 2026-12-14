@@ -8,7 +8,7 @@ import Icon from '../components/Icon';
 import { Avatar, Button, EmptyState, IconButton, Sheet, Skeleton, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
-import { playMobileNotificationFeedback } from '../services/mobileFeedback';
+import { playMobileFeedback, playMobileNotificationFeedback } from '../services/mobileFeedback';
 import { createDmCallSession } from '../services/dmCalls';
 import { displayName, timeAgo } from '../lib/format';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
@@ -351,7 +351,7 @@ export function Conversation() {
 
   const incomingCallId = incomingCall?.id;
   useEffect(() => {
-    if (incomingCallId) playMobileNotificationFeedback();
+    if (incomingCallId) playMobileNotificationFeedback('incoming-call');
   }, [incomingCallId]);
 
   useEffect(() => () => {
@@ -408,7 +408,7 @@ export function Conversation() {
         upsert(row);
         if (row.sender_id !== user.id) {
           setTypingUntil(0);
-          if (!meta.muted) playMobileNotificationFeedback();
+          if (!meta.muted) playMobileNotificationFeedback('incoming-message');
           markRead(id).then(announceUnreadCountsChanged).catch(() => {});
         }
       },
@@ -592,6 +592,7 @@ export function Conversation() {
         metadata: isVoice ? { duration_seconds: voiceDuration } : {},
       });
       upsert(row);
+      playMobileFeedback('message-sent');
       setText('');
       setFile(null);
       setVoiceDuration(0);
@@ -629,6 +630,7 @@ export function Conversation() {
         metadata: { giphy_id: item.id, url: item.gifUrl, title: item.title },
       });
       upsert(row);
+      playMobileFeedback('message-sent');
       setReplyTo(null);
       setPickerMode(null);
     } catch (err) {
@@ -662,6 +664,7 @@ export function Conversation() {
         },
       });
       upsert(row);
+      playMobileFeedback('message-sent');
       setReplyTo(null);
     } catch (error) {
       toast('error', 'Localisation indisponible', error?.code === 1 || error?.code === error?.PERMISSION_DENIED ? 'Autorise la localisation dans les réglages de ton appareil.' : 'Impossible de déterminer ou d’envoyer ta position. Réessaie dans un instant.');
@@ -982,7 +985,7 @@ export function Conversation() {
                     aria-label="Votre message"
                     maxLength={DM_MAX_LENGTH}
                   />
-                  <button type="submit" className="send-btn" disabled={recording || sending || (!text.trim() && !file)} aria-label="Envoyer">
+                  <button type="submit" className="send-btn" data-feedback="none" disabled={recording || sending || (!text.trim() && !file)} aria-label="Envoyer">
                     {sending ? <span className="spinner" /> : <Icon name={editing ? 'check' : 'send'} filled />}
                   </button>
                 </div>

@@ -5,7 +5,7 @@ import { Brand } from '../components/Shell';
 import { Button } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
-import { AUTH_RETURN_BASE, PENDING_GOOGLE_CONSENT_KEY, signIn, signInWithGoogle, signUp, supabase } from '../services/supabase';
+import { PENDING_GOOGLE_CONSENT_KEY, passwordRecoveryRedirectUrl, signIn, signInWithGoogle, signUp, supabase } from '../services/supabase';
 import MotionIllustration from '../components/MotionIllustration';
 
 function GoogleLogo() {
@@ -93,7 +93,7 @@ export default function Login() {
         return;
       }
       if (mode === 'reset') {
-        const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${AUTH_RETURN_BASE}/connexion?mode=nouveau` });
+        const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: passwordRecoveryRedirectUrl() });
         if (err) throw err;
         setSent(true);
         return;

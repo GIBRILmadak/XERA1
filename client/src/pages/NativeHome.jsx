@@ -48,7 +48,7 @@ export function NativeWelcome() {
   );
 }
 
-export default function NativeHome({ user }) {
+export default function NativeHome({ user, feed }) {
   const [data, setData] = useState(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const firstName = displayName(user).split(/\s+/)[0];
@@ -110,6 +110,16 @@ export default function NativeHome({ user }) {
           <article><strong>{loading ? '—' : activeArcs.length}</strong><span>projets actifs</span></article>
           <article><strong>{loading ? '—' : compact(data.followers)}</strong><span>abonnés</span></article>
         </section>
+
+        {feed && (
+          <section className="native-home__feed-section" aria-labelledby="native-community-feed-title">
+            <div className="native-home__section-heading">
+              <div><span className="native-home__eyebrow">LA COMMUNAUTÉ</span><h2 id="native-community-feed-title">Le fil XERA1</h2></div>
+              <Link to="/explorer" className="native-home__text-link">Explorer</Link>
+            </div>
+            {feed}
+          </section>
+        )}
 
         <section className="native-home__section">
           <div className="native-home__section-heading">
