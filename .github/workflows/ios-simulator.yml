@@ -36,6 +36,9 @@ jobs:
         run: |
           npx cap add ios
           npx cap sync ios
+          /usr/libexec/PlistBuddy -c 'Add :NSLocationWhenInUseUsageDescription string XERA1 utilise votre position uniquement lorsque vous choisissez de la partager dans une conversation.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :NSLocationWhenInUseUsageDescription XERA1 utilise votre position uniquement lorsque vous choisissez de la partager dans une conversation.' ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string XERA1 utilise la caméra pendant un appel vidéo que vous démarrez ou acceptez.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :NSCameraUsageDescription XERA1 utilise la caméra pendant un appel vidéo que vous démarrez ou acceptez.' ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string XERA1 utilise le micro pendant un appel ou un message vocal que vous démarrez.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :NSMicrophoneUsageDescription XERA1 utilise le micro pendant un appel ou un message vocal que vous démarrez.' ios/App/App/Info.plist
 
       - name: Build du simulateur iOS
         run: |

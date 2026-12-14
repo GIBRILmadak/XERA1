@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
 import { TopBar } from '../components/Shell';
+import DmContentPicker from '../components/DmContentPicker';
 import Icon from '../components/Icon';
 import { Avatar, Button, EmptyState, IconButton, Sheet, Skeleton, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { playMobileNotificationFeedback } from '../services/mobileFeedback';
+import { createDmCallSession } from '../services/dmCalls';
 import { displayName, timeAgo } from '../lib/format';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
 import {
   DM_ACCEPT,
   DM_EDIT_WINDOW_MS,
   DM_MAX_LENGTH,
+  DM_REACTION_EMOJI,
   DM_REPORT_REASONS,
   deleteMessage,
   editMessage,
   fetchInbox,
   fetchMessages,
+  fetchMessageReactions,
   hideConversation,
   loadPrivateMedia,
   lockReason,
@@ -27,6 +33,7 @@ import {
   setBlocked,
   setMuted,
   subscribeMessages,
+  toggleMessageReaction,
   trustedLegacyMediaUrl,
   typingChannel,
   validateAttachment,
@@ -39,6 +46,10 @@ function previewText(c, meId) {
   if (!m) return 'Nouvelle conversation';
   const mine = m.sender_id === meId ? 'Vous : ' : '';
   if (m.deleted_at) return `${mine}Message supprimé`;
+  if (m.message_kind === 'gif') return `${mine}GIF`;
+  if (m.message_kind === 'sticker') return `${mine}Sticker`;
+  if (m.message_kind === 'location') return `${mine}Position partagée`;
+  if (m.message_kind === 'voice') return `${mine}Message vocal`;
   if (m.body) return `${mine}${m.body}`;
   if (m.media_type === 'video') return `${mine}Vidéo`;
   if (m.media_type === 'image' || m.media_path || m.media_url) return `${mine}Photo`;
@@ -169,6 +180,15 @@ function PrivateMedia({ message, onOpen }) {
   }, [message.media_path]);
   if (failed || (!message.media_path && !url)) return <div className="dm-media dm-media--missing"><Icon name="broken_image" /> Pièce jointe indisponible</div>;
   if (!url) return <div className="dm-media dm-media--loading"><span className="spinner" /></div>;
+  if (message.media_type === 'audio') {
+    const duration = Number(message.metadata?.duration_seconds);
+    return (
+      <div className="dm-audio-wrap">
+        <audio className="dm-audio" src={url} controls preload="metadata" onClick={(e) => e.stopPropagation()} />
+        {message.message_kind === 'voice' && Number.isFinite(duration) && <small>{Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}</small>}
+      </div>
+    );
+  }
   if (message.media_type === 'video') return <video className="dm-media" src={url} controls playsInline preload="metadata" onClick={(e) => e.stopPropagation()} />;
   return (
     <button
@@ -185,6 +205,45 @@ function PrivateMedia({ message, onOpen }) {
   );
 }
 
+function RichMessageBody({ message, onOpen }) {
+  const metadata = message.metadata || {};
+  const mediaUrl = typeof metadata.url === 'string'
+    && /^https:\/\/(?:media\d*|i)\.giphy\.com\/media\/[A-Za-z0-9_-]+\/.+\.(?:gif|webp|png)(?:\?.*)?$/i.test(metadata.url)
+    ? metadata.url
+    : null;
+  const latitude = Number(metadata.latitude);
+  const longitude = Number(metadata.longitude);
+  const validLocation = message.message_kind === 'location'
+    && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+    && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+
+  return (
+    <>
+      {(message.media_path || message.media_url) && <PrivateMedia message={message} onOpen={onOpen} />}
+      {['gif', 'sticker'].includes(message.message_kind) && mediaUrl && (
+        <a className={`dm-giphy-message${message.message_kind === 'sticker' ? ' is-sticker' : ''}`} href={mediaUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
+          <img src={mediaUrl} alt={metadata.title || (message.message_kind === 'sticker' ? 'Sticker' : 'GIF')} loading="lazy" />
+          <small>GIPHY</small>
+        </a>
+      )}
+      {validLocation && (
+        <a
+          className="dm-location-message"
+          href={`https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <span className="dm-location-message__icon"><Icon name="location_on" /></span>
+          <span><strong>{metadata.label || 'Position partagée'}</strong><small>Ouvrir la carte · OpenStreetMap</small></span>
+          <Icon name="open_in_new" />
+        </a>
+      )}
+      {message.body && <span className="dm-message-text">{message.body}</span>}
+    </>
+  );
+}
+
 export function Conversation() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -194,6 +253,7 @@ export function Conversation() {
   const [meta, setMeta] = useState({ muted: false, otherLastReadAt: null });
   const [rel, setRel] = useState({ blockedByMe: false, blockedMe: false, canMessage: true, restricted: false });
   const [messages, setMessages] = useState(null);
+  const [reactions, setReactions] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
@@ -203,6 +263,20 @@ export function Conversation() {
   const [sending, setSending] = useState(false);
   const [typingUntil, setTypingUntil] = useState(0);
   const [actionsFor, setActionsFor] = useState(null);
+  const [pickerMode, setPickerMode] = useState(null);
+  const [reactionFor, setReactionFor] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordElapsed, setRecordElapsed] = useState(0);
+  const [voiceDuration, setVoiceDuration] = useState(0);
+  const [callState, setCallState] = useState('idle');
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [callKind, setCallKind] = useState('audio');
+  const [localCallStream, setLocalCallStream] = useState(null);
+  const [remoteCallStream, setRemoteCallStream] = useState(null);
+  const [callMuted, setCallMuted] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [callError, setCallError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportFor, setReportFor] = useState(undefined);
   const [viewer, setViewer] = useState(null);
@@ -210,9 +284,85 @@ export function Conversation() {
   const typing = useRef(null);
   const fileInput = useRef();
   const textarea = useRef();
+  const recorderRef = useRef(null);
+  const recorderStreamRef = useRef(null);
+  const recorderStartedAt = useRef(0);
+  const recorderTimerRef = useRef(null);
+  const discardRecordingRef = useRef(false);
+  const callSessionRef = useRef(null);
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const remoteAudioRef = useRef(null);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const byId = useMemo(() => Object.fromEntries((messages || []).map((m) => [m.id, m])), [messages]);
+  const reactionsByMessage = useMemo(() => {
+    const grouped = new Map();
+    reactions.forEach((reaction) => {
+      const entries = grouped.get(reaction.message_id) || new Map();
+      const entry = entries.get(reaction.emoji) || { emoji: reaction.emoji, count: 0, mine: false };
+      entry.count += 1;
+      entry.mine ||= reaction.user_id === user.id;
+      entries.set(reaction.emoji, entry);
+      grouped.set(reaction.message_id, entries);
+    });
+    return grouped;
+  }, [reactions, user.id]);
   const locked = lockReason(rel);
+
+  useEffect(() => {
+    const session = createDmCallSession({
+      conversationId: id,
+      userId: user.id,
+      onState: (next) => {
+        setCallState(next);
+        if (next === 'idle') {
+          setCallMuted(false);
+          setCameraEnabled(true);
+          setCallError('');
+        }
+      },
+      onIncoming: setIncomingCall,
+      onLocalStream: setLocalCallStream,
+      onRemoteStream: setRemoteCallStream,
+      onError: (error) => {
+        const message = error?.message || 'La connexion de l’appel a échoué.';
+        setCallError(message);
+        toastRef.current('error', 'Appel interrompu', message);
+      },
+    });
+    callSessionRef.current = session;
+    void session.listen().catch(() => {});
+    return () => {
+      callSessionRef.current = null;
+      void session.close();
+    };
+  }, [id, user.id]);
+
+  useEffect(() => {
+    if (localVideoRef.current) localVideoRef.current.srcObject = localCallStream;
+  }, [localCallStream]);
+
+  useEffect(() => {
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteCallStream;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteCallStream;
+  }, [remoteCallStream]);
+
+  const incomingCallId = incomingCall?.id;
+  useEffect(() => {
+    if (incomingCallId) playMobileNotificationFeedback();
+  }, [incomingCallId]);
+
+  useEffect(() => () => {
+    clearInterval(recorderTimerRef.current);
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      discardRecordingRef.current = true;
+      recorder.stop();
+    }
+    recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
   const upsert = useCallback((row) => {
     setMessages((list) => {
@@ -229,6 +379,7 @@ export function Conversation() {
   useEffect(() => {
     let alive = true;
     setMessages(null);
+    setReactions([]);
     fetchInbox()
       .then((list) => {
         const c = list.find((x) => x.id === id);
@@ -248,6 +399,9 @@ export function Conversation() {
         if (alive) setMessages([]);
         toast('error', 'Conversation indisponible', e.message);
       });
+    fetchMessageReactions(id)
+      .then((rows) => alive && setReactions(rows))
+      .catch(() => {});
     markRead(id).then(announceUnreadCountsChanged).catch(() => {});
     const unsub = subscribeMessages(id, {
       onInsert: (row) => {
@@ -259,6 +413,14 @@ export function Conversation() {
         }
       },
       onUpdate: upsert,
+      onReaction: (row, eventType) => {
+        if (!row?.message_id) return;
+        setReactions((current) => {
+          if (eventType === 'DELETE') return current.filter((item) => item.id !== row.id && !(item.message_id === row.message_id && item.user_id === row.user_id && item.emoji === row.emoji));
+          if (current.some((item) => item.id === row.id || (item.message_id === row.message_id && item.user_id === row.user_id && item.emoji === row.emoji))) return current;
+          return [...current, row];
+        });
+      },
     });
     typing.current = typingChannel(id, user.id, () => setTypingUntil(Date.now() + 4500));
     return () => {
@@ -314,6 +476,77 @@ export function Conversation() {
     }
   }
 
+  async function toggleVoiceRecording() {
+    const current = recorderRef.current;
+    if (current && current.state !== 'inactive') {
+      current.stop();
+      setRecording(false);
+      clearInterval(recorderTimerRef.current);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast('error', 'Message vocal indisponible', 'Cet appareil ou navigateur ne permet pas l’enregistrement audio.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorderStreamRef.current = stream;
+      const preferredType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
+        .find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = new MediaRecorder(stream, preferredType ? { mimeType: preferredType } : undefined);
+      const chunks = [];
+      discardRecordingRef.current = false;
+      recorderStartedAt.current = Date.now();
+      recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+      recorder.onerror = () => toast('error', 'Enregistrement interrompu', 'Réessaie d’enregistrer ton message vocal.');
+      recorder.onstop = () => {
+        const duration = Math.min(180, Math.max(1, Math.round((Date.now() - recorderStartedAt.current) / 1000)));
+        const mimeType = String(recorder.mimeType || chunks[0]?.type || 'audio/webm').split(';')[0].toLowerCase();
+        const extension = { 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[mimeType] || 'webm';
+        if (!discardRecordingRef.current && chunks.length) {
+          const recorded = new File(chunks, `message-vocal-${Date.now()}.${extension}`, { type: mimeType });
+          const problem = validateAttachment(recorded);
+          if (problem) toast('error', 'Message vocal trop volumineux', problem);
+          else {
+            setFile(recorded);
+            setVoiceDuration(duration);
+          }
+        }
+        stream.getTracks().forEach((track) => track.stop());
+        if (recorderRef.current === recorder) recorderRef.current = null;
+        if (recorderStreamRef.current === stream) recorderStreamRef.current = null;
+        setRecording(false);
+        setRecordElapsed(0);
+      };
+      recorderRef.current = recorder;
+      recorder.start(250);
+      setRecording(true);
+      setRecordElapsed(0);
+      recorderTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recorderStartedAt.current) / 1000);
+        setRecordElapsed(elapsed);
+        if (elapsed >= 180 && recorder.state !== 'inactive') {
+          recorder.stop();
+          setRecording(false);
+          clearInterval(recorderTimerRef.current);
+        }
+      }, 250);
+    } catch (error) {
+      recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recorderStreamRef.current = null;
+      toast('error', 'Micro indisponible', error?.name === 'NotAllowedError' ? 'Autorise le micro dans les réglages de ton appareil.' : 'Impossible de démarrer l’enregistrement vocal.');
+    }
+  }
+
+  function cancelVoiceRecording() {
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    discardRecordingRef.current = true;
+    clearInterval(recorderTimerRef.current);
+    setRecording(false);
+    recorder.stop();
+  }
+
   function pickFile(e) {
     const f = e.target.files?.[0];
     e.target.value = '';
@@ -328,7 +561,7 @@ export function Conversation() {
 
   async function submit(e) {
     e?.preventDefault();
-    if (sending || locked) return;
+    if (sending || locked || recording) return;
     const body = text.trim();
     if (editing) {
       if (!body) return;
@@ -348,10 +581,20 @@ export function Conversation() {
     if (!body && !file) return;
     setSending(true);
     try {
-      const row = await sendMessage({ conversationId: id, senderId: user.id, body, replyToId: replyTo?.id, file });
+      const isVoice = file?.type?.startsWith('audio/');
+      const row = await sendMessage({
+        conversationId: id,
+        senderId: user.id,
+        body,
+        replyToId: replyTo?.id,
+        file,
+        messageKind: isVoice ? 'voice' : undefined,
+        metadata: isVoice ? { duration_seconds: voiceDuration } : {},
+      });
       upsert(row);
       setText('');
       setFile(null);
+      setVoiceDuration(0);
       setReplyTo(null);
     } catch (err) {
       toast('error', 'Message non envoyé', err.message);
@@ -359,6 +602,117 @@ export function Conversation() {
       setSending(false);
       textarea.current?.focus();
     }
+  }
+
+  function insertEmoji(emoji) {
+    const input = textarea.current;
+    const start = input?.selectionStart ?? text.length;
+    const finish = input?.selectionEnd ?? start;
+    const next = `${text.slice(0, start)}${emoji}${text.slice(finish)}`;
+    setText(next);
+    setPickerMode(null);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  }
+
+  async function sendGiphyContent(item) {
+    if (!item || sending || locked || recording) return;
+    setSending(true);
+    try {
+      const row = await sendMessage({
+        conversationId: id,
+        senderId: user.id,
+        replyToId: replyTo?.id,
+        messageKind: pickerMode,
+        metadata: { giphy_id: item.id, url: item.gifUrl, title: item.title },
+      });
+      upsert(row);
+      setReplyTo(null);
+      setPickerMode(null);
+    } catch (err) {
+      toast('error', 'Envoi impossible', err.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function shareLocation() {
+    if (locating || sending || locked || recording) return;
+    if (!Capacitor.isNativePlatform() && !navigator.geolocation) {
+      toast('error', 'Localisation indisponible', 'Ton appareil ne permet pas le partage de position ici.');
+      return;
+    }
+    setLocating(true);
+    try {
+      const position = Capacitor.isNativePlatform()
+        ? await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 })
+        : await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }));
+      const { latitude, longitude } = position.coords;
+      const row = await sendMessage({
+        conversationId: id,
+        senderId: user.id,
+        replyToId: replyTo?.id,
+        messageKind: 'location',
+        metadata: {
+          latitude: Number(latitude.toFixed(5)),
+          longitude: Number(longitude.toFixed(5)),
+          label: 'Ma position actuelle',
+        },
+      });
+      upsert(row);
+      setReplyTo(null);
+    } catch (error) {
+      toast('error', 'Localisation indisponible', error?.code === 1 || error?.code === error?.PERMISSION_DENIED ? 'Autorise la localisation dans les réglages de ton appareil.' : 'Impossible de déterminer ou d’envoyer ta position. Réessaie dans un instant.');
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  async function reactToMessage(message, emoji) {
+    if (!message || message.deleted_at) return;
+    setReactionFor(null);
+    try {
+      const added = await toggleMessageReaction(message.id, emoji, id, user.id);
+      setReactions((current) => {
+        const existing = current.some((row) => row.message_id === message.id && row.user_id === user.id && row.emoji === emoji);
+        if (added && !existing) return [...current, { id: `pending:${message.id}:${emoji}`, conversation_id: id, message_id: message.id, user_id: user.id, emoji, created_at: new Date().toISOString() }];
+        if (!added && existing) return current.filter((row) => !(row.message_id === message.id && row.user_id === user.id && row.emoji === emoji));
+        return current;
+      });
+    } catch (err) {
+      toast('error', 'Réaction non envoyée', err.message);
+    }
+  }
+
+  async function startCall(kind) {
+    if (locked || !other?.id || callState !== 'idle') return;
+    setCallKind(kind);
+    setCallError('');
+    try {
+      await callSessionRef.current?.start(other.id, kind);
+    } catch (error) {
+      toast('error', kind === 'video' ? 'Appel vidéo impossible' : 'Appel audio impossible', error.message);
+    }
+  }
+
+  async function acceptCall() {
+    setCallKind(incomingCall?.kind || 'audio');
+    setCallError('');
+    await callSessionRef.current?.accept();
+  }
+
+  function toggleCallMute() {
+    const next = !callMuted;
+    callSessionRef.current?.setMuted(next);
+    setCallMuted(next);
+  }
+
+  function toggleCamera() {
+    const next = !cameraEnabled;
+    callSessionRef.current?.setCameraEnabled(next);
+    setCameraEnabled(next);
   }
 
   async function doDelete(m) {
@@ -428,8 +782,53 @@ export function Conversation() {
             'Conversation'
           )
         }
-        actions={<IconButton icon="more_vert" label="Options de la conversation" onClick={() => setMenuOpen(true)} />}
+        actions={(
+          <div className="dm-header-actions">
+            <IconButton icon="call" label="Appel audio" disabled={!other?.id || Boolean(locked) || callState !== 'idle'} onClick={() => startCall('audio')} />
+            <IconButton icon="video_call" label="Appel vidéo" disabled={!other?.id || Boolean(locked) || callState !== 'idle'} onClick={() => startCall('video')} />
+            <IconButton icon="more_vert" label="Options de la conversation" onClick={() => setMenuOpen(true)} />
+          </div>
+        )}
       />
+      {incomingCall && callState === 'idle' && (
+        <Sheet open onClose={() => callSessionRef.current?.reject()} title={incomingCall.kind === 'video' ? 'Appel vidéo entrant' : 'Appel audio entrant'}>
+          <div className="dm-incoming-call">
+            <Avatar user={other} size={76} />
+            <strong>{displayName(other)}</strong>
+            <span>{incomingCall.kind === 'video' ? 'Appelle en vidéo…' : 'Appelle…'}</span>
+            <div className="dm-call-actions">
+              <button type="button" className="dm-call-control is-danger" onClick={() => callSessionRef.current?.reject()} aria-label="Refuser l’appel"><Icon name="call_end" /></button>
+              <button type="button" className="dm-call-control is-accept" onClick={acceptCall} aria-label="Accepter l’appel"><Icon name={incomingCall.kind === 'video' ? 'videocam' : 'call'} /></button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+      {callState !== 'idle' && (
+        <Sheet open onClose={() => callSessionRef.current?.hangup()} title={callKind === 'video' ? 'Appel vidéo' : 'Appel audio'}>
+          <div className={`dm-call-screen${callKind === 'video' ? ' is-video' : ''}`}>
+            {callKind === 'video' ? (
+              <>
+                <video ref={remoteVideoRef} className="dm-call-remote-video" autoPlay muted playsInline />
+                <video ref={localVideoRef} className="dm-call-local-video" autoPlay muted playsInline />
+                {!remoteCallStream && <div className="dm-call-placeholder"><Avatar user={other} size={76} /><strong>{displayName(other)}</strong></div>}
+              </>
+            ) : (
+              <div className="dm-call-placeholder">
+                <Avatar user={other} size={88} />
+                <strong>{displayName(other)}</strong>
+                <span>{callState === 'ringing' ? 'Appel en cours…' : callState === 'connected' ? 'Appel connecté' : 'Connexion…'}</span>
+              </div>
+            )}
+            <audio ref={remoteAudioRef} autoPlay playsInline />
+            {callError && <p className="dm-call-error" role="status">{callError}</p>}
+            <div className="dm-call-actions">
+              <button type="button" className={`dm-call-control${callMuted ? ' is-active' : ''}`} onClick={toggleCallMute} aria-label={callMuted ? 'Activer le micro' : 'Couper le micro'}><Icon name={callMuted ? 'mic_off' : 'mic'} /></button>
+              {callKind === 'video' && <button type="button" className={`dm-call-control${!cameraEnabled ? ' is-active' : ''}`} onClick={toggleCamera} aria-label={cameraEnabled ? 'Couper la caméra' : 'Activer la caméra'}><Icon name={cameraEnabled ? 'videocam' : 'videocam_off'} /></button>}
+              <button type="button" className="dm-call-control is-danger" onClick={() => callSessionRef.current?.hangup()} aria-label="Raccrocher"><Icon name="call_end" /></button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       <div className="chat">
         <div className="chat-log">
           {hasMore && (
@@ -474,10 +873,7 @@ export function Conversation() {
                     {m.deleted_at ? (
                       <em>Message supprimé</em>
                     ) : (
-                      <>
-                        {(m.media_path || m.media_url) && <PrivateMedia message={m} onOpen={setViewer} />}
-                        {m.body}
-                      </>
+                      <RichMessageBody message={m} onOpen={setViewer} />
                     )}
                     <span className="bubble-meta">
                       {m.edited_at && !m.deleted_at && <em>modifié</em>}
@@ -487,6 +883,22 @@ export function Conversation() {
                       )}
                     </span>
                   </div>
+                  {!m.deleted_at && reactionsByMessage.get(m.id)?.size > 0 && (
+                    <div className={`dm-reactions${mine ? ' is-mine' : ''}`} aria-label="Réactions">
+                      {[...reactionsByMessage.get(m.id).values()].map((reaction) => (
+                        <button
+                          key={reaction.emoji}
+                          type="button"
+                          className={`dm-reaction${reaction.mine ? ' is-selected' : ''}`}
+                          aria-pressed={reaction.mine}
+                          aria-label={`${reaction.emoji}, ${reaction.count} réaction${reaction.count === 1 ? '' : 's'}`}
+                          onClick={(event) => { event.stopPropagation(); reactToMessage(m, reaction.emoji); }}
+                        >
+                          <span>{reaction.emoji}</span><small>{reaction.count}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -529,17 +941,29 @@ export function Conversation() {
                 )}
                 {file && (
                   <div className="composer-context">
-                    {file.type.startsWith('video/') ? <Icon name="movie" /> : <img src={filePreview || ''} alt="" className="composer-thumb" />}
+                    {file.type.startsWith('audio/') ? <Icon name="graphic_eq" /> : file.type.startsWith('video/') ? <Icon name="movie" /> : <img src={filePreview || ''} alt="" className="composer-thumb" />}
                     <span className="grow">
-                      <strong>{file.type.startsWith('video/') ? 'Vidéo' : 'Photo'}</strong>
-                      <span>{(file.size / 1024 / 1024).toFixed(1)} Mo · pièce jointe privée</span>
+                      <strong>{file.type.startsWith('audio/') ? 'Message vocal' : file.type.startsWith('video/') ? 'Vidéo' : 'Photo'}</strong>
+                      <span>{file.type.startsWith('audio/') ? `${Math.floor(voiceDuration / 60)}:${String(voiceDuration % 60).padStart(2, '0')} · ${(file.size / 1024 / 1024).toFixed(1)} Mo` : `${(file.size / 1024 / 1024).toFixed(1)} Mo · pièce jointe privée`}</span>
+                      {file.type.startsWith('audio/') && <audio className="dm-audio dm-audio-preview" src={filePreview || undefined} controls preload="metadata" aria-label="Écouter le message vocal avant envoi" />}
                     </span>
-                    <IconButton icon="close" label="Retirer la pièce jointe" type="button" onClick={() => setFile(null)} />
+                    <IconButton icon="close" label="Retirer la pièce jointe" type="button" onClick={() => { setFile(null); setVoiceDuration(0); }} />
+                  </div>
+                )}
+                {!editing && (
+                  <div className="dm-composer-tools" aria-label="Ajouter au message">
+                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('emoji')} disabled={recording} aria-label="Insérer un émoji"><span>😊</span></button>
+                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('gif')} disabled={recording} aria-label="Envoyer un GIF GIPHY"><strong>GIF</strong></button>
+                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('sticker')} disabled={recording} aria-label="Envoyer un sticker"><Icon name="auto_awesome" /></button>
+                    <button type="button" className="dm-composer-tool" onClick={shareLocation} disabled={locating || sending || recording} aria-label="Partager ma position"><Icon name={locating ? 'progress_activity' : 'location_on'} /></button>
+                    <button type="button" className={`dm-composer-tool${recording ? ' is-recording' : ''}`} onClick={toggleVoiceRecording} disabled={sending || Boolean(file)} aria-label={recording ? 'Arrêter l’enregistrement' : 'Enregistrer un message vocal'}><Icon name={recording ? 'stop' : 'mic'} /></button>
+                    {recording && <span className="dm-recording-status" role="status">● {Math.floor(recordElapsed / 60)}:{String(recordElapsed % 60).padStart(2, '0')} / 3:00</span>}
+                    {recording && <button type="button" className="dm-recording-cancel" onClick={cancelVoiceRecording}>Annuler</button>}
                   </div>
                 )}
                 <div className="composer-row">
                   {!editing && (
-                    <IconButton icon="attach_file" label="Joindre une photo ou une vidéo" type="button" onClick={() => fileInput.current?.click()} />
+                    <IconButton icon="attach_file" label="Joindre une photo ou une vidéo" type="button" disabled={recording} onClick={() => fileInput.current?.click()} />
                   )}
                   <input ref={fileInput} type="file" accept={DM_ACCEPT} hidden onChange={pickFile} />
                   <textarea
@@ -558,7 +982,7 @@ export function Conversation() {
                     aria-label="Votre message"
                     maxLength={DM_MAX_LENGTH}
                   />
-                  <button type="submit" className="send-btn" disabled={sending || (!text.trim() && !file)} aria-label="Envoyer">
+                  <button type="submit" className="send-btn" disabled={recording || sending || (!text.trim() && !file)} aria-label="Envoyer">
                     {sending ? <span className="spinner" /> : <Icon name={editing ? 'check' : 'send'} filled />}
                   </button>
                 </div>
@@ -593,6 +1017,11 @@ export function Conversation() {
                 <Icon name="content_copy" /> <span className="grow">Copier</span>
               </button>
             )}
+            {!actionsFor.deleted_at && (
+              <button className="list-item" onClick={() => { setReactionFor(actionsFor); setActionsFor(null); }}>
+                <Icon name="add_reaction" /> <span className="grow">Réagir</span>
+              </button>
+            )}
             {canEdit(actionsFor) && (
               <button
                 className="list-item"
@@ -625,6 +1054,20 @@ export function Conversation() {
           </div>
         )}
       </Sheet>
+
+      {reactionFor && (
+        <Sheet open onClose={() => setReactionFor(null)} title="Ajouter une réaction">
+          <div className="dm-emoji-grid dm-reaction-picker" role="group" aria-label="Choisir une réaction">
+            {DM_REACTION_EMOJI.map((emoji) => (
+              <button key={emoji} type="button" className="dm-emoji-option" onClick={() => reactToMessage(reactionFor, emoji)} aria-label={`Réagir avec ${emoji}`}>
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+
+      {pickerMode && <DmContentPicker mode={pickerMode} onClose={() => setPickerMode(null)} onSelect={pickerMode === 'emoji' ? insertEmoji : sendGiphyContent} />}
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Conversation">
         <div className="list">

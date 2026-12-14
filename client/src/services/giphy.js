@@ -30,7 +30,26 @@ export function normalizeGiphyGif(gif) {
   };
 }
 
-export async function fetchGiphyGifs(query = '', { signal, apiKey = import.meta.env?.VITE_GIPHY_API_KEY || PUBLIC_GIPHY_API_KEY, fetchImpl = globalThis.fetch } = {}) {
+export function normalizeGiphySticker(sticker) {
+  const images = sticker?.images || {};
+  const stickerUrl = [
+    images.fixed_height?.url,
+    images.downsized_medium?.url,
+    images.original?.url,
+  ].map((value) => giphyUrl(value)).find((value) => value && /\.(gif|webp|png)(\?|$)/i.test(value));
+  if (!stickerUrl) return null;
+  const previewUrl = giphyUrl(images.fixed_width_small?.url)
+    || giphyUrl(images.fixed_height_small?.url)
+    || stickerUrl;
+  return {
+    id: String(sticker.id || stickerUrl),
+    title: String(sticker.title || 'Sticker'),
+    gifUrl: stickerUrl,
+    previewUrl,
+  };
+}
+
+async function fetchGiphyContent(query, { signal, apiKey = import.meta.env?.VITE_GIPHY_API_KEY || PUBLIC_GIPHY_API_KEY, fetchImpl = globalThis.fetch } = {}, { kind = 'gifs', normalize = normalizeGiphyGif } = {}) {
   const key = String(apiKey || '').trim();
 
   const term = String(query || '').trim();
@@ -42,10 +61,10 @@ export async function fetchGiphyGifs(query = '', { signal, apiKey = import.meta.
     rating: 'g',
     lang: 'fr',
   });
-  const endpoint = term ? 'search' : 'trending';
+  const endpoint = `${term ? 'search' : 'trending'}`;
   if (term) params.set('q', term);
 
-  const response = await fetchImpl(`${GIPHY_API_URL}/${endpoint}?${params}`, {
+  const response = await fetchImpl(`${GIPHY_API_URL.replace(/\/gifs$/, `/${kind}`)}/${endpoint}?${params}`, {
     signal,
     headers: { Accept: 'application/json' },
   });
@@ -60,5 +79,13 @@ export async function fetchGiphyGifs(query = '', { signal, apiKey = import.meta.
 
   const payload = await response.json();
   if (!Array.isArray(payload?.data)) throw new Error('La réponse de GIPHY est invalide.');
-  return payload.data.map(normalizeGiphyGif).filter(Boolean);
+  return payload.data.map(normalize).filter(Boolean);
+}
+
+export function fetchGiphyGifs(query = '', options = {}) {
+  return fetchGiphyContent(query, options, { kind: 'gifs', normalize: normalizeGiphyGif });
+}
+
+export function fetchGiphyStickers(query = '', options = {}) {
+  return fetchGiphyContent(query, options, { kind: 'stickers', normalize: normalizeGiphySticker });
 }

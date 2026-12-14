@@ -35,6 +35,7 @@ const {
 const { searchOpenMapLocations } = require("./location-search");
 const { notifyPostMentions } = require("./mention-notifications");
 const { createNativePushRouter } = require("./native-push-api");
+const { createDmCallsRouter } = require("./dm-calls-api");
 const {
     createPartnerApiAdminRouter,
     createPartnerApiRouter,
@@ -151,6 +152,7 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use("/api/push", createNativePushRouter({ supabase }));
+app.use("/api/dm-calls", createDmCallsRouter({ supabase }));
 app.use(express.static(path.join(__dirname, "..")));
 
 app.post("/api/account/delete", async (req, res) => {
