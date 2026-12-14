@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
-import Art from '../components/Illustrations';
 import MediaPicker from '../components/MediaPicker';
 import AvatarGallery from '../components/AvatarGallery';
 import SocialIcon from '../components/SocialIcon';
@@ -15,7 +14,8 @@ import { supabase } from '../services/supabase';
 import { apiFetch } from '../services/api';
 import { updateProfile } from '../services/data';
 import { setBlocked } from '../services/dm';
-import { USER_BADGE_COLUMNS } from '../services/badges';
+import { USER_BADGE_COLUMNS, fataBadge, verificationBadge } from '../services/badges';
+import { useBadgeSets } from '../components/Badges';
 import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { DEMO } from '../services/demo';
 import { getProfileThemeColors, hasProfileColors, profileBaseBorder, PROFILE_THEMES, SOCIALS, normalizePrefs, safeProfileAccent } from '../lib/profilePrefs';
@@ -29,7 +29,7 @@ const SECTIONS = [
   ['appearance', 'palette', 'Apparence'],
   ['privacy', 'lock', 'Confidentialité'],
   ['preferences', 'tune', 'Préférences'],
-  ['verification', 'verified', 'Vérification'],
+  ['verification', 'workspace_premium', 'Badges XERA1'],
   ['blocked', 'block', 'Bloqués'],
 ];
 
@@ -73,6 +73,7 @@ function Choice({ options, value, onChange }) {
 
 export default function ProfileSettings() {
   const { user, setUser, signOut } = useAuth();
+  const badgeSets = useBadgeSets();
   const { toast, theme: uiTheme } = useUi();
   const navigate = useNavigate();
   const location = useLocation();
@@ -363,6 +364,10 @@ export default function ProfileSettings() {
   const hasColors = hasProfileColors(a, uiTheme);
   const profileBorder = profileBaseBorder(uiTheme);
   const previewAccent = hasColors ? a.accent : profileBorder;
+  const ownedBadges = [verificationBadge(user, badgeSets), fataBadge(user, badgeSets)].filter(Boolean);
+  const visibleVerificationRequests = (vreq || []).filter((request, index, requests) => (
+    requests.findIndex((candidate) => candidate.type === request.type) === index
+  ));
   const previewSecondary = hasColors ? a.secondary : profileBorder;
   const p = f.prefs.privacy;
   const profileGifsEnabled = canUseProfileGifs(user);
@@ -698,17 +703,35 @@ export default function ProfileSettings() {
 
             {tab === 'verification' && (
               <>
-                <Art name="verified" size={170} />
-                <p className="muted">Le badge vérifié rassure votre communauté. Il est attribué par l’équipe XERA1, ou automatiquement avec un abonnement (bleu, ou Gold avec Pro).</p>
+                <section className="ps-badges-card">
+                  <div className="ps-badges-card__heading">
+                    <span className="ps-badges-card__symbol"><Icon name="workspace_premium" /></span>
+                    <div><h3>Badges XERA1</h3><p>Les badges officiels attribués à ton compte apparaissent sur ton nom et ton profil.</p></div>
+                  </div>
+                  {ownedBadges.length ? (
+                    <div className="ps-badges-card__earned">
+                      {ownedBadges.map((badge) => (
+                        <span key={badge.src}><img src={badge.src} alt={badge.alt} /><strong>{badge.alt}</strong></span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="ps-badges-card__empty">Aucun badge officiel n’est attribué à ton compte pour le moment.</p>
+                  )}
+                </section>
+                <p className="muted">Tu peux demander une vérification de créateur ou d’équipe. L’équipe XERA1 examine le profil ; les demandes approuvées reçoivent le badge correspondant.</p>
                 <div className="row" style={{ flexWrap: 'wrap' }}>
-                  <Button icon="verified" onClick={() => requestVerification('creator')}>Demander : créateur</Button>
-                  <Button icon="groups" onClick={() => requestVerification('staff')}>Demander : équipe / entreprise</Button>
+                  <Button icon="workspace_premium" onClick={() => requestVerification('creator')}>Demander le badge créateur</Button>
+                  <Button icon="groups" onClick={() => requestVerification('staff')}>Demander le badge d’équipe</Button>
                   <Link to="/abonnements" className="btn btn--primary"><Icon name="workspace_premium" /> Via un abonnement</Link>
                 </div>
-                {(vreq || []).map((r, i) => (
-                  <div key={i} className="list-item" style={{ padding: '8px 4px' }}>
-                    <Icon name={r.status === 'approved' ? 'check_circle' : r.status === 'rejected' ? 'cancel' : 'schedule'} />
-                    <span className="grow">{r.type === 'staff' ? 'Équipe / entreprise' : 'Créateur'} · {r.status === 'approved' ? 'Approuvée' : r.status === 'rejected' ? 'Refusée' : 'En attente'}</span>
+                {visibleVerificationRequests.map((r) => (
+                  <div key={r.type} className="list-item" style={{ padding: '8px 4px' }}>
+                    {r.status === 'approved' ? (
+                      <img className="ps-request-badge" src={r.type === 'staff' ? '/icons/verify-com.svg' : '/icons/verify-personal.svg'} alt="" />
+                    ) : (
+                      <Icon name={r.status === 'rejected' ? 'cancel' : 'schedule'} />
+                    )}
+                    <span className="grow">Demande {r.type === 'staff' ? 'équipe / entreprise' : 'créateur'} · {r.status === 'approved' ? 'Approuvée' : r.status === 'rejected' ? 'Refusée' : 'En attente'}</span>
                   </div>
                 ))}
               </>

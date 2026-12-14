@@ -24,7 +24,10 @@
   display: block;
   min-width: 0;
   min-height: 0;
+  visibility: hidden;
 }
+
+.motion-illustration__player[data-player-state="playing"] { visibility: visible; }
 
 .motion-illustration__player canvas {
   display: block;

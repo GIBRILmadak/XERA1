@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import Icon from '../components/Icon';
-import MotionIllustration from '../components/MotionIllustration';
 
 const UiContext = createContext(null);
 // Même clé que l'ancien site : le thème choisi est conservé.
@@ -78,11 +77,7 @@ export function UiProvider({ children }) {
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast--${t.type}`}>
-            {t.type === 'success' || t.type === 'error' ? (
-              <MotionIllustration name={t.type} size={30} className="toast-motion" decorative />
-            ) : (
-              <Icon name={TOAST_ICONS[t.type] || 'info'} filled />
-            )}
+            <Icon name={TOAST_ICONS[t.type] || 'info'} filled />
             <div>
               <strong>{t.title}</strong>
               {t.text && <span>{t.text}</span>}

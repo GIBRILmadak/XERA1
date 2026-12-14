@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ContentCard from '../components/ContentCard';
@@ -19,6 +20,8 @@ import { FEED_ALGO_V2_ENABLED, getFeedEventId, getFeedSessionId, queueFeedEvent 
 import { runFeedWithFallback } from '../services/feedFallback';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, readFeedScrollPosition, readFeedView, resumeFeedScrollTracking, saveFeedScrollPosition, saveFeedView } from '../services/feedViewState';
 import { displayName } from '../lib/format';
+import NativeHome, { NativeWelcome } from './NativeHome';
+import BrandLoader from '../components/BrandLoader';
 
 /** Filtres du fil. `ranked` : classé par l'algorithme XERA1 (sinon chronologique). */
 const FILTERS = [
@@ -209,7 +212,8 @@ function recordFeedTiming(userId, sessionId, eventType, scope, startedAt) {
 
 export default function Home() {
   const { user: me, loading } = useAuth();
-  if (loading) return <main className="main" aria-busy="true" />;
+  if (loading) return <main className="main app-loading"><BrandLoader label="Connexion à XERA1…" /></main>;
+  if (Capacitor.isNativePlatform()) return me ? <NativeHome user={me} /> : <NativeWelcome />;
   if (!me) return <Landing />;
   return <Feed key={me.id} />;
 }

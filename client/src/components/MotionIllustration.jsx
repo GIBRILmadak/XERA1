@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import './MotionIllustration.css';
 
 const DotLottieCanvas = lazy(() => import('./DotLottieCanvas'));
@@ -13,6 +13,7 @@ const ANIMATIONS = {
     src: '/animations/creative-team.lottie',
     poster: '/animations/posters/creative-team.png',
     alt: 'Une équipe échange autour de ses projets',
+    animated: false,
   },
   'loading-purple': {
     src: '/animations/loading-purple.lottie',
@@ -94,9 +95,14 @@ export default function MotionIllustration({
   const host = useRef(null);
   const reducedMotion = useReducedMotion();
   const [visible, setVisible] = useState(false);
+  const [playerState, setPlayerState] = useState('poster');
+
+  const handleReady = useCallback(() => setPlayerState('playing'), []);
+  const handleError = useCallback(() => setPlayerState('poster'), []);
 
   useEffect(() => {
-    if (reducedMotion || !host.current) return undefined;
+    setPlayerState('poster');
+    if (reducedMotion || asset.animated === false || !host.current) return undefined;
     if (!('IntersectionObserver' in window)) {
       setVisible(true);
       return undefined;
@@ -109,7 +115,7 @@ export default function MotionIllustration({
     }, { rootMargin: '160px' });
     observer.observe(host.current);
     return () => observer.disconnect();
-  }, [name, reducedMotion]);
+  }, [asset.animated, name, reducedMotion]);
 
   if (!asset) return null;
   const accessibleTitle = title || asset.alt;
@@ -119,18 +125,19 @@ export default function MotionIllustration({
     <span
       ref={host}
       className={`motion-illustration motion-illustration--${name}${className ? ` ${className}` : ''}`}
+      data-player-state={playerState}
       style={{ ...dimensions, ...style }}
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : accessibleTitle}
       aria-hidden={decorative ? 'true' : undefined}
     >
-      <img className="motion-illustration__poster" src={asset.poster} alt="" loading="lazy" />
-      {!reducedMotion && visible && (
-        <Suspense fallback={null}>
-          <span className="motion-illustration__player" aria-hidden="true">
-            <DotLottieCanvas src={asset.src} />
-          </span>
-        </Suspense>
+      {playerState !== 'playing' && <img className="motion-illustration__poster" src={asset.poster} alt="" loading="lazy" />}
+      {!reducedMotion && asset.animated !== false && visible && (
+        <span className="motion-illustration__player" aria-hidden="true" data-player-state={playerState}>
+          <Suspense fallback={null}>
+            <DotLottieCanvas src={asset.src} onReady={handleReady} onError={handleError} />
+          </Suspense>
+        </span>
       )}
     </span>
   );

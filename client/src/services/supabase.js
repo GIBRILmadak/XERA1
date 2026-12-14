@@ -151,7 +151,10 @@ export async function handleNativeAuthCallback(url) {
   const parsed = new URL(url.replace(NATIVE_AUTH_CALLBACK, "https://callback.local/"));
   const params = new URLSearchParams(parsed.hash.replace(/^#/, ""));
   parsed.searchParams.forEach((v, k) => params.set(k, v));
-  try {
+  // Android ferme seul l'onglet de connexion quand le lien profond réouvre
+  // l'activité. Browser.close() peut relancer le dernier Custom Tab et laisser
+  // Chrome afficher ERR_UNKNOWN_URL_SCHEME. Sur iOS, le contrôleur reste ouvert.
+  if (Capacitor.getPlatform() === 'ios') try {
     const { Browser } = await import("@capacitor/browser");
     await Browser.close();
   } catch {

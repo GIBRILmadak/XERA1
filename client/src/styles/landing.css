@@ -923,6 +923,33 @@
   width: 100%;
   padding: 24px;
 }
+.xera-badge-art {
+  width: 100%;
+  min-height: 260px;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+}
+.xera-badge-art__item {
+  width: 100%;
+  min-width: 0;
+  min-height: 88px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--lx-line);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(255,255,255,.065), rgba(255,255,255,.018));
+  box-shadow: 0 12px 30px rgba(0,0,0,.14);
+}
+.xera-badge-art__item img { width: 38px; height: 38px; flex: 0 0 auto; object-fit: contain; }
+.xera-badge-art__item > span { color: var(--lx-text-2); font-size: 10px; font-weight: 750; letter-spacing: .055em; line-height: 1.3; }
+.xera-badge-art__item:nth-child(2),
+.xera-badge-art__item:nth-child(4) { transform: translateY(7px); }
 
 /* Bento */
 .lx-bento {

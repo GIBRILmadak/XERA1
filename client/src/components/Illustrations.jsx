@@ -5,7 +5,6 @@ const ILLUSTRATION_MOTION = {
   document: 'thinking',
   validate: 'success',
   support: 'creative-team',
-  badges: 'success',
   empty: 'empty-box',
   search: 'search',
   notifications: 'no-notification',
@@ -24,8 +23,15 @@ const ALIASES = {
   trophy: 'validate',
   chat: 'support',
   community: 'support',
-  verified: 'badges',
+  verified: 'empty',
 };
+
+const OFFICIAL_BADGES = [
+  ['/icons/verify-personal.svg', 'Créateur'],
+  ['/icons/verify-personal-gold.svg', 'Pro Gold'],
+  ['/icons/verify-com.svg', 'Équipe'],
+  ['/icons/verify_page.svg', 'Page pro'],
+];
 
 const TITLES = {
   publish: 'Publier un projet',
@@ -43,6 +49,24 @@ function resolveIllustration(name) {
 
 /** Illustration Lottie partagée entre le site, l'app Android et iOS. */
 export function Illustration({ name, className = '', title, decorative = false, style }) {
+  if (name === 'badges') {
+    return (
+      <div
+        className={`xera-badge-art${className ? ` ${className}` : ''}`}
+        style={{ aspectRatio: '4 / 3', ...style }}
+        role={decorative ? undefined : 'img'}
+        aria-label={decorative ? undefined : title || 'Badges officiels XERA1'}
+        aria-hidden={decorative ? 'true' : undefined}
+      >
+        {OFFICIAL_BADGES.map(([src, label]) => (
+          <span className="xera-badge-art__item" key={src}>
+            <img src={src} alt="" loading="lazy" />
+            <span>{label}</span>
+          </span>
+        ))}
+      </div>
+    );
+  }
   const { key, animation } = resolveIllustration(name);
   return (
     <MotionIllustration

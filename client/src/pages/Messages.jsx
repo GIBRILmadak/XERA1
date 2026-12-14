@@ -440,7 +440,7 @@ export function Conversation() {
           {messages === null ? (
             <Skeleton height={40} width="60%" radius={14} />
           ) : messages.length === 0 ? (
-            <EmptyState art="chat" animation="hello-person" icon="waving_hand" title="Dites bonjour" text="Présentez-vous et parlez de vos projets." />
+          <EmptyState art="chat" animation="creative-team" icon="waving_hand" title="Dites bonjour" text="Présentez-vous et parlez de vos projets." />
           ) : (
             messages.map((m, idx) => {
               const day = dayLabel(m.created_at);

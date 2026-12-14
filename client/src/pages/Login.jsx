@@ -20,10 +20,9 @@ function GoogleLogo() {
 }
 
 const SLIDES = [
-  { art: 'hello-person', title: 'Bienvenue dans XERA1', text: 'Faites connaissance avec une communauté qui construit pour de vrai.' },
+  { art: 'creative-team', title: 'Bienvenue dans XERA1', text: 'Faites connaissance avec une communauté qui construit pour de vrai.' },
   { art: 'thinking', title: 'Lancez vos projets', text: 'Un ARC, des jalons, et une preuve à chaque avancée.' },
   { art: 'creative-team', title: 'Construisez ensemble', text: 'Trouvez des collaborateurs et échangez autour de vos idées.' },
-  { art: 'hello-person', title: 'Montrez vos progrès', text: 'Photos, vidéos et résultats : votre travail parle pour vous.' },
 ];
 
 /** Panneau illustré et animé de la page de connexion / inscription. */
@@ -46,7 +45,7 @@ function AuthShowcase({ signup }) {
       </div>
       <div className="auth-dots">
         {SLIDES.map((sl, n) => (
-          <span key={sl.art} className={n === i ? 'is-on' : ''} />
+          <span key={sl.title} className={n === i ? 'is-on' : ''} />
         ))}
       </div>
       <ul className="auth-perks">

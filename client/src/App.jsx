@@ -10,6 +10,7 @@ import { playMobileFeedback } from './services/mobileFeedback';
 import { flushNativePushRevocation, isNativePushEnabled, NATIVE_PUSH_ERROR_EVENT, NATIVE_PUSH_RECEIVED_EVENT, NATIVE_PUSH_SETTING_EVENT, startNativePush, stopNativePush } from './services/nativePush';
 import Shell, { TopBar } from './components/Shell';
 import MotionIllustration from './components/MotionIllustration';
+import BrandLoader from './components/BrandLoader';
 import { EmptyState } from './components/ui';
 
 import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
@@ -74,29 +75,44 @@ function AccountAmbientTheme() {
 
 function AppLoading({ label = 'Chargement de la page…' }) {
   return (
-    <main className="app-loading" role="status" aria-live="polite" aria-busy="true">
-      <MotionIllustration name="loading-purple" size={76} decorative />
-      <p>{label}</p>
+    <main className="app-loading">
+      <BrandLoader label={label} />
     </main>
   );
 }
 
 function NativeLaunchScreen() {
   const [visible, setVisible] = useState(() => Capacitor.isNativePlatform());
+  const [leaving, setLeaving] = useState(false);
+  const [minimumElapsed, setMinimumElapsed] = useState(false);
+  const { loading } = useAuth();
 
   useEffect(() => {
     if (!visible) return undefined;
-    const timer = window.setTimeout(() => setVisible(false), 1050);
-    return () => window.clearTimeout(timer);
+    const minimumTimer = window.setTimeout(() => setMinimumElapsed(true), 560);
+    const safetyTimer = window.setTimeout(() => setLeaving(true), 3300);
+    const removeTimer = window.setTimeout(() => setVisible(false), 3550);
+    return () => {
+      window.clearTimeout(minimumTimer);
+      window.clearTimeout(safetyTimer);
+      window.clearTimeout(removeTimer);
+    };
   }, [visible]);
+
+  useEffect(() => {
+    if (!visible || !minimumElapsed || loading) return undefined;
+    setLeaving(true);
+    const timer = window.setTimeout(() => setVisible(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [loading, minimumElapsed, visible]);
 
   if (!visible) return null;
   return (
-    <div className="native-launch" role="status" aria-label="Ouverture de XERA1">
-      <img className="native-launch__logo" src="/icons/logo-192x192.png" alt="" />
-      <MotionIllustration name="loading-purple" size={72} decorative />
+    <div className={`native-launch${leaving ? ' is-leaving' : ''}`} role="status" aria-label="Ouverture de XERA1">
+      <span className="native-launch__orbit" aria-hidden="true"><img src="/icons/logo-192x192.png" alt="" /></span>
       <strong>XERA1</strong>
-      <span>Tracez votre progression</span>
+      <span>{loading ? 'Préparation de ton espace' : 'Trace tes progrès, à ton rythme.'}</span>
+      <span className="native-launch__progress" aria-hidden="true"><i /></span>
     </div>
   );
 }
@@ -301,16 +317,30 @@ function NativeAuthReturn() {
   const { toast } = useUi();
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined;
-    const handle = CapApp.addListener('appUrlOpen', async ({ url }) => {
+    let active = true;
+    const processed = new Set();
+    const processUrl = async (url) => {
+      if (!active || !url || processed.has(url)) return;
+      processed.add(url);
       const res = await handleNativeAuthCallback(url);
       if (!res.handled) return;
+      if (!active) return;
       if (res.error) toast('error', 'Connexion Google impossible', res.error);
       else {
         toast('success', 'Bienvenue sur XERA1');
         navigate('/', { replace: true });
       }
+    };
+    const handle = CapApp.addListener('appUrlOpen', ({ url }) => processUrl(url));
+    // Android peut démarrer l'activité directement sur le lien de retour OAuth;
+    // dans ce cas, l'événement appUrlOpen a déjà eu lieu avant le montage React.
+    void handle.then(async () => {
+      if (!active) return;
+      const launch = await CapApp.getLaunchUrl();
+      if (launch?.url) await processUrl(launch.url);
     });
     return () => {
+      active = false;
       handle.then((h) => h.remove());
     };
   }, [navigate, toast]);

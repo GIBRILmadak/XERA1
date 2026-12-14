@@ -5,7 +5,7 @@ import { Avatar, Button, IconButton, Sheet } from './ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUnread } from '../hooks/useUnread';
 import FataCelebration from './FataCelebration';
-import MotionIllustration from './MotionIllustration';
+import BrandLoader from './BrandLoader';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, resumeFeedScrollTracking } from '../services/feedViewState';
 
 const NAV = [
@@ -238,8 +238,7 @@ export default function Shell() {
           fallback={(
             <main className="main" role="status" aria-live="polite" aria-busy="true">
             <div className="shell-loading">
-              <MotionIllustration name="loading-purple" size={64} decorative />
-              <p>Chargement de la page…</p>
+              <BrandLoader label="Chargement de la page…" />
             </div>
             </main>
           )}
