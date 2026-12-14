@@ -1044,6 +1044,20 @@
   background: var(--surface);
   box-shadow: var(--shadow-3);
 }
+.auth-consent-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  font-family: var(--font-heading);
+  letter-spacing: .04em;
+}
+.auth-consent-brand img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  border-radius: 9px;
+}
 .auth-consent-dialog h2 {
   margin: 0;
   font-size: 20px;
@@ -2609,6 +2623,22 @@ video.dm-media {
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.live-pill--warning {
+  background: rgba(120, 68, 12, .9);
+  color: #ffe4b5;
+}
+.live-quality-select {
+  display: grid;
+  gap: 3px;
+  min-width: 150px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.live-quality-select .select {
+  min-height: 36px;
+  padding-block: 5px;
+  font-size: 12px;
 }
 .live-unmute {
   position: absolute;
