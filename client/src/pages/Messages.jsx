@@ -267,6 +267,7 @@ export function Conversation() {
   const [reactionFor, setReactionFor] = useState(null);
   const [locating, setLocating] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [voiceProcessing, setVoiceProcessing] = useState(false);
   const [recordElapsed, setRecordElapsed] = useState(0);
   const [voiceDuration, setVoiceDuration] = useState(0);
   const [callState, setCallState] = useState('idle');
@@ -478,9 +479,11 @@ export function Conversation() {
 
   async function toggleVoiceRecording() {
     const current = recorderRef.current;
+    if (voiceProcessing || sending || file || (current && current.state === 'inactive')) return;
     if (current && current.state !== 'inactive') {
       current.stop();
       setRecording(false);
+      setVoiceProcessing(true);
       clearInterval(recorderTimerRef.current);
       return;
     }
@@ -491,32 +494,58 @@ export function Conversation() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recorderStreamRef.current = stream;
-      const preferredType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
-        .find((type) => MediaRecorder.isTypeSupported?.(type));
-      const recorder = new MediaRecorder(stream, preferredType ? { mimeType: preferredType } : undefined);
+      const mimeTypes = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+      const preferredType = mimeTypes.find((type) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(type));
+      let recorder;
+      if (preferredType) {
+        try { recorder = new MediaRecorder(stream, { mimeType: preferredType }); } catch { /* essaie le format natif */ }
+      }
+      recorder ||= new MediaRecorder(stream);
       const chunks = [];
+      let recorderFailed = false;
       discardRecordingRef.current = false;
+      setVoiceProcessing(false);
       recorderStartedAt.current = Date.now();
       recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
-      recorder.onerror = () => toast('error', 'Enregistrement interrompu', 'Réessaie d’enregistrer ton message vocal.');
-      recorder.onstop = () => {
-        const duration = Math.min(180, Math.max(1, Math.round((Date.now() - recorderStartedAt.current) / 1000)));
-        const mimeType = String(recorder.mimeType || chunks[0]?.type || 'audio/webm').split(';')[0].toLowerCase();
-        const extension = { 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[mimeType] || 'webm';
-        if (!discardRecordingRef.current && chunks.length) {
-          const recorded = new File(chunks, `message-vocal-${Date.now()}.${extension}`, { type: mimeType });
-          const problem = validateAttachment(recorded);
-          if (problem) toast('error', 'Message vocal trop volumineux', problem);
-          else {
-            setFile(recorded);
-            setVoiceDuration(duration);
-          }
-        }
-        stream.getTracks().forEach((track) => track.stop());
-        if (recorderRef.current === recorder) recorderRef.current = null;
-        if (recorderStreamRef.current === stream) recorderStreamRef.current = null;
+      recorder.onerror = () => {
+        recorderFailed = true;
         setRecording(false);
-        setRecordElapsed(0);
+        setVoiceProcessing(true);
+        toast('error', 'Enregistrement interrompu', 'Réessaie d’enregistrer ton message vocal.');
+      };
+      recorder.onstop = () => {
+        const elapsedSeconds = (Date.now() - recorderStartedAt.current) / 1000;
+        const duration = Math.min(180, Math.round(elapsedSeconds));
+        const rawType = recorder.mimeType || chunks[0]?.type || preferredType || '';
+        const mimeType = String(rawType).split(';')[0].trim().toLowerCase();
+        try {
+          if (!discardRecordingRef.current && !recorderFailed) {
+            if (elapsedSeconds < 1) {
+              toast('info', 'Message vocal trop court', 'Enregistre au moins une seconde avant de l’envoyer.');
+            } else if (!chunks.length) {
+              toast('error', 'Aucun son enregistré', 'Vérifie l’autorisation du micro, puis réessaie.');
+            } else if (!['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/wav'].includes(mimeType)) {
+              toast('error', 'Format audio non pris en charge', 'Ton appareil a fourni un format audio incompatible. Réessaie après avoir mis l’application à jour.');
+            } else {
+              const extension = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[mimeType];
+              const recorded = new File(chunks, `message-vocal-${Date.now()}.${extension}`, { type: mimeType });
+              const problem = validateAttachment(recorded);
+              if (problem) toast('error', 'Message vocal refusé', problem);
+              else {
+                setFile(recorded);
+                setVoiceDuration(Math.max(1, duration));
+              }
+            }
+          }
+        } finally {
+          stream.getTracks().forEach((track) => track.stop());
+          if (recorderRef.current === recorder) recorderRef.current = null;
+          if (recorderStreamRef.current === stream) recorderStreamRef.current = null;
+          clearInterval(recorderTimerRef.current);
+          setRecording(false);
+          setVoiceProcessing(false);
+          setRecordElapsed(0);
+        }
       };
       recorderRef.current = recorder;
       recorder.start(250);
@@ -528,12 +557,16 @@ export function Conversation() {
         if (elapsed >= 180 && recorder.state !== 'inactive') {
           recorder.stop();
           setRecording(false);
+          setVoiceProcessing(true);
           clearInterval(recorderTimerRef.current);
         }
       }, 250);
     } catch (error) {
       recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
       recorderStreamRef.current = null;
+      recorderRef.current = null;
+      setRecording(false);
+      setVoiceProcessing(false);
       toast('error', 'Micro indisponible', error?.name === 'NotAllowedError' ? 'Autorise le micro dans les réglages de ton appareil.' : 'Impossible de démarrer l’enregistrement vocal.');
     }
   }
@@ -544,6 +577,7 @@ export function Conversation() {
     discardRecordingRef.current = true;
     clearInterval(recorderTimerRef.current);
     setRecording(false);
+    setVoiceProcessing(true);
     recorder.stop();
   }
 
@@ -561,7 +595,7 @@ export function Conversation() {
 
   async function submit(e) {
     e?.preventDefault();
-    if (sending || locked || recording) return;
+    if (sending || locked || recording || voiceProcessing) return;
     const body = text.trim();
     if (editing) {
       if (!body) return;
@@ -579,9 +613,9 @@ export function Conversation() {
       return;
     }
     if (!body && !file) return;
+    const isVoice = file?.type?.startsWith('audio/');
     setSending(true);
     try {
-      const isVoice = file?.type?.startsWith('audio/');
       const row = await sendMessage({
         conversationId: id,
         senderId: user.id,
@@ -598,7 +632,7 @@ export function Conversation() {
       setVoiceDuration(0);
       setReplyTo(null);
     } catch (err) {
-      toast('error', 'Message non envoyé', err.message);
+      toast('error', isVoice ? 'Message vocal non envoyé' : 'Message non envoyé', err.message);
     } finally {
       setSending(false);
       textarea.current?.focus();
@@ -832,7 +866,7 @@ export function Conversation() {
           </div>
         </Sheet>
       )}
-      <div className="chat">
+      <div className={`chat${file || replyTo || editing || voiceProcessing ? ' has-composer-context' : ''}`}>
         <div className="chat-log">
           {hasMore && (
             <Button size="sm" variant="ghost" onClick={loadOlder} style={{ alignSelf: 'center' }}>
@@ -955,18 +989,19 @@ export function Conversation() {
                 )}
                 {!editing && (
                   <div className="dm-composer-tools" aria-label="Ajouter au message">
-                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('emoji')} disabled={recording} aria-label="Insérer un émoji"><span>😊</span></button>
-                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('gif')} disabled={recording} aria-label="Envoyer un GIF GIPHY"><strong>GIF</strong></button>
-                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('sticker')} disabled={recording} aria-label="Envoyer un sticker"><Icon name="auto_awesome" /></button>
-                    <button type="button" className="dm-composer-tool" onClick={shareLocation} disabled={locating || sending || recording} aria-label="Partager ma position"><Icon name={locating ? 'progress_activity' : 'location_on'} /></button>
-                    <button type="button" className={`dm-composer-tool${recording ? ' is-recording' : ''}`} onClick={toggleVoiceRecording} disabled={sending || Boolean(file)} aria-label={recording ? 'Arrêter l’enregistrement' : 'Enregistrer un message vocal'}><Icon name={recording ? 'stop' : 'mic'} /></button>
+                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('emoji')} disabled={recording || voiceProcessing} aria-label="Insérer un émoji"><span>😊</span></button>
+                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('gif')} disabled={recording || voiceProcessing} aria-label="Envoyer un GIF GIPHY"><strong>GIF</strong></button>
+                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('sticker')} disabled={recording || voiceProcessing} aria-label="Envoyer un sticker"><Icon name="auto_awesome" /></button>
+                    <button type="button" className="dm-composer-tool" onClick={shareLocation} disabled={locating || sending || recording || voiceProcessing} aria-label="Partager ma position"><Icon name={locating ? 'progress_activity' : 'location_on'} /></button>
+                    <button type="button" className={`dm-composer-tool${recording ? ' is-recording' : ''}`} onClick={toggleVoiceRecording} disabled={sending || Boolean(file) || voiceProcessing} aria-label={recording ? 'Arrêter l’enregistrement' : 'Enregistrer un message vocal'}><Icon name={recording ? 'stop' : 'mic'} /></button>
                     {recording && <span className="dm-recording-status" role="status">● {Math.floor(recordElapsed / 60)}:{String(recordElapsed % 60).padStart(2, '0')} / 3:00</span>}
+                    {voiceProcessing && <span className="dm-recording-status" role="status">Préparation du vocal…</span>}
                     {recording && <button type="button" className="dm-recording-cancel" onClick={cancelVoiceRecording}>Annuler</button>}
                   </div>
                 )}
                 <div className="composer-row">
                   {!editing && (
-                    <IconButton icon="attach_file" label="Joindre une photo ou une vidéo" type="button" disabled={recording} onClick={() => fileInput.current?.click()} />
+                    <IconButton icon="attach_file" label="Joindre une photo ou une vidéo" type="button" disabled={recording || voiceProcessing} onClick={() => fileInput.current?.click()} />
                   )}
                   <input ref={fileInput} type="file" accept={DM_ACCEPT} hidden onChange={pickFile} />
                   <textarea
@@ -984,8 +1019,9 @@ export function Conversation() {
                     }}
                     aria-label="Votre message"
                     maxLength={DM_MAX_LENGTH}
+                    disabled={recording || voiceProcessing || sending}
                   />
-                  <button type="submit" className="send-btn" data-feedback="none" disabled={recording || sending || (!text.trim() && !file)} aria-label="Envoyer">
+                  <button type="submit" className="send-btn" data-feedback="none" disabled={recording || voiceProcessing || sending || (!text.trim() && !file)} aria-label="Envoyer">
                     {sending ? <span className="spinner" /> : <Icon name={editing ? 'check' : 'send'} filled />}
                   </button>
                 </div>
