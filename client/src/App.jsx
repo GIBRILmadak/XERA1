@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
@@ -6,7 +6,10 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { UiProvider, useUi } from './contexts/UiContext';
 import { handleNativeAuthCallback } from './services/supabase';
 import { apiFetch } from './services/api';
+import { playMobileFeedback } from './services/mobileFeedback';
+import { flushNativePushRevocation, isNativePushEnabled, NATIVE_PUSH_ERROR_EVENT, NATIVE_PUSH_RECEIVED_EVENT, NATIVE_PUSH_SETTING_EVENT, startNativePush, stopNativePush } from './services/nativePush';
 import Shell, { TopBar } from './components/Shell';
+import MotionIllustration from './components/MotionIllustration';
 import { EmptyState } from './components/ui';
 
 import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
@@ -69,10 +72,149 @@ function AccountAmbientTheme() {
   return null;
 }
 
+function AppLoading({ label = 'Chargement de la page…' }) {
+  return (
+    <main className="app-loading" role="status" aria-live="polite" aria-busy="true">
+      <MotionIllustration name="loading-purple" size={76} decorative />
+      <p>{label}</p>
+    </main>
+  );
+}
+
+function NativeLaunchScreen() {
+  const [visible, setVisible] = useState(() => Capacitor.isNativePlatform());
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    const timer = window.setTimeout(() => setVisible(false), 1050);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
+
+  if (!visible) return null;
+  return (
+    <div className="native-launch" role="status" aria-label="Ouverture de XERA1">
+      <img className="native-launch__logo" src="/icons/logo-192x192.png" alt="" />
+      <MotionIllustration name="loading-purple" size={72} decorative />
+      <strong>XERA1</strong>
+      <span>Tracez votre progression</span>
+    </div>
+  );
+}
+
+function NativeInteractionFeedback() {
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined;
+    const handleClick = (event) => {
+      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      const control = target?.closest('button, a, [role="button"]');
+      if (!control || control.matches(':disabled, [aria-disabled="true"]') || control.closest('[data-feedback="none"]')) return;
+      playMobileFeedback();
+    };
+    document.addEventListener('click', handleClick, true);
+    return () => document.removeEventListener('click', handleClick, true);
+  }, []);
+  return null;
+}
+
+function NativePushRuntime() {
+  const { user } = useAuth();
+  const { toast } = useUi();
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || !user?.id) return undefined;
+    let active = true;
+    const sync = () => {
+      void flushNativePushRevocation(user.id);
+      if (!isNativePushEnabled()) {
+        void stopNativePush();
+        return;
+      }
+      startNativePush(user.id).catch((error) => {
+        if (active) toast('error', 'Notifications push indisponibles', error.message || 'Vérifiez la configuration de cet appareil.');
+      });
+    };
+    const onError = (event) => toast('error', 'Notification non synchronisée', event.detail?.message || 'Réessayez plus tard.');
+    const onReceived = (event) => {
+      const notification = event.detail || {};
+      toast('info', notification.title || 'XERA1', notification.body || 'Nouvelle activité sur votre compte.');
+    };
+
+    sync();
+    window.addEventListener(NATIVE_PUSH_SETTING_EVENT, sync);
+    window.addEventListener(NATIVE_PUSH_ERROR_EVENT, onError);
+    window.addEventListener(NATIVE_PUSH_RECEIVED_EVENT, onReceived);
+    window.addEventListener('online', sync);
+    return () => {
+      active = false;
+      window.removeEventListener(NATIVE_PUSH_SETTING_EVENT, sync);
+      window.removeEventListener(NATIVE_PUSH_ERROR_EVENT, onError);
+      window.removeEventListener(NATIVE_PUSH_RECEIVED_EVENT, onReceived);
+      window.removeEventListener('online', sync);
+      void stopNativePush();
+    };
+  }, [user?.id, toast]);
+
+  return null;
+}
+
+function readNetworkState() {
+  if (typeof navigator === 'undefined' || navigator.onLine === false) return 'offline';
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g' || connection?.rtt >= 1600) return 'weak';
+  return 'online';
+}
+
+function NetworkNotice() {
+  const [state, setState] = useState(readNetworkState);
+
+  useEffect(() => {
+    let recoveryTimer;
+    const update = () => {
+      const next = readNetworkState();
+      setState((current) => {
+        if (next === 'online' && (current === 'offline' || current === 'weak')) return 'success';
+        return next;
+      });
+      if (next === 'online') {
+        window.clearTimeout(recoveryTimer);
+        recoveryTimer = window.setTimeout(() => setState(readNetworkState()), 3600);
+      } else {
+        window.clearTimeout(recoveryTimer);
+      }
+    };
+    const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    connection?.addEventListener?.('change', update);
+    return () => {
+      window.clearTimeout(recoveryTimer);
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+      connection?.removeEventListener?.('change', update);
+    };
+  }, []);
+
+  if (state === 'online') return null;
+  const isWeak = state === 'weak';
+  const isSuccess = state === 'success';
+  const message = isSuccess
+    ? 'Connexion rétablie.'
+    : isWeak
+      ? 'Réseau lent. Certaines actions peuvent prendre plus de temps.'
+      : 'Hors connexion. Les éléments déjà chargés restent disponibles.';
+
+  return (
+    <aside className={`network-notice network-notice--${state}`} role="status" aria-live="polite" aria-atomic="true">
+      <MotionIllustration name="connection" size={38} decorative />
+      <span>{message}</span>
+    </aside>
+  );
+}
+
 function RequireAuth({ children }) {
   const { user, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <div className="main" aria-busy="true" />;
+  if (loading) return <AppLoading label="Vérification de la session…" />;
   if (!user) return <Navigate to={`/connexion?redirect=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   return children;
 }
@@ -118,7 +260,7 @@ function NotFound() {
     <>
       <TopBar back title="Page introuvable" />
       <main className="main">
-        <EmptyState icon="explore_off" title="Cette page n’existe pas" text="Le lien est peut-être ancien ou mal copié." action={<a className="btn btn--primary" href="/">Retour à l’accueil</a>} />
+        <EmptyState animation="empty-box" icon="explore_off" title="Cette page n’existe pas" text="Le lien est peut-être ancien ou mal copié." action={<a className="btn btn--primary" href="/">Retour à l’accueil</a>} />
       </main>
     </>
   );
@@ -253,17 +395,17 @@ export default function App() {
     <UiProvider>
       <AuthProvider>
         <BrowserRouter>
+          <NativeInteractionFeedback />
+          <NativePushRuntime />
+          <NativeLaunchScreen />
           <AccountAmbientTheme />
           <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />
           <PaymentReturnWatcher />
+          <NetworkNotice />
           <Suspense
-            fallback={(
-              <main className="main" role="status" aria-live="polite" aria-busy="true">
-                <p>Chargement de la page…</p>
-              </main>
-            )}
+            fallback={<AppLoading />}
           >
           <Routes>
             <Route path="/connexion" element={<Login />} />

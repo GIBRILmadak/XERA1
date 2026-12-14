@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { countUnreadNotifications, fetchInbox } from '../services/data';
 import { UNREAD_COUNTS_CHANGED } from '../lib/unreadEvents';
+import { playMobileNotificationFeedback } from '../services/mobileFeedback';
 
 /** Compteurs de non-lus (notifications et messages), rafraîchis toutes les 60 s. */
 export function useUnread(user) {
   const [state, setState] = useState({ notifications: 0, messages: 0 });
+  const previousCounts = useRef(null);
   useEffect(() => {
     if (!user?.id) return undefined;
     let alive = true;
     let requestId = 0;
+    previousCounts.current = null;
     const load = async () => {
       const currentRequestId = ++requestId;
       try {
@@ -17,7 +20,13 @@ export function useUnread(user) {
           fetchInbox(user.id).catch(() => []),
         ]);
         const messages = inbox.reduce((n, c) => n + (c.muted ? 0 : c.unreadCount), 0);
-        if (alive && currentRequestId === requestId) setState({ notifications, messages });
+        if (alive && currentRequestId === requestId) {
+          const next = { notifications, messages };
+          const previous = previousCounts.current;
+          if (previous && (notifications > previous.notifications || messages > previous.messages)) playMobileNotificationFeedback();
+          previousCounts.current = next;
+          setState(next);
+        }
       } catch {
         /* compteurs facultatifs */
       }

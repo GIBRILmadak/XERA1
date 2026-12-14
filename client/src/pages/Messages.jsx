@@ -5,6 +5,7 @@ import Icon from '../components/Icon';
 import { Avatar, Button, EmptyState, IconButton, Sheet, Skeleton, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
+import { playMobileNotificationFeedback } from '../services/mobileFeedback';
 import { displayName, timeAgo } from '../lib/format';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
 import {
@@ -109,7 +110,7 @@ export function Inbox() {
             ))}
           </div>
         ) : list.length === 0 ? (
-          <EmptyState art="chat" icon="forum" title="Aucune conversation" text="Écrivez à un bâtisseur depuis son profil pour démarrer." />
+          <EmptyState art="chat" animation="creative-team" icon="forum" title="Aucune conversation" text="Écrivez à un bâtisseur depuis son profil pour démarrer." />
         ) : (
           <div className="list">
             {list.map((c) => (
@@ -253,6 +254,7 @@ export function Conversation() {
         upsert(row);
         if (row.sender_id !== user.id) {
           setTypingUntil(0);
+          if (!meta.muted) playMobileNotificationFeedback();
           markRead(id).then(announceUnreadCountsChanged).catch(() => {});
         }
       },
@@ -264,7 +266,7 @@ export function Conversation() {
       unsub();
       typing.current?.close();
     };
-  }, [id, user.id, upsert, toast]);
+  }, [id, user.id, upsert, toast, meta.muted]);
 
   // Accusés de lecture : rafraîchis régulièrement depuis la boîte de réception.
   useEffect(() => {
@@ -438,7 +440,7 @@ export function Conversation() {
           {messages === null ? (
             <Skeleton height={40} width="60%" radius={14} />
           ) : messages.length === 0 ? (
-            <EmptyState art="chat" icon="waving_hand" title="Dites bonjour" text="Présentez-vous et parlez de vos projets." />
+            <EmptyState art="chat" animation="hello-person" icon="waving_hand" title="Dites bonjour" text="Présentez-vous et parlez de vos projets." />
           ) : (
             messages.map((m, idx) => {
               const day = dayLabel(m.created_at);

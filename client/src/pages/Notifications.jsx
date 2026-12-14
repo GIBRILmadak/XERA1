@@ -165,7 +165,7 @@ export default function Notifications() {
             ))}
           </div>
         ) : shown.length === 0 ? (
-          <EmptyState art="empty" icon="notifications" title="Tout est calme" text="Les mentions, encouragements, abonnements et lives apparaîtront ici." />
+          <EmptyState art="empty" animation="no-notification" icon="notifications" title="Tout est calme" text="Les mentions, encouragements, abonnements et lives apparaîtront ici." />
         ) : (
           shown.map(([label, list]) => (
             <section key={label} className="notif-group">

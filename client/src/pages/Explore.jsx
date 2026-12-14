@@ -154,7 +154,7 @@ export default function Explore() {
               </div>
             </div>
             {tagError && tagPosts.length === 0 ? (
-              <EmptyState art="empty" icon="error" title="Recherche indisponible" text="Impossible de charger les publications pour ce hashtag." />
+              <EmptyState art="empty" animation="error" icon="error" title="Recherche indisponible" text="Impossible de charger les publications pour ce hashtag." />
             ) : tagLoading && tagPosts.length === 0 ? (
               <div className="stack">{[0, 1, 2].map((i) => <Skeleton key={i} height={230} radius={18} />)}</div>
             ) : tagPosts.length === 0 ? (
@@ -171,7 +171,7 @@ export default function Explore() {
           </>
         ) : results ? (
           results.users.length + results.arcs.length + (results.posts?.length || 0) === 0 ? (
-            <EmptyState art="empty" icon="search_off" title="Aucun résultat" text={`Rien ne correspond à « ${term} ».`} />
+            <EmptyState art="empty" animation="search" icon="search_off" title="Aucun résultat" text={`Rien ne correspond à « ${term} ».`} />
           ) : (
             <>
               {results.users.length > 0 && (

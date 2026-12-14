@@ -1,0 +1,59 @@
+name: Build XERA1 iOS (simulateur)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Dépendances
+        run: npm ci --no-audit --no-fund
+
+      - name: Build React
+        run: npm run build
+
+      - name: Créer et synchroniser le projet iOS
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build du simulateur iOS
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/xera1-ios-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/xera1-ios-build/Build/Products/Debug-iphonesimulator/App.app" \
+            "$GITHUB_WORKSPACE/XERA1-iOS-Simulator.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XERA1-iOS-Simulator-${{ github.run_number }}
+          path: XERA1-iOS-Simulator.zip
+          retention-days: 7
+          if-no-files-found: error

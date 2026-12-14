@@ -7,6 +7,14 @@ import Icon from '../components/Icon';
 import { Avatar } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
+import { Capacitor } from '@capacitor/core';
+import {
+  MOBILE_HAPTICS_KEY,
+  MOBILE_NOTIFICATION_SOUNDS_KEY,
+  MOBILE_SOUNDS_KEY,
+  readMobileFeedbackPreference,
+} from '../services/mobileFeedback';
+import { disableNativePush, isNativePushEnabled, requestNativePush } from '../services/nativePush';
 
 /** Pages encore servies par l'ancienne interface (migration progressive). */
 const LEGACY = [{ to: '/live/nouveau', icon: 'sensors', title: 'Lancer un live', sub: 'Diffuser votre travail en direct' }];
@@ -48,8 +56,47 @@ function Row({ to, href, icon, title, sub, onClick, trailing, danger }) {
 
 export default function Settings() {
   const { user, signOut } = useAuth();
-  const { theme, setTheme } = useUi();
+  const { themePreference, setTheme } = useUi();
   const navigate = useNavigate();
+  const [mobileHaptics, setMobileHaptics] = useState(() => readMobileFeedbackPreference(MOBILE_HAPTICS_KEY, true));
+  const [mobileSounds, setMobileSounds] = useState(() => readMobileFeedbackPreference(MOBILE_SOUNDS_KEY, false));
+  const [notificationSounds, setNotificationSounds] = useState(() => readMobileFeedbackPreference(MOBILE_NOTIFICATION_SOUNDS_KEY, false));
+  const [nativePush, setNativePush] = useState(isNativePushEnabled);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  const saveMobilePreference = (key, value, setValue) => {
+    setValue(value);
+    try {
+      localStorage.setItem(key, value ? 'on' : 'off');
+    } catch {
+      // La préférence reste active jusqu'à la fermeture de l'application.
+    }
+  };
+
+  const toggleNativePush = async () => {
+    if (pushBusy || !user?.id) return;
+    setPushBusy(true);
+    try {
+      if (nativePush) {
+        const result = await disableNativePush(user.id);
+        setNativePush(false);
+          toast(result.serverRevoked ? 'success' : 'info', 'Notifications désactivées', result.serverRevoked ? 'Cet appareil ne recevra plus les notifications.' : 'La désinscription locale est faite. Le retrait serveur sera réessayé quand vous retrouverez le réseau.');
+      } else {
+        const result = await requestNativePush(user.id);
+        if (result.enabled) {
+          setNativePush(true);
+          toast('success', 'Notifications activées', 'XERA1 pourra vous prévenir même quand l’app est fermée.');
+        } else {
+          toast('info', 'Autorisation nécessaire', 'Autorisez les notifications dans les réglages du téléphone pour les activer.');
+        }
+      }
+    } catch (error) {
+      setNativePush(isNativePushEnabled());
+      toast('error', 'Notifications indisponibles', error.message || 'Vérifiez la configuration de cet appareil.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   return (
     <>
@@ -68,14 +115,62 @@ export default function Settings() {
 
         <section className="card settings-group">
           <h2>Apparence</h2>
-          <Row
-            icon={theme === 'light' ? 'light_mode' : 'dark_mode'}
-            title="Thème sombre"
-            sub="Le noir profond d’origine de XERA1"
-            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-            trailing={<span className={`switch${theme !== 'light' ? ' is-on' : ''}`} role="switch" aria-checked={theme !== 'light'} />}
-          />
+          <p className="sub theme-preference-copy">Choisissez l’apparence de XERA1 sur cet appareil.</p>
+          <div className="theme-preference" role="radiogroup" aria-label="Thème de l’application">
+            {[
+              { value: 'dark', label: Capacitor.isNativePlatform() ? 'Graphite' : 'Sombre', icon: 'dark_mode' },
+              { value: 'light', label: 'Clair', icon: 'light_mode' },
+              { value: 'system', label: 'Automatique', icon: 'settings' },
+            ].map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={themePreference === option.value}
+                className={`theme-preference-option${themePreference === option.value ? ' is-selected' : ''}`}
+                onClick={() => setTheme(option.value)}
+              >
+                <Icon name={option.icon} />
+                <span>{option.label}</span>
+                {themePreference === option.value && <Icon name="check_circle" className="theme-preference-check" filled />}
+              </button>
+            ))}
+          </div>
         </section>
+
+        {Capacitor.isNativePlatform() && (
+          <section className="card settings-group mobile-feedback-settings">
+            <h2>Expérience mobile</h2>
+            {user && <Row
+              icon="notifications_active"
+              title="Notifications push"
+              sub={pushBusy ? 'Mise à jour…' : 'Recevoir les messages et alertes lorsque XERA1 est fermé'}
+              onClick={toggleNativePush}
+              trailing={<span className={`switch${nativePush ? ' is-on' : ''}`} role="switch" aria-checked={nativePush} aria-label="Notifications push" />}
+            />}
+            <Row
+              icon="vibration"
+              title="Retour haptique"
+              sub="Une vibration légère sur les actions principales"
+              onClick={() => saveMobilePreference(MOBILE_HAPTICS_KEY, !mobileHaptics, setMobileHaptics)}
+              trailing={<span className={`switch${mobileHaptics ? ' is-on' : ''}`} role="switch" aria-checked={mobileHaptics} />}
+            />
+            <Row
+              icon="volume_up"
+              title="Sons de commande"
+              sub="Un son discret lors des pressions"
+              onClick={() => saveMobilePreference(MOBILE_SOUNDS_KEY, !mobileSounds, setMobileSounds)}
+              trailing={<span className={`switch${mobileSounds ? ' is-on' : ''}`} role="switch" aria-checked={mobileSounds} />}
+            />
+            <Row
+              icon="notifications_active"
+              title="Sons de notification"
+              sub="Un signal à l’arrivée d’un message ou d’une alerte, app ouverte"
+              onClick={() => saveMobilePreference(MOBILE_NOTIFICATION_SOUNDS_KEY, !notificationSounds, setNotificationSounds)}
+              trailing={<span className={`switch${notificationSounds ? ' is-on' : ''}`} role="switch" aria-checked={notificationSounds} />}
+            />
+          </section>
+        )}
 
         <section className="card settings-group">
           <h2>Challenge & partenaires</h2>

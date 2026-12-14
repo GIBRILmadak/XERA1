@@ -32,6 +32,8 @@ function makeSupabase({ scopes = key.scopes, requestCount = 1 } = {}) {
             const query = {
                 select() { return this; },
                 eq(column, value) { filters[column] = value; return this; },
+                or() { return this; },
+                not() { return this; },
                 neq() { return this; },
                 order() { return this; },
                 limit() { return this; },

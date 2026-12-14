@@ -3,10 +3,10 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { Brand } from '../components/Shell';
 import { Button } from '../components/ui';
-import Art from '../components/Illustrations';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { AUTH_RETURN_BASE, PENDING_GOOGLE_CONSENT_KEY, signIn, signInWithGoogle, signUp, supabase } from '../services/supabase';
+import MotionIllustration from '../components/MotionIllustration';
 
 function GoogleLogo() {
   return (
@@ -20,10 +20,10 @@ function GoogleLogo() {
 }
 
 const SLIDES = [
-  { art: 'signup', title: 'Lancez vos projets', text: 'Un ARC, des jalons, et une preuve à chaque avancée.' },
-  { art: 'proof', title: 'Montrez des preuves', text: 'Photos, vidéos, résultats : votre travail parle pour vous.' },
-  { art: 'support', title: 'Attirez les bonnes personnes', text: 'Collaborateurs, investisseurs et soutien de la communauté.' },
-  { art: 'milestone', title: 'Franchissez vos jalons', text: 'Chaque étape validée vous rapproche de votre objectif… et du palier suivant.' },
+  { art: 'hello-person', title: 'Bienvenue dans XERA1', text: 'Faites connaissance avec une communauté qui construit pour de vrai.' },
+  { art: 'thinking', title: 'Lancez vos projets', text: 'Un ARC, des jalons, et une preuve à chaque avancée.' },
+  { art: 'creative-team', title: 'Construisez ensemble', text: 'Trouvez des collaborateurs et échangez autour de vos idées.' },
+  { art: 'hello-person', title: 'Montrez vos progrès', text: 'Photos, vidéos et résultats : votre travail parle pour vous.' },
 ];
 
 /** Panneau illustré et animé de la page de connexion / inscription. */
@@ -37,7 +37,7 @@ function AuthShowcase({ signup }) {
   return (
     <aside className="auth-aside" aria-hidden="true">
       <div className="auth-aside-art" key={slide.art}>
-        <Art name={slide.art} size={260} />
+        <MotionIllustration name={slide.art} size={260} decorative />
       </div>
       <div className="auth-aside-copy" key={`t-${i}`}>
         <span className="eyebrow">{signup ? 'Gratuit, en moins de 2 minutes' : 'Proof of Building'}</span>

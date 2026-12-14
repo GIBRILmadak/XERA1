@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 30
     env:
       KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_FIREBASE_CONFIG_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
     defaults:
       run:
         working-directory: client
@@ -47,6 +48,10 @@ jobs:
 
       - name: Synchronisation Capacitor
         run: npx cap sync android
+
+      - name: Configuration Firebase Android (FCM)
+        if: ${{ env.ANDROID_FIREBASE_CONFIG_BASE64 != '' }}
+        run: printf '%s' "$ANDROID_FIREBASE_CONFIG_BASE64" | base64 --decode > android/app/google-services.json
 
       - name: Version
         run: echo "APP_VERSION=1.0.${{ github.run_number }}" >> "$GITHUB_ENV"

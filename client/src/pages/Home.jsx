@@ -223,7 +223,7 @@ function Composer({ user }) {
           <Avatar user={user} size={46} />
         </Link>
         <Link to="/creer/preuve" className="feed-composer-input">
-          Qu’avez-vous construit aujourd’hui, {displayName(user).split(' ')[0]} ?
+          <span>Qu’avez-vous construit aujourd’hui, {displayName(user).split(' ')[0]} ?</span>
         </Link>
       </div>
       <div className="feed-composer-actions">
@@ -718,6 +718,7 @@ function Feed() {
         ) : items.length === 0 ? (
           <EmptyState
             art="empty"
+            animation="thinking"
             icon={empty[0]}
             title={empty[1]}
             text={empty[2]}
