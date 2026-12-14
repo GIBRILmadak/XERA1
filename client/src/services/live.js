@@ -14,18 +14,23 @@ import { DEMO, demoUsers } from './demo';
 const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
 
 async function loadLiveIceServers() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
     const token = await getAccessToken();
     if (!token) return RTC_CONFIG.iceServers;
     const response = await fetch(`${API_BASE}/api/dm-calls/ice-servers`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
       cache: 'no-store',
+      signal: controller.signal,
     });
     if (!response.ok) return RTC_CONFIG.iceServers;
     const result = await response.json();
     return Array.isArray(result.iceServers) && result.iceServers.length ? result.iceServers : RTC_CONFIG.iceServers;
   } catch {
     return RTC_CONFIG.iceServers;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -43,7 +48,10 @@ export const takePreparedStream = () => {
 export const hasHD = (u) => ['pro', 'elite'].includes(String(u?.plan || '').toLowerCase()) && isPlanActive(u);
 export const hasPrivateLive = hasHD;
 
-export function videoConstraints(user, facingMode = 'user') {
+export function videoConstraints(user, facingMode = 'user', quality = 'auto') {
+  if (quality === 'standard') {
+    return { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 }, facingMode };
+  }
   return hasHD(user)
     ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode }
     : { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 }, facingMode };
@@ -53,17 +61,19 @@ export async function getLiveStreams() {
   if (DEMO) {
     return [{ id: 'l1', title: 'Je code la synchro en direct', status: 'live', viewer_count: 23, started_at: new Date(Date.now() - 18 * 6e4).toISOString(), user_id: 'u3', users: demoUsers[2] }];
   }
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('streaming_sessions')
     .select(`id, title, description, thumbnail_url, status, viewer_count, started_at, created_at, is_private, quality, user_id, users(${USER_BADGE_COLUMNS})`)
     .eq('status', 'live')
     .order('started_at', { ascending: false });
+  if (error) throw new Error(error.message || 'Les lives en cours sont indisponibles.');
   return data || [];
 }
 
 export async function getStream(id) {
   if (DEMO) return { id, title: 'Je code la synchro en direct', description: 'Questions bienvenues !', status: 'live', viewer_count: 23, started_at: new Date(Date.now() - 18 * 6e4).toISOString(), user_id: 'u3', users: demoUsers[2] };
-  const { data } = await supabase.from('streaming_sessions').select(`*, users(${USER_BADGE_COLUMNS})`).eq('id', id).maybeSingle();
+  const { data, error } = await supabase.from('streaming_sessions').select(`*, users(${USER_BADGE_COLUMNS})`).eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message || 'Impossible de charger ce live.');
   return data;
 }
 
@@ -227,9 +237,10 @@ export function subscribeChat(streamId, onMessage) {
  * Hôte : envoie le flux à chaque spectateur qui annonce « viewer-join ».
  * Retourne { replaceVideoTrack, close }.
  */
-export function hostSignaling(streamId, hostId, getStream) {
+export function hostSignaling(streamId, hostId, getStream, onStatus = () => {}) {
   const peers = new Map();
   const pendingCandidates = new Map();
+  const startingPeers = new Set();
   const channel = supabase.channel(`stream-signal-${streamId}`, {
     config: { private: true, broadcast: { self: false } },
   });
@@ -238,25 +249,36 @@ export function hostSignaling(streamId, hostId, getStream) {
 
   async function onViewer(viewerId) {
     const stream = getStream();
-    if (!viewerId || !stream) return;
+    if (!viewerId || !stream || startingPeers.has(viewerId)) return;
+    const current = peers.get(viewerId);
+    if (current && !['failed', 'closed', 'disconnected'].includes(current.connectionState)) return;
+    startingPeers.add(viewerId);
     const iceServers = await loadLiveIceServers();
-    if (closed) return;
-    peers.get(viewerId)?.close();
-    pendingCandidates.set(viewerId, []);
-    const pc = new RTCPeerConnection({ iceServers });
-    peers.set(viewerId, pc);
-    pc.onicecandidate = (e) => e.candidate && send({ type: 'ice', to: viewerId, candidate: e.candidate });
-    pc.onconnectionstatechange = () => {
-      if (peers.get(viewerId) !== pc) return;
-      if (['failed', 'closed'].includes(pc.connectionState)) {
-        pc.close();
-        peers.delete(viewerId);
+    try {
+      if (closed) return;
+      if (!iceServers.some((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url || '')))) {
+        onStatus('network-limited');
       }
-    };
-    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    send({ type: 'offer', to: viewerId, sdp: pc.localDescription });
+      peers.get(viewerId)?.close();
+      pendingCandidates.set(viewerId, []);
+      const pc = new RTCPeerConnection({ iceServers });
+      peers.set(viewerId, pc);
+      pc.onicecandidate = (e) => e.candidate && send({ type: 'ice', to: viewerId, candidate: e.candidate });
+      pc.onconnectionstatechange = () => {
+        if (peers.get(viewerId) !== pc) return;
+        if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
+          pc.close();
+          peers.delete(viewerId);
+          pendingCandidates.delete(viewerId);
+        }
+      };
+      stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (!closed && peers.get(viewerId) === pc) await send({ type: 'offer', to: viewerId, sdp: pc.localDescription });
+    } finally {
+      startingPeers.delete(viewerId);
+    }
   }
 
   channel
@@ -282,7 +304,7 @@ export function hostSignaling(streamId, hostId, getStream) {
         /* négociation ratée : le spectateur relancera */
       }
     })
-    .subscribe();
+    .subscribe(onStatus);
 
   return {
     peerCount: () => peers.size,
@@ -304,7 +326,7 @@ export function hostSignaling(streamId, hostId, getStream) {
 }
 
 /** Spectateur : annonce son arrivée et reçoit le flux de l'hôte. */
-export function viewerSignaling(streamId, viewerId, onStream) {
+export function viewerSignaling(streamId, viewerId, onStream, onStatus = () => {}) {
   let pc = null;
   const pendingCandidates = [];
   let closed = false;
@@ -321,7 +343,21 @@ export function viewerSignaling(streamId, viewerId, onStream) {
           pc?.close();
           const iceServers = await loadLiveIceServers();
           if (closed) return;
+          if (!iceServers.some((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url || '')))) {
+            onStatus('network-limited');
+          }
           pc = new RTCPeerConnection({ iceServers });
+          onStatus('connecting');
+          const currentPeer = pc;
+          pc.onconnectionstatechange = () => {
+            if (pc !== currentPeer) return;
+            if (pc.connectionState === 'connected') onStatus('connected');
+            else if (['failed', 'disconnected'].includes(pc.connectionState)) {
+              onStatus('reconnecting');
+              pc.close();
+              pc = null;
+            }
+          };
           const hostId = payload.from;
           pc.onicecandidate = (e) => e.candidate && send({ type: 'ice', to: hostId, candidate: e.candidate });
           pc.ontrack = (e) => e.streams?.[0] && onStream(e.streams[0]);
@@ -339,6 +375,7 @@ export function viewerSignaling(streamId, viewerId, onStream) {
       }
     })
     .subscribe((status) => {
+      onStatus(status);
       if (status === 'SUBSCRIBED') send({ type: 'viewer-join', to: null });
     });
   return {
