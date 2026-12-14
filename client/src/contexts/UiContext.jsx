@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import Icon from '../components/Icon';
 
 const UiContext = createContext(null);
@@ -7,28 +8,56 @@ const THEME_KEY = 'rize-theme';
 
 function readTheme() {
   try {
-    return localStorage.getItem(THEME_KEY) || 'dark';
+    const value = localStorage.getItem(THEME_KEY);
+    return ['dark', 'light', 'system'].includes(value) ? value : 'dark';
   } catch {
     return 'dark';
   }
 }
 
+function resolveTheme(preference) {
+  if (preference === 'light' || preference === 'dark') return preference;
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches
+    ? 'light'
+    : 'dark';
+}
+
 const TOAST_ICONS = { success: 'check_circle', error: 'error', info: 'info' };
 
 export function UiProvider({ children }) {
-  const [theme, setThemeState] = useState(readTheme);
+  const [themePreference, setThemePreference] = useState(readTheme);
+  const [theme, setThemeState] = useState(() => resolveTheme(readTheme()));
   const [toasts, setToasts] = useState([]);
 
   useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    const updateTheme = () => setThemeState(resolveTheme(themePreference));
+    updateTheme();
+    if (themePreference !== 'system' || !media) return undefined;
+    media.addEventListener?.('change', updateTheme);
+    return () => media.removeEventListener?.('change', updateTheme);
+  }, [themePreference]);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    const nativeBackground = Capacitor.isNativePlatform() ? '#1b1d21' : '#050505';
+    const themeBackground = theme === 'light' ? '#ffffff' : nativeBackground;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#050505');
+    if (meta) meta.setAttribute('content', themeBackground);
+
+    if (Capacitor.isNativePlatform()) {
+      import('@capacitor/status-bar').then(({ StatusBar, Style }) => Promise.all([
+        StatusBar.setStyle({ style: theme === 'light' ? Style.Light : Style.Dark }),
+        StatusBar.setBackgroundColor({ color: themeBackground }),
+      ])).catch(() => {});
+    }
   }, [theme]);
 
   const setTheme = useCallback((value) => {
-    setThemeState(value);
+    const next = ['dark', 'light', 'system'].includes(value) ? value : 'dark';
+    setThemePreference(next);
     try {
-      localStorage.setItem(THEME_KEY, value);
+      localStorage.setItem(THEME_KEY, next);
     } catch {
       /* préférence non mémorisée */
     }
@@ -40,7 +69,7 @@ export function UiProvider({ children }) {
     setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), type === 'error' ? 6500 : 4000);
   }, []);
 
-  const value = useMemo(() => ({ theme, setTheme, toast }), [theme, setTheme, toast]);
+  const value = useMemo(() => ({ theme, themePreference, setTheme, toast }), [theme, themePreference, setTheme, toast]);
 
   return (
     <UiContext.Provider value={value}>

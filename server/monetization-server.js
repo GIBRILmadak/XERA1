@@ -34,6 +34,8 @@ const {
 } = require("./github-contributions");
 const { searchOpenMapLocations } = require("./location-search");
 const { notifyPostMentions } = require("./mention-notifications");
+const { createNativePushRouter } = require("./native-push-api");
+const { createDmCallsRouter } = require("./dm-calls-api");
 const {
     createPartnerApiAdminRouter,
     createPartnerApiRouter,
@@ -149,6 +151,8 @@ const app = express();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
+app.use("/api/push", createNativePushRouter({ supabase }));
+app.use("/api/dm-calls", createDmCallsRouter({ supabase }));
 app.use(express.static(path.join(__dirname, "..")));
 
 app.post("/api/account/delete", async (req, res) => {
@@ -3936,6 +3940,7 @@ async function sendPushToUser(userId, payload) {
                                 priority: "high",
                                 notification: {
                                     sound: "default",
+                                    channelId: "xera1_updates",
                                 },
                             },
                             apns: {
@@ -8355,36 +8360,6 @@ app.post("/api/push/subscribe", async (req, res) => {
             });
         }
         res.status(400).json({ error: err.message });
-    }
-});
-
-// Enregistrer un token de device mobile (FCM / APNs)
-app.post("/api/push/register-device", async (req, res) => {
-    try {
-        const { userId, token, platform = "other" } = req.body;
-        if (!userId || !token) {
-            return res.status(400).json({ error: "Missing userId or token" });
-        }
-        const safePlatform = ["android", "ios"].includes(
-            String(platform || "").toLowerCase(),
-        )
-            ? String(platform).toLowerCase()
-            : "other";
-
-        const { error } = await supabase.from("device_push_tokens").upsert(
-            {
-                token: String(token),
-                user_id: userId,
-                platform: safePlatform,
-            },
-            { onConflict: "token" },
-        );
-
-        if (error) throw error;
-        res.json({ ok: true });
-    } catch (err) {
-        console.error("register device token error", err);
-        res.status(400).json({ error: err.message || "failed" });
     }
 });
 

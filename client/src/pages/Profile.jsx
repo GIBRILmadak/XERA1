@@ -164,6 +164,8 @@ export default function Profile() {
   const { toast, theme: uiTheme } = useUi();
   const navigate = useNavigate();
   const [profile, setProfile] = useState(undefined);
+  const [profileError, setProfileError] = useState('');
+  const [profileReload, setProfileReload] = useState(0);
   const [content, setContent] = useState(null);
   const [arcs, setArcs] = useState([]);
   const [counts, setCounts] = useState({ followers: 0, following: 0 });
@@ -181,8 +183,14 @@ export default function Profile() {
   useEffect(() => {
     let alive = true;
     setProfile(undefined);
+    setProfileError('');
     setContent(null);
+    setArcs([]);
+    setCounts({ followers: 0, following: 0 });
+    setContentCount(0);
+    setCerts([]);
     setCollabRequests([]);
+    setFollowing(false);
     (async () => {
       try {
         const p = await fetchUser(id);
@@ -195,7 +203,7 @@ export default function Profile() {
               return [];
             })
           : Promise.resolve([]);
-        const [c, a, n, b, f, requests] = await Promise.all([
+        const results = await Promise.allSettled([
           fetchUserContent(id),
           fetchUserArcs(id),
           fetchFollowCounts(id),
@@ -204,21 +212,25 @@ export default function Profile() {
           requestPromise,
         ]);
         if (!alive) return;
-        setContent(c);
-        setArcs(a);
-        setCounts(n);
-        setContentCount(b);
-        setCollabRequests(requests);
+        const value = (index, fallback) => results[index].status === 'fulfilled' ? results[index].value : fallback;
+        setContent(value(0, []));
+        setArcs(value(1, []));
+        setCounts(value(2, { followers: 0, following: 0 }));
+        setContentCount(value(3, 0));
+        setCollabRequests(value(5, []));
         userCertifications(id).then((c) => alive && setCerts(c)).catch(() => {});
-        setFollowing(f);
-      } catch {
-        if (alive) setProfile(null);
+        setFollowing(value(4, false));
+      } catch (error) {
+        if (alive) {
+          setProfile(null);
+          setProfileError(error?.message || 'Impossible de charger ce profil. Vérifie ta connexion puis réessaie.');
+        }
       }
     })();
     return () => {
       alive = false;
     };
-  }, [id, viewerId, toast]);
+  }, [id, viewerId, toast, profileReload]);
 
   async function respondToCollabRequest(request, accept) {
     setCollabBusy(request.id);
@@ -298,7 +310,15 @@ export default function Profile() {
       <>
         <TopBar back title="Profil" />
         <main className="main">
-          <EmptyState art="empty" icon="person_off" title="Profil introuvable" />
+          {profileError ? (
+            <EmptyState
+              art="connection"
+              icon="wifi_off"
+              title="Profil indisponible"
+              text={profileError}
+              action={<Button variant="primary" icon="refresh" onClick={() => setProfileReload((value) => value + 1)}>Réessayer</Button>}
+            />
+          ) : <EmptyState art="empty" icon="person_off" title="Profil introuvable" />}
         </main>
       </>
     );

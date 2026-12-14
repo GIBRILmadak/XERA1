@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canUseProfileGifs, isGifProfileMediaUrl } from '../client/src/lib/planEntitlements.js';
-import { fetchGiphyGifs, normalizeGiphyGif } from '../client/src/services/giphy.js';
+import { fetchGiphyGifs, fetchGiphyStickers, normalizeGiphyGif, normalizeGiphySticker } from '../client/src/services/giphy.js';
 
 test('profile GIF entitlement requires an active qualifying plan', () => {
   assert.equal(canUseProfileGifs({ plan: 'medium', plan_status: 'active' }), true);
@@ -87,6 +87,32 @@ test('empty query loads trending GIFs and API failures remain explicit', async (
     }),
     /temporairement limitée/,
   );
+});
+
+test('normalizes sticker media and uses the GIPHY stickers API', async () => {
+  const sticker = normalizeGiphySticker({
+    id: 'sticker-1',
+    title: 'Rocket',
+    images: {
+      fixed_height: { url: 'https://media2.giphy.com/media/sticker-1/giphy.webp?x=1' },
+      fixed_width_small: { url: 'https://media2.giphy.com/media/sticker-1/100w.webp' },
+    },
+  });
+  assert.equal(sticker.gifUrl, 'https://media2.giphy.com/media/sticker-1/giphy.webp?x=1');
+  assert.equal(sticker.previewUrl, 'https://media2.giphy.com/media/sticker-1/100w.webp');
+  assert.equal(normalizeGiphySticker({ images: { original: { url: 'https://cdn.example/sticker.png' } } }), null);
+
+  let requestUrl;
+  const stickers = await fetchGiphyStickers('fusée', {
+    apiKey: 'public-test-key',
+    fetchImpl: async (url) => {
+      requestUrl = new URL(url);
+      return { ok: true, json: async () => ({ data: [{ id: 'sticker-1', images: { original: { url: 'https://media.giphy.com/media/sticker-1/giphy.gif' } } }] }) };
+    },
+  });
+  assert.equal(requestUrl.pathname, '/v1/stickers/search');
+  assert.equal(requestUrl.searchParams.get('q'), 'fusée');
+  assert.equal(stickers.length, 1);
 });
 
 test('uses the public app key when no environment override is set', async () => {

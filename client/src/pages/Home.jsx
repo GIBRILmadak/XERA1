@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ContentCard from '../components/ContentCard';
@@ -19,6 +20,8 @@ import { FEED_ALGO_V2_ENABLED, getFeedEventId, getFeedSessionId, queueFeedEvent 
 import { runFeedWithFallback } from '../services/feedFallback';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, readFeedScrollPosition, readFeedView, resumeFeedScrollTracking, saveFeedScrollPosition, saveFeedView } from '../services/feedViewState';
 import { displayName } from '../lib/format';
+import NativeHome, { NativeWelcome } from './NativeHome';
+import BrandLoader from '../components/BrandLoader';
 
 /** Filtres du fil. `ranked` : classé par l'algorithme XERA1 (sinon chronologique). */
 const FILTERS = [
@@ -209,7 +212,8 @@ function recordFeedTiming(userId, sessionId, eventType, scope, startedAt) {
 
 export default function Home() {
   const { user: me, loading } = useAuth();
-  if (loading) return <main className="main" aria-busy="true" />;
+  if (loading) return <main className="main app-loading"><BrandLoader label="Connexion à XERA1…" /></main>;
+  if (Capacitor.isNativePlatform()) return me ? <NativeHome user={me} feed={<Feed key={me.id} embedded />} /> : <NativeWelcome />;
   if (!me) return <Landing />;
   return <Feed key={me.id} />;
 }
@@ -223,7 +227,7 @@ function Composer({ user }) {
           <Avatar user={user} size={46} />
         </Link>
         <Link to="/creer/preuve" className="feed-composer-input">
-          Qu’avez-vous construit aujourd’hui, {displayName(user).split(' ')[0]} ?
+          <span>Qu’avez-vous construit aujourd’hui, {displayName(user).split(' ')[0]} ?</span>
         </Link>
       </div>
       <div className="feed-composer-actions">
@@ -244,7 +248,7 @@ function Composer({ user }) {
   );
 }
 
-function Feed() {
+function Feed({ embedded = false }) {
   const { user } = useAuth();
   const userId = user?.id;
   const { toast } = useUi();
@@ -659,9 +663,11 @@ function Feed() {
     video: ['movie', 'Aucune vidéo pour le moment', 'Montrez votre projet en mouvement : publiez une preuve vidéo.'],
   }[filter] || ['auto_awesome', 'Aucune preuve pour le moment', 'Soyez le premier à partager votre progression.'];
 
+  const FeedRoot = embedded ? 'div' : 'main';
+
   return (
     <>
-      <TopBar
+      {!embedded && <TopBar
         brand
         title="Accueil"
         actions={
@@ -670,8 +676,8 @@ function Feed() {
             <IconLink to="/notifications" icon="notifications" label="Notifications" badge={unread.notifications} className="mobile-only" />
           </>
         }
-      />
-      <main className="main feed">
+      />}
+      <FeedRoot className={`feed${embedded ? ' feed--embedded' : ' main'}`}>
         <div ref={topRef} className="feed-head">
           <Composer user={user} />
 
@@ -718,6 +724,7 @@ function Feed() {
         ) : items.length === 0 ? (
           <EmptyState
             art="empty"
+            animation="thinking"
             icon={empty[0]}
             title={empty[1]}
             text={empty[2]}
@@ -757,7 +764,7 @@ function Feed() {
             <span className="feed-end-line" />
           </div>
         )}
-      </main>
+      </FeedRoot>
     </>
   );
 }

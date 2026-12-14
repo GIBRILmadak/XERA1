@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Art from '../components/Illustrations';
@@ -33,15 +34,22 @@ const elapsed = (from) => {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 
-function Chat({ streamId, user, host }) {
+function Chat({ streamId, user, host, ended = false }) {
   const { toast } = useUi();
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const log = useRef();
   useEffect(() => {
-    loadChat(streamId).then(setMessages);
-    return subscribeChat(streamId, (m) => setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list.slice(-199), m])));
-  }, [streamId]);
+    let active = true;
+    loadChat(streamId).then((rows) => active && setMessages(rows)).catch((error) => {
+      if (active) toast('error', 'Chat indisponible', error.message);
+    });
+    const unsubscribe = subscribeChat(streamId, (m) => setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list.slice(-199), m])));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [streamId, toast]);
   useEffect(() => {
     const el = log.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
@@ -49,6 +57,7 @@ function Chat({ streamId, user, host }) {
   async function send(e) {
     e.preventDefault();
     if (!user) return toast('info', 'Connectez-vous pour discuter');
+    if (ended) return toast('info', 'Chat fermé', 'Ce live est terminé.');
     const body = text.trim();
     if (!body) return;
     setText('');
@@ -84,8 +93,8 @@ function Chat({ streamId, user, host }) {
         )}
       </div>
       <form className="live-chat-form" onSubmit={send}>
-        <input className="input" placeholder={user ? 'Écrire un message…' : 'Connectez-vous pour discuter'} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} disabled={!user} aria-label="Message du chat" />
-        <IconButton icon="send" label="Envoyer" type="submit" filled disabled={!text.trim()} />
+        <input className="input" placeholder={ended ? 'Live terminé · chat fermé' : user ? 'Écrire un message…' : 'Connectez-vous pour discuter'} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} disabled={!user || ended} aria-label="Message du chat" />
+        <IconButton icon="send" label="Envoyer" type="submit" filled disabled={!text.trim() || ended} />
       </form>
     </section>
   );
@@ -102,29 +111,59 @@ export default function Live() {
   const [viewers, setViewers] = useState(0);
   const [, tick] = useState(0);
   const [locked, setLocked] = useState(false);
+  const [accessChecked, setAccessChecked] = useState(false);
   const [waiting, setWaiting] = useState(true);
   const [muted, setMuted] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [sharing, setSharing] = useState(false);
   const [viewerList, setViewerList] = useState(null);
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false);
+  const [ending, setEnding] = useState(false);
 
   const isHost = Boolean(user && stream && user.id === stream.user_id);
+  const ownedLive = useRef(null);
+  const liveMount = useRef(null);
+  ownedLive.current = isHost && stream?.status === 'live' ? { stream, userId: user.id } : null;
+  const screenShareSupported = !Capacitor.isNativePlatform()
+    && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
   useEffect(() => {
-    getStream(id).then((s) => setStream(s || null));
+    liveMount.current = {};
+    return () => {
+      liveMount.current = null;
+      const owned = ownedLive.current;
+      // React StrictMode rejoue les effets en développement. Le délai laisse
+      // le nouvel effet s'enregistrer avant d'arrêter un vrai départ de page.
+      window.setTimeout(() => {
+        if (liveMount.current === null && owned) void endSession(owned.stream, owned.userId).catch(() => {});
+      }, 40);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getStream(id)
+      .then((s) => active && setStream(s || null))
+      .catch((error) => {
+        if (!active) return;
+        setStream(null);
+        toast('error', 'Live indisponible', error.message || 'Impossible de récupérer le live.');
+      });
     const stop = watchSession(id, (row) => setStream((s) => (s ? { ...s, ...row } : s)));
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => {
+      active = false;
       stop();
       clearInterval(t);
     };
-  }, [id]);
+  }, [id, toast]);
 
   // ---------------- Hôte : diffusion
   useEffect(() => {
     if (!isHost || stream?.status !== 'live') return undefined;
     let cancelled = false;
+    const liveSession = host.current;
     (async () => {
       let prepared = takePreparedStream();
       if (!prepared?.out) {
@@ -137,21 +176,21 @@ export default function Live() {
         }
       }
       if (cancelled) return;
-      host.current.media = prepared;
+      liveSession.media = prepared;
       setSharing(Boolean(prepared.screen));
       if (video.current) video.current.srcObject = prepared.out;
-      host.current.signaling = hostSignaling(id, user.id, () => host.current.media?.out);
+      liveSession.signaling = hostSignaling(id, user.id, () => liveSession.media?.out);
       setWaiting(false);
     })();
     const stopPresence = startPresence(id, user.id, setViewers, { isHost: true });
-    const onUnload = () => endSession(stream, user.id);
-    window.addEventListener('pagehide', onUnload);
+    const onUnload = () => { void endSession(stream, user.id).catch(() => {}); };
+    window.addEventListener('beforeunload', onUnload);
     return () => {
       cancelled = true;
       stopPresence();
-      window.removeEventListener('pagehide', onUnload);
-      host.current.signaling?.close();
-      const m = host.current.media;
+      window.removeEventListener('beforeunload', onUnload);
+      liveSession.signaling?.close();
+      const m = liveSession.media;
       m?.composite?.stop();
       [m?.camera, m?.screen].forEach((s) => s?.getTracks().forEach((t) => t.stop()));
     };
@@ -160,16 +199,34 @@ export default function Live() {
 
   // ---------------- Spectateur : réception
   useEffect(() => {
-    if (loading || !stream || isHost || stream.status !== 'live') return undefined;
+    if (loading || !stream) return undefined;
     let sig = null;
     let stopPresence = () => {};
     let retry = null;
     let cancelled = false;
+    setAccessChecked(false);
     (async () => {
-      if (stream.is_private && (!user || !(await isFollower(user.id, stream.user_id)))) {
-        setLocked(true);
+      if (isHost) {
+        setLocked(false);
+        setAccessChecked(true);
         return;
       }
+      if (stream.is_private) {
+        let allowed = false;
+        try {
+          allowed = Boolean(user && await isFollower(user.id, stream.user_id));
+        } catch {
+          allowed = false;
+        }
+        if (cancelled) return;
+        setLocked(!allowed);
+        setAccessChecked(true);
+        if (!allowed) return;
+      } else {
+        setLocked(false);
+        setAccessChecked(true);
+      }
+      if (stream.status !== 'live') return;
       if (cancelled) return;
       const viewerId = user?.id || `invite-${Math.random().toString(36).slice(2, 10)}`;
       sig = viewerSignaling(id, viewerId, (remote) => {
@@ -191,7 +248,7 @@ export default function Live() {
       sig?.close();
       stopPresence();
     };
-  }, [loading, stream?.id, stream?.status, isHost, user, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loading, stream?.id, stream?.status, stream?.is_private, isHost, user, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------- Commandes de l'hôte
   const toggleMic = () => {
@@ -208,48 +265,97 @@ export default function Live() {
       t.enabled = next;
     });
   };
+  const stopScreenShare = useCallback(async () => {
+    const m = host.current.media;
+    if (!m?.screen) return;
+    try {
+      const screenTracks = m.screen.getTracks();
+      screenTracks.forEach((track) => { track.onended = null; });
+      m.composite?.stop();
+      m.composite = null;
+      screenTracks.forEach((track) => track.stop());
+      m.screen = null;
+
+      let cameraTrack = m.camera?.getVideoTracks()[0];
+      if (!cameraTrack) {
+        const camera = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(user), audio: false });
+        const audioTracks = m.camera?.getAudioTracks() || [];
+        m.camera = new MediaStream([...camera.getVideoTracks(), ...audioTracks]);
+        cameraTrack = m.camera.getVideoTracks()[0];
+      }
+      let audioTracks = (m.camera?.getAudioTracks() || []).filter((track) => track.readyState === 'live');
+      if (!audioTracks.length) {
+        try {
+          const microphone = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+          audioTracks = microphone.getAudioTracks();
+          m.camera = new MediaStream([...(m.camera?.getVideoTracks() || [cameraTrack]), ...audioTracks]);
+        } catch {
+          /* Reprendre la caméra sans audio si le micro est indisponible. */
+        }
+      }
+      cameraTrack.enabled = camOn;
+      audioTracks.forEach((track) => { track.enabled = micOn; });
+      m.out = new MediaStream([cameraTrack, ...audioTracks]);
+      if (video.current) video.current.srcObject = m.out;
+      host.current.signaling?.replaceVideoTrack(cameraTrack);
+    } catch (error) {
+      toast('error', 'Caméra indisponible', error?.message || 'Impossible de reprendre la caméra après le partage.');
+    } finally {
+      setSharing(false);
+    }
+  }, [camOn, micOn, toast, user]);
+
   const toggleScreen = useCallback(async () => {
+    if (!screenShareSupported) {
+      toast('info', 'Partage d’écran indisponible', 'Cette fonction est proposée dans la version navigateur de XERA1.');
+      return;
+    }
     const m = host.current.media;
     if (!m) return;
-    try {
-      let track;
-      if (!sharing) {
-        m.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
-        if (m.camera?.getVideoTracks().length) {
-          m.composite = composeScreenWithCamera(
-            m.screen,
-            m.camera,
-            m.cameraLayout ? { layout: m.cameraLayout } : undefined,
-          );
-          track = m.composite.track;
-        } else track = m.screen.getVideoTracks()[0];
-        m.screen.getVideoTracks()[0].onended = () => toggleScreen();
-      } else {
-        m.composite?.stop();
-        m.composite = null;
-        m.screen?.getTracks().forEach((t) => t.stop());
-        m.screen = null;
-        if (!m.camera?.getVideoTracks().length) {
-          const cam = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(user) });
-          m.camera = new MediaStream([...cam.getVideoTracks(), ...(m.camera?.getAudioTracks() || [])]);
-        }
-        track = m.camera.getVideoTracks()[0];
-      }
-      const audio = m.out.getAudioTracks();
-      m.out = new MediaStream([track, ...audio]);
-      if (video.current) video.current.srcObject = m.out;
-      host.current.signaling?.replaceVideoTrack(track);
-      setSharing(!sharing);
-    } catch {
-      toast('error', 'Partage d’écran impossible');
+    if (sharing) {
+      await stopScreenShare();
+      return;
     }
-  }, [sharing, toast, user]);
+    try {
+      m.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+      let track;
+      if (m.camera?.getVideoTracks().length) {
+        m.composite = composeScreenWithCamera(
+          m.screen,
+          m.camera,
+          m.cameraLayout ? { layout: m.cameraLayout } : undefined,
+        );
+        track = m.composite.track;
+      } else track = m.screen.getVideoTracks()[0];
+      const screenTrack = m.screen.getVideoTracks()[0];
+      if (screenTrack) screenTrack.onended = () => { void stopScreenShare(); };
+      if (track) track.enabled = camOn;
+      const audio = m.out?.getAudioTracks() || [];
+      m.out = new MediaStream([track, ...audio].filter(Boolean));
+      if (video.current) video.current.srcObject = m.out;
+      if (track) host.current.signaling?.replaceVideoTrack(track);
+      setSharing(true);
+    } catch (error) {
+      m.screen?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
+      m.screen = null;
+      m.composite?.stop();
+      m.composite = null;
+      toast('error', 'Partage d’écran impossible', error?.message || 'Autorise le partage d’écran dans ton navigateur.');
+    }
+  }, [camOn, screenShareSupported, sharing, stopScreenShare, toast]);
 
   async function end() {
-    if (!window.confirm('Terminer le live pour tout le monde ?')) return;
-    await endSession(stream, user.id);
-    setStream((s) => ({ ...s, status: 'ended', ended_at: new Date().toISOString() }));
-    toast('success', 'Live terminé', 'Merci d’avoir construit en direct !');
+    setEnding(true);
+    try {
+      await endSession(stream, user.id);
+      setStream((s) => ({ ...s, status: 'ended', ended_at: new Date().toISOString() }));
+      setEndConfirmOpen(false);
+      toast('success', 'Live terminé', 'Merci d’avoir construit en direct !');
+    } catch (error) {
+      toast('error', 'Impossible de terminer le live', error.message);
+    } finally {
+      setEnding(false);
+    }
   }
 
   async function openViewers() {
@@ -344,15 +450,17 @@ export default function Live() {
                   <Icon name={camOn ? 'videocam' : 'videocam_off'} />
                   <span>Vidéo</span>
                 </button>
-                <button className={sharing ? 'is-on' : ''} onClick={toggleScreen} aria-label="Partager l’écran">
-                  <Icon name="screen_share" />
-                  <span>{sharing ? 'Arrêter' : 'Écran'}</span>
-                </button>
+                {screenShareSupported && (
+                  <button className={sharing ? 'is-on' : ''} onClick={toggleScreen} aria-label={sharing ? 'Arrêter le partage d’écran' : 'Partager l’écran'}>
+                    <Icon name="screen_share" />
+                    <span>{sharing ? 'Arrêter' : 'Écran'}</span>
+                  </button>
+                )}
                 <button onClick={openViewers} aria-label="Spectateurs">
                   <Icon name="group" />
                   <span>{viewers}</span>
                 </button>
-                <button className="is-end" onClick={end}>
+                <button className="is-end" onClick={() => setEndConfirmOpen(true)}>
                   <Icon name="call_end" />
                   <span>Terminer</span>
                 </button>
@@ -388,7 +496,15 @@ export default function Live() {
             <h1 className="live-title">{stream.title}</h1>
             {stream.description && <p className="muted" style={{ whiteSpace: 'pre-line' }}>{stream.description}</p>}
           </div>
-          <Chat streamId={id} user={user} host={hostUser} />
+          {!accessChecked && stream.is_private ? (
+            <section className="live-chat live-chat--locked" role="status"><span className="spinner" /><span>Vérification de l’accès au live…</span></section>
+          ) : locked ? (
+            <section className="live-chat live-chat--locked" aria-label="Chat privé">
+              <Icon name="lock" size={24} />
+              <strong>Chat réservé aux abonnés</strong>
+              <span className="muted">Rejoins les abonnés de {displayName(hostUser)} pour voir et rejoindre le chat.</span>
+            </section>
+          ) : <Chat streamId={id} user={user} host={hostUser} ended={ended} />}
         </div>
       </main>
 
@@ -405,6 +521,16 @@ export default function Live() {
         ) : (
           <p className="muted" style={{ padding: 12 }}>Aucun spectateur connecté pour l’instant.</p>
         )}
+      </Sheet>
+
+      <Sheet open={endConfirmOpen} onClose={() => !ending && setEndConfirmOpen(false)} title="Terminer le live ?">
+        <div className="stack">
+          <p className="muted">La diffusion s’arrêtera pour tout le monde et le chat passera en lecture seule.</p>
+          <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <Button variant="ghost" disabled={ending} onClick={() => setEndConfirmOpen(false)}>Continuer le live</Button>
+            <Button variant="primary" className="btn--danger" icon="call_end" loading={ending} onClick={end}>Terminer</Button>
+          </div>
+        </div>
       </Sheet>
     </>
   );

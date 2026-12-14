@@ -4,6 +4,7 @@ import Icon from './Icon';
 import { displayName, initials } from '../lib/format';
 import { NameBadges } from './Badges';
 import Art from './Illustrations';
+import MotionIllustration from './MotionIllustration';
 
 export function Avatar({ user, size = 40, ring = false }) {
   const [broken, setBroken] = useState(false);
@@ -78,10 +79,13 @@ export function Badge({ tone, icon, children }) {
   );
 }
 
-export function EmptyState({ icon = 'inbox', art, title, text, action }) {
+export function EmptyState({ icon = 'inbox', art, animation, title, text, action }) {
+  const motion = animation || ({ error: 'error', search_off: 'search', notifications: 'no-notification' }[icon]);
   return (
     <div className="empty">
-      {art ? (
+      {motion ? (
+        <MotionIllustration name={motion} size={180} className="empty-motion" decorative />
+      ) : art ? (
         <Art name={art} size={170} className="empty-art" />
       ) : (
         <div className="empty-icon">

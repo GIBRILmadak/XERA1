@@ -43,6 +43,7 @@ Notifications push (nouvelle infra)
     - PUSH_CONTACT_EMAIL=mailto:votre_email (optionnel)
 - Exécuter le SQL `sql/push-subscriptions.sql` sur la base Supabase pour créer la table `push_subscriptions`. Sans cette migration, l'API ignore proprement l'inscription push jusqu'à l'installation du schéma.
 - Démarrer l'API (`npm run api`) : le backend s'abonne en temps réel à `public.notifications` et envoie un push à chaque insertion.
+- Pour les apps natives, exécuter la migration `supabase/migrations/20261214103000_native_push_tokens.sql`. Configurer `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` et `FIREBASE_PRIVATE_KEY` dans l'environnement serveur ; le client Android `google-services.json` se fournit au workflow par le secret GitHub `ANDROID_GOOGLE_SERVICES_JSON_BASE64`. L'enregistrement FCM est protégé par le jeton de session Supabase et ne permet pas de choisir un autre compte.
 
 Rappels programmés (10h / 18h)
 

@@ -540,6 +540,8 @@
   white-space: nowrap;
 }
 .list-item .sub {
+  display: block;
+  min-width: 0;
   font-size: 13px;
   color: var(--text-3);
   overflow: hidden;
@@ -689,6 +691,11 @@
 }
 .toast .icon {
   margin-top: 1px;
+}
+.toast .toast-motion {
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--surface);
 }
 .toast strong {
   display: block;
@@ -1278,6 +1285,7 @@
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 4 / 3;
   overflow: visible;
 }
 .ill .ill-float {

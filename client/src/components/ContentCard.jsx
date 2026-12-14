@@ -10,6 +10,7 @@ import { countView, deleteContent, fetchArcCollaborators, isEncouraged, notifyMe
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { PUBLIC_SITE } from '../services/api';
+import { playMobileFeedback } from '../services/mobileFeedback';
 import { SUPER_ADMIN_ID, canReceiveSupport } from '../services/badges';
 import { openSupport } from '../services/payments';
 import { setTraceValidation } from '../services/pages';
@@ -354,6 +355,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         setCount(res.count);
       }
       const actual = res ? res.encouraged : next;
+      if (actual) playMobileFeedback('like');
       const eventId = `encouragement:${content.id}`;
       recordInteraction(user.id, content, actual ? 'like' : 'unlike', { eventId, reverseEventId: eventId });
       queueFeedEvent(user.id, {
@@ -664,7 +666,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       )}
 
       <footer className="post-actions">
-        <button className={`react${on ? ' is-on' : ''}`} onClick={() => toggle()} aria-pressed={on}>
+        <button className={`react${on ? ' is-on' : ''}`} onClick={() => toggle()} aria-pressed={on} data-feedback="none">
           <Icon name="local_fire_department" filled={on} />
           <span>{on ? 'Encouragé' : 'Encourager'}</span>
         </button>

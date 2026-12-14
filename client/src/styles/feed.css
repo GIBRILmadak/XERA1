@@ -41,6 +41,12 @@
   text-overflow: ellipsis;
   transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
 }
+.feed-composer-input > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .feed-composer-input:hover {
   border-color: var(--violet);
   background: var(--surface-2);

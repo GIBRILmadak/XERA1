@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { buildAuthProfileData, PENDING_GOOGLE_CONSENT_KEY, supabase, isProUser, signOut as supabaseSignOut } from '../services/supabase';
 import { DEMO, demoMe } from '../services/demo';
+import { disableNativePush } from '../services/nativePush';
 
 const AuthContext = createContext(null);
 
@@ -113,9 +114,16 @@ export function AuthProvider({ children }) {
   }, [loadFullUser]);
 
   const signOut = useCallback(async () => {
+    if (!DEMO && user?.id) {
+      try {
+        await disableNativePush(user.id);
+      } catch {
+        /* L'échec de désinscription push ne bloque pas la déconnexion. */
+      }
+    }
     if (!DEMO) await supabaseSignOut();
     setUser(null);
-  }, []);
+  }, [user?.id]);
 
   return (
     <AuthContext.Provider

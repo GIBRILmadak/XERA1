@@ -1,0 +1,67 @@
+name: Build XERA1 iOS (simulateur)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Dépendances
+        run: npm ci --no-audit --no-fund
+
+      - name: Build React
+        run: npm run build
+
+      - name: Créer et synchroniser le projet iOS
+        run: |
+          npx cap add ios
+          npx cap sync ios
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' ios/App/App/Info.plist || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' ios/App/App/Info.plist || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string com.xera.app' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :CFBundleURLTypes:0:CFBundleURLName com.xera.app' ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' ios/App/App/Info.plist || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string com.xera.app' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 com.xera.app' ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSLocationWhenInUseUsageDescription string XERA1 utilise votre position uniquement lorsque vous choisissez de la partager dans une conversation.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :NSLocationWhenInUseUsageDescription XERA1 utilise votre position uniquement lorsque vous choisissez de la partager dans une conversation.' ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string XERA1 utilise la caméra pendant un appel vidéo que vous démarrez ou acceptez.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :NSCameraUsageDescription XERA1 utilise la caméra pendant un appel vidéo que vous démarrez ou acceptez.' ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string XERA1 utilise le micro pendant un appel ou un message vocal que vous démarrez.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Set :NSMicrophoneUsageDescription XERA1 utilise le micro pendant un appel ou un message vocal que vous démarrez.' ios/App/App/Info.plist
+
+      - name: Build du simulateur iOS
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/xera1-ios-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/xera1-ios-build/Build/Products/Debug-iphonesimulator/App.app" \
+            "$GITHUB_WORKSPACE/XERA1-iOS-Simulator.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XERA1-iOS-Simulator-${{ github.run_number }}
+          path: XERA1-iOS-Simulator.zip
+          retention-days: 7
+          if-no-files-found: error

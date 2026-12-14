@@ -1,10 +1,17 @@
 import { createClient } from '@supabase/supabase-js';
 import { Capacitor } from '@capacitor/core';
 
-// Les liens envoyés par e-mail et le retour de Google doivent viser le site
-// public : dans l'APK, window.location.origin vaut https://localhost.
+// Dans l'APK, window.location.origin vaut https://localhost. Les liens de
+// confirmation et de récupération reviennent donc par le schéma natif XERA1.
+export const NATIVE_AUTH_CALLBACK = 'com.xera.app://auth-callback';
 export const AUTH_RETURN_BASE = Capacitor.isNativePlatform() ? 'https://xera1.xyz' : window.location.origin;
 export const PENDING_GOOGLE_CONSENT_KEY = 'xera-google-account-consent-v1';
+
+export function passwordRecoveryRedirectUrl() {
+  return Capacitor.isNativePlatform()
+    ? NATIVE_AUTH_CALLBACK
+    : `${AUTH_RETURN_BASE}/connexion?mode=nouveau`;
+}
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://ssbuagqwjptyhavinkxg.supabase.co";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_o7_j9WXXd96YKXa-fmfs1Q_OEwNTh1M";
@@ -98,7 +105,10 @@ export async function signUp(email, password, username, metadata = {}) {
     const { data, error } = await supabase.auth.signUp({
       email: safeEmail,
       password,
-      options: { data: { username: safeUsername, ...metadata }, emailRedirectTo: `${AUTH_RETURN_BASE}/connexion` },
+      options: {
+        data: { username: safeUsername, ...metadata },
+        emailRedirectTo: Capacitor.isNativePlatform() ? NATIVE_AUTH_CALLBACK : `${AUTH_RETURN_BASE}/connexion`,
+      },
     });
     if (error) return { success: false, error: "Impossible de créer le compte.", code: error.code };
     return { success: true, data: data.user, session: data.session };
@@ -111,8 +121,6 @@ export async function signOut() {
   await supabase.auth.signOut();
   localStorage.removeItem("rize-remember-me");
 }
-
-export const NATIVE_AUTH_CALLBACK = "com.xera.app://auth-callback";
 
 /**
  * Connexion Google.
@@ -151,7 +159,11 @@ export async function handleNativeAuthCallback(url) {
   const parsed = new URL(url.replace(NATIVE_AUTH_CALLBACK, "https://callback.local/"));
   const params = new URLSearchParams(parsed.hash.replace(/^#/, ""));
   parsed.searchParams.forEach((v, k) => params.set(k, v));
-  try {
+  const next = params.get('next') === 'reset' || params.get('type') === 'recovery' ? 'reset' : 'home';
+  // Android ferme seul l'onglet de connexion quand le lien profond réouvre
+  // l'activité. Browser.close() peut relancer le dernier Custom Tab et laisser
+  // Chrome afficher ERR_UNKNOWN_URL_SCHEME. Sur iOS, le contrôleur reste ouvert.
+  if (Capacitor.getPlatform() === 'ios') try {
     const { Browser } = await import("@capacitor/browser");
     await Browser.close();
   } catch {
@@ -161,13 +173,13 @@ export async function handleNativeAuthCallback(url) {
   if (errorText) return { handled: true, error: errorText.replace(/\+/g, " ") };
   if (params.get("code")) {
     const { error } = await supabase.auth.exchangeCodeForSession(params.get("code"));
-    return { handled: true, error: error?.message };
+    return { handled: true, error: error?.message, next };
   }
   const access_token = params.get("access_token");
   const refresh_token = params.get("refresh_token");
   if (!access_token || !refresh_token) return { handled: true, error: "Réponse de connexion incomplète." };
   const { error } = await supabase.auth.setSession({ access_token, refresh_token });
-  return { handled: true, error: error?.message };
+  return { handled: true, error: error?.message, next };
 }
 
 // =========================================================

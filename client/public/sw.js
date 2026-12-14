@@ -1,7 +1,7 @@
 /*
  * XERA Service Worker for Web Push notifications
  */
-const CACHE_NAME = "xera-shell-v6";
+const CACHE_NAME = "xera-shell-v7";
 const PRECACHE_URLS = [
     "/manifest.json",
     "/icons/logo-192x192.png",
@@ -57,10 +57,15 @@ function isCacheableAsset(request) {
     if (!isSameOrigin(request)) return false;
     if (request.method !== "GET") return false;
     const url = new URL(request.url);
+    // Never cache user/API responses, even when an endpoint ends in an asset extension.
+    if (url.pathname.startsWith("/api/")) return false;
     // Only cache local static assets/pages; do NOT cache API calls.
     if (url.pathname.startsWith("/js/")) return true;
     if (url.pathname.startsWith("/css/")) return true;
     if (url.pathname.startsWith("/icons/")) return true;
+    if (url.pathname.startsWith("/animations/")) return true;
+    if (url.pathname.startsWith("/assets/")) return true;
+    if (/\.(?:woff2?|ttf|otf|png|jpe?g|webp|svg|lottie)$/i.test(url.pathname)) return true;
     if (url.pathname.endsWith(".html")) return true;
     if (url.pathname === "/" || url.pathname === "/index.html") return true;
     return false;
@@ -71,7 +76,9 @@ async function networkFirst(request) {
     try {
         const response = await fetch(request);
         if (response && response.ok) {
-            cache.put(request, response.clone());
+            // Let the fetch finish only after the static asset is safely cached.
+            // This matters for Lottie files opened just before going offline.
+            await cache.put(request, response.clone()).catch(() => {});
         }
         return response;
     } catch (e) {
