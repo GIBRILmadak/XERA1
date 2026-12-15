@@ -19,6 +19,8 @@ const ANIMATIONS = {
     src: '/animations/loading-purple.lottie',
     poster: '/animations/posters/loading-purple.png',
     alt: 'Chargement en cours',
+    // The last 11 frames in this asset are transparent.
+    holdFrame: 78,
   },
   thinking: {
     src: '/animations/thinking.lottie',
@@ -135,7 +137,13 @@ export default function MotionIllustration({
       {!reducedMotion && asset.animated !== false && visible && (
         <span className="motion-illustration__player" aria-hidden="true" data-player-state={playerState}>
           <Suspense fallback={null}>
-            <DotLottieCanvas key={asset.src} src={asset.src} onReady={handleReady} onError={handleError} />
+            <DotLottieCanvas
+              key={asset.src}
+              src={asset.src}
+              holdFrame={asset.holdFrame}
+              onReady={handleReady}
+              onError={handleError}
+            />
           </Suspense>
         </span>
       )}
