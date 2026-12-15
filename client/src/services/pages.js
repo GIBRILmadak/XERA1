@@ -1,5 +1,5 @@
 /**
- * Pages pro XERA1 — même modèle que js/professional-pages.js
+ * Pages pro XERA1
  * (professional_pages, page_followers, professional_certifications,
  * professional_cta_leads, contenus author_type PAGE_PRO, validation de preuves).
  */
@@ -7,8 +7,9 @@ import { supabase } from './supabase';
 import { USER_BADGE_COLUMNS } from './badges';
 import { DEMO } from './demo';
 import { extractHashtags, findHashtags } from '../lib/hashtags';
-import { notifyMentionedContent } from './data';
+import { notifyMentionedContent, withoutHiddenMembers } from './data';
 import { recordInteraction } from './feedAlgo';
+import { translateMessage } from '../lib/i18n';
 
 export const CERT_TYPES = [
   ['employee', 'Employé'],
@@ -45,7 +46,7 @@ export function pageCta(page) {
   const dest = String(cta.url || page?.website_url || '').trim();
   const phone = isPhone(dest);
   const url = phone ? `tel:${dest.replace(/[^\d+]/g, '')}` : dest && !/^[a-z][a-z\d+.-]*:/i.test(dest) ? `https://${dest}` : dest;
-  return { objective: cta.objective || 'sales', label: cta.label || 'Visiter le site', type: phone ? 'phone' : 'external', url };
+  return { objective: cta.objective || 'sales', label: translateMessage(cta.label) || 'Visiter le site', type: phone ? 'phone' : 'external', url };
 }
 
 const DEMO_PAGE = {
@@ -327,7 +328,7 @@ export async function recommendedProfiles(page, excludeIds = [], locationFilter 
   }
 
   const skip = new Set(excludeIds);
-  return (data || [])
+  const ranked = (data || [])
     .filter((u) => !skip.has(u.id))
     .map((u) => {
       const location = locationsByUser.get(u.id);
@@ -341,12 +342,12 @@ export async function recommendedProfiles(page, excludeIds = [], locationFilter 
       };
     })
     .filter((u) => !hasNeeds || u.matchScore > 16)
-    .sort((a, b) => b.matchScore - a.matchScore)
-    .slice(0, 8);
+    .sort((a, b) => b.matchScore - a.matchScore);
+  return (await withoutHiddenMembers(ranked.slice(0, 40))).slice(0, 8);
 }
 
 export async function searchUsers(term) {
   if (DEMO || !term.trim()) return [];
   const { data } = await supabase.from('users').select(`${USER_BADGE_COLUMNS}, title`).ilike('name', `%${term.trim().replace(/[%_]/g, '')}%`).limit(8);
-  return data || [];
+  return withoutHiddenMembers(data);
 }

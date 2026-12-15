@@ -1,6 +1,5 @@
 /**
- * Accès aux données XERA1 (Supabase). Mêmes tables et mêmes colonnes que
- * l'interface historique, pour que les déclencheurs Fata côté base
+ * Accès aux données XERA1 (Supabase). Les déclencheurs Fata côté base
  * (arcs, content, arc_milestone_validations) restent la source de vérité.
  */
 import { supabase } from './supabase';
@@ -667,6 +666,12 @@ export async function updateProfile(userId, fields) {
 }
 
 /** Chiffres publics de la plateforme pour la page d'accueil. */
+/** Supprime définitivement le compte connecté. */
+export async function deleteAccount(reason, detail) {
+  if (DEMO) return;
+  await apiFetch('/api/account/delete', { method: 'POST', body: { reason, detail }, timeout: 30000 });
+}
+
 export async function fetchPlatformStats() {
   if (DEMO) return { builders: 1840, projects: 612, proofs: 9430, milestones: 1270, verified: 86 };
   const head = (table, apply = (q) => q) =>
@@ -693,6 +698,15 @@ export async function countUserContent(userId) {
 }
 
 // ---------------------------------------------------------------- Recherche
+
+/** Retire les membres qui ont désactivé « Apparaître dans les recherches et suggestions ». */
+export async function withoutHiddenMembers(members) {
+  const ids = (members || []).map((m) => m.id).filter(Boolean);
+  if (DEMO || !ids.length) return members || [];
+  const { data } = await supabase.from('users').select('id, profile_preferences').in('id', ids);
+  const hidden = new Set((data || []).filter((u) => u.profile_preferences?.privacy?.discoverable === false).map((u) => u.id));
+  return members.filter((m) => !hidden.has(m.id));
+}
 
 export async function search(term) {
   const q = term.trim();
@@ -723,7 +737,7 @@ export async function search(term) {
     ...(titlePosts.data || []),
     ...(descriptionPosts.data || []),
   ].map((post) => [post.id, post])).values()].slice(0, 12);
-  return { users: users.data || [], arcs: arcs.data || [], posts };
+  return { users: await withoutHiddenMembers(users.data), arcs: arcs.data || [], posts };
 }
 
 /** Publications portant exactement un hashtag, avec pagination pour tout parcourir. */
@@ -798,7 +812,7 @@ export async function searchMentionTargets(query, excludeUserId) {
     supabase.from('users').select('id, name, avatar, title').not('is_bot', 'is', true).ilike('name', pattern).order('created_at', { ascending: false }).limit(6),
     supabase.from('professional_pages').select('id, owner_id, slug, name, avatar_url').ilike('name', pattern).order('created_at', { ascending: false }).limit(6),
   ]);
-  const people = (usersResult.data || [])
+  const people = (await withoutHiddenMembers(usersResult.data))
     .filter((u) => u.id !== excludeUserId && String(u.name || '').trim())
     .map((u) => ({ type: 'user', id: u.id, name: u.name, avatar: u.avatar, detail: u.title || 'Compte XERA1' }));
   const pages = (pagesResult.data || [])
@@ -824,7 +838,7 @@ export async function fetchSuggestedUsers(excludeId) {
   if (excludeId) query = query.neq('id', excludeId);
   const { data } = await query;
   // Écarte les comptes sans vrai nom (anciens profils « undefined undefined »).
-  return (data || []).filter((u) => String(u.name || '').replace(/\b(undefined|null)\b/gi, '').trim());
+  return (await withoutHiddenMembers(data)).filter((u) => String(u.name || '').replace(/\b(undefined|null)\b/gi, '').trim());
 }
 
 // ---------------------------------------------------------------- Notifications

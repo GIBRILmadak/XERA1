@@ -1,12 +1,13 @@
 import { defineConfig } from 'vite'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
+import i18n from './i18n-plugin.mjs'
 
 // https://vite.dev/config/
 const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [i18n(), react()],
   optimizeDeps: {
     exclude: ['@contentauth/toolkit'],
   },

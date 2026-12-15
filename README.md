@@ -49,13 +49,34 @@ client/                 Application React principale
   src/services/         Accès aux données, API et intégrations
   src/styles/           Styles de l’application
 server/                 API Express, paiements et services serveur
-sql/                    Schémas et migrations de base de données
+supabase/migrations/    Migrations de la base de données (source de vérité)
+sql/                    Anciens scripts SQL, gardés pour mémoire
 tests/                  Tests automatisés
-icons/                  Ressources graphiques
+client/public/          Icônes, manifeste et service worker (sw.js)
 docs/screenshots/       Captures d’écran utilisées dans ce README
 ```
 
-Le dépôt contient encore les pages et scripts historiques à sa racine pour conserver les intégrations partagées. Les anciennes URL `.html` redirigent vers les routes React ; le client situé dans `client/` est l’application web actuelle.
+Toute l’interface se trouve dans `client/`. L’ancienne interface (pages `.html`, `js/`, `css/`) a été supprimée. Ses adresses `.html` redirigent toujours vers les routes React (`vercel.json`) : des e-mails déjà envoyés, des notifications et le retour de paiement s’en servent. Gardez ces redirections.
+
+Les textes légaux se modifient dans `client/src/lib/legal/`, et leur traduction dans `client/src/lib/legal/en/` : le test `tests/legal-documents.test.js` vérifie que les deux versions ont les mêmes sections, liens et montants. L’identité de l’éditeur se complète dans `publisher.js`.
+
+## Langue : français ou anglais
+
+L’application suit la langue du navigateur ou du téléphone. Une autre langue que le français ou l’anglais donne l’anglais. Chaque personne peut choisir dans Réglages > Langue.
+
+Écrivez les textes en français dans le code, comme d’habitude. Leur traduction va dans `client/src/locales/en.json` : `client/i18n-plugin.mjs` fait le lien pendant la construction. La page d’administration reste en français.
+
+```bash
+cd client
+npm run i18n:check   # liste les textes sans traduction
+```
+
+- Une valeur qui change s’écrit `{0}`, `{1}`… dans le dictionnaire.
+- Une valeur enregistrée en base reste en français : entourez-la de `untranslated()` et affichez-la avec `translateMessage()` (voir `client/src/lib/i18n.js`).
+
+## Notifications push
+
+Le navigateur utilise Web Push (`client/public/sw.js`, `client/src/services/webPush.js`) et l’application mobile utilise Firebase (`client/src/services/nativePush.js`). `server/push-service.js` envoie les deux. Les textes sont dans `client/src/lib/notificationText.mjs`. Configuration : voir `server/README.md`.
 
 ## Lancer le client en local
 
@@ -96,12 +117,13 @@ Depuis la racine du dépôt, après installation des dépendances serveur :
 
 ```bash
 npm install
-npm run api
+npm run api     # API seule
+npm start       # API et application construite (client/dist), sur le même port
 ```
 
 Les intégrations disponibles sont GitHub, Notion, Google Cloud, Discord, GitLab et Linear. Configurez les variables `*_CLIENT_ID` et `*_CLIENT_SECRET` du fournisseur dans `.env`; enregistrez son callback `{OAUTH_CALLBACK_BASE_URL}/api/auth/<outil>/callback`. Discord ne lit que l’identité, GitLab ne synchronise que des dépôts publics et les mises à jour Linear restent privées par défaut. La synchronisation Figma est désactivée.
 
-Appliquez les migrations SQL dans l’ordre chronologique, notamment `sql/20261202220000_github_activity_visibility.sql`, `sql/20261203100000_external_oauth_account_metadata.sql`, `sql/20261203120000_arc_collaboration_rls.sql`, `sql/20261204120000_profile_gif_subscription_guard.sql` et `sql/20261204140000_profile_gif_active_subscription.sql`. Cette dernière exige un abonnement Medium, Pro ou Elite actif (ou en période de grâce) pour téléverser ou enregistrer un GIF d’avatar ou de bannière.
+Appliquez les migrations de `supabase/migrations/` avec la CLI Supabase : `supabase db push --dry-run` pour les voir, puis `supabase db push`. Un GIF d’avatar ou de bannière demande un abonnement Medium, Pro ou Elite actif (ou en période de grâce).
 
 Certains écrans ou intégrations peuvent également nécessiter les migrations SQL correspondantes et la configuration de leurs fournisseurs externes.
 

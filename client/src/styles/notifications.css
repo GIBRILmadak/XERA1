@@ -71,3 +71,26 @@
 @media (max-width: 420px) {
   .notif-follow { padding: 0 10px; font-size: 12px; }
 }
+.push-prompt {
+  display: flex;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.push-prompt p { margin: 4px 0 12px; }
+.suspension-slot { min-height: 0; padding-bottom: 0; }
+.suspension-slot:empty { display: none; }
+.suspension-notice { border-left: 3px solid var(--failure); margin-bottom: 14px; }
+.report-quote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(127, 127, 127, .12));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Les explications (réglage du navigateur, écran d’accueil) se lisent en entier. */
+.push-settings .sub {
+  white-space: normal;
+}

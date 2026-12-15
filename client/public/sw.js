@@ -1,260 +1,187 @@
 /*
- * XERA Service Worker for Web Push notifications
+ * Service worker de XERA1 : mode hors connexion et notifications push.
+ * Les notifications sont préparées par server/push-service.js.
  */
-const CACHE_NAME = "xera-shell-v7";
-const PRECACHE_URLS = [
-    "/manifest.json",
-    "/icons/logo-192x192.png",
-    "/icons/logo-512x512.png",
-];
+const SHELL_CACHE = 'xera1-shell-v10';
+const SHELL_KEY = '/__application';
+const SHELL_MAX_ENTRIES = 300;
+const NETWORK_TIMEOUT_MS = 4000;
+const PAGE_TIMEOUT_MS = 8000;
+const PRECACHE_URLS = ['/manifest.json', '/icons/logo-192x192.png', '/icons/logo-512x512.png'];
 
-self.addEventListener("install", (event) => {
-    // Precache critical assets so the install prompt shows icon immediately
-    event.waitUntil(
-        (async () => {
-            const cache = await caches.open(CACHE_NAME);
-            await Promise.allSettled(
-                PRECACHE_URLS.map((url) => cache.add(url)),
-            );
-            await self.skipWaiting();
-        })(),
-    );
+// Images Supabase déjà vues : leur nom est unique, elles ne changent jamais.
+const MEDIA_CACHE = 'xera1-media-v1';
+const MEDIA_MAX_ENTRIES = 400;
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL_CACHE);
+    await Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url)));
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener("activate", (event) => {
-    // Become controlling SW for all clients
-    event.waitUntil(
-        (async () => {
-            await self.clients.claim();
-            // Cleanup old caches
-            const keys = await caches.keys();
-            await Promise.all(
-                keys
-                    .filter(
-                        (k) => k.startsWith("xera-shell-") && k !== CACHE_NAME,
-                    )
-                    .map((k) => caches.delete(k)),
-            );
-        })(),
-    );
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => /^xera1?-shell-/.test(key) && key !== SHELL_CACHE).map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-function isSameOrigin(request) {
-    try {
-        const url = new URL(request.url);
-        return url.origin === self.location.origin;
-    } catch (e) {
-        return false;
-    }
+// ------------------------------------------------------------ Hors connexion
+
+async function trim(cache, max) {
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - max)).map((key) => cache.delete(key)));
 }
 
-function isHtmlRequest(request) {
-    const accept = request.headers.get("accept") || "";
-    return accept.includes("text/html");
+const after = (ms) => new Promise((_, reject) => { setTimeout(() => reject(new Error('timeout')), ms); });
+
+/** Réseau d'abord ; la copie gardée sert si le réseau échoue ou traîne. */
+async function networkFirst(request, { key = request, timeout, keep = (response) => response.ok }) {
+  const cache = await caches.open(SHELL_CACHE);
+  const copy = await cache.match(key);
+  const network = fetch(request).then((response) => {
+    if (keep(response)) cache.put(key, response.clone()).catch(() => {});
+    return response;
+  });
+  network.catch(() => {});
+  try {
+    return copy ? await Promise.race([network, after(timeout)]) : await network;
+  } catch {
+    return copy || Response.error();
+  }
 }
 
-function isCacheableAsset(request) {
-    if (!isSameOrigin(request)) return false;
-    if (request.method !== "GET") return false;
-    const url = new URL(request.url);
-    // Never cache user/API responses, even when an endpoint ends in an asset extension.
-    if (url.pathname.startsWith("/api/")) return false;
-    // Only cache local static assets/pages; do NOT cache API calls.
-    if (url.pathname.startsWith("/js/")) return true;
-    if (url.pathname.startsWith("/css/")) return true;
-    if (url.pathname.startsWith("/icons/")) return true;
-    if (url.pathname.startsWith("/animations/")) return true;
-    if (url.pathname.startsWith("/assets/")) return true;
-    if (/\.(?:woff2?|ttf|otf|png|jpe?g|webp|svg|lottie)$/i.test(url.pathname)) return true;
-    if (url.pathname.endsWith(".html")) return true;
-    if (url.pathname === "/" || url.pathname === "/index.html") return true;
-    return false;
+/** Copie d'abord, pour les fichiers dont le nom change avec le contenu. */
+async function cacheFirst(request, name, max, load) {
+  const cache = await caches.open(name);
+  const copy = await cache.match(request.url);
+  if (copy) return copy;
+  let response;
+  try {
+    response = await load();
+  } catch {
+    return fetch(request);
+  }
+  const type = response.headers.get('content-type') || '';
+  // Une page HTML à la place d'un fichier signale une version qui n'existe plus.
+  if (response.ok && !type.includes('text/html')) {
+    cache.put(request.url, response.clone()).then(() => trim(cache, max)).catch(() => {});
+  }
+  return response;
 }
 
-async function networkFirst(request) {
-    const cache = await caches.open(CACHE_NAME);
-    try {
-        const response = await fetch(request);
-        if (response && response.ok) {
-            // Let the fetch finish only after the static asset is safely cached.
-            // This matters for Lottie files opened just before going offline.
-            await cache.put(request, response.clone()).catch(() => {});
-        }
-        return response;
-    } catch (e) {
-        const cached = await cache.match(request);
-        if (cached) return cached;
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  const url = new URL(request.url);
 
-        // Fallback: serve app shell (prevents blank screen when offline)
-        const fallback =
-            (await cache.match("/index.html")) ||
-            (await cache.match("/")) ||
-            null;
-        return fallback || Response.error();
+  if (url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/storage/v1/object/public/')) {
+    if (request.destination === 'image' || /\.(jpe?g|png|webp|gif|avif)$/i.test(url.pathname)) {
+      // Réponse CORS, et non opaque : elle ne gonfle pas l'espace utilisé.
+      event.respondWith(cacheFirst(request, MEDIA_CACHE, MEDIA_MAX_ENTRIES, () => fetch(request.url, { mode: 'cors', credentials: 'omit' })));
     }
+    return;
+  }
+
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.mode === 'navigate') {
+    // Toutes les adresses rendent la même application : une seule copie suffit.
+    event.respondWith(networkFirst(request, {
+      key: SHELL_KEY,
+      timeout: PAGE_TIMEOUT_MS,
+      keep: (response) => response.ok && (response.headers.get('content-type') || '').includes('text/html'),
+    }));
+  } else if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(cacheFirst(request, SHELL_CACHE, SHELL_MAX_ENTRIES, () => fetch(request)));
+  } else if (/^\/(icons|animations|avatars)\/.+\.(svg|png|jpe?g|webp|lottie)$/i.test(decodeURI(url.pathname))) {
+    event.respondWith(networkFirst(request, { timeout: NETWORK_TIMEOUT_MS }));
+  }
+});
+
+// ------------------------------------------------------------ Notifications push
+
+/** Safari retire l'autorisation d'un site qui reçoit un push sans rien afficher. */
+const MUST_SHOW = /iPad|iPhone|iPod/.test(self.navigator.userAgent)
+  || (/Safari/.test(self.navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(self.navigator.userAgent));
+
+const windows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
+/** Adresse de destination, toujours sur XERA1. */
+function destination(raw) {
+  try {
+    const url = new URL(raw || '/notifications', self.location.origin);
+    if (url.origin === self.location.origin) return url.href;
+  } catch {
+    // adresse illisible
+  }
+  return `${self.location.origin}/notifications`;
 }
 
-self.addEventListener("fetch", (event) => {
-    const request = event.request;
-
-    // Avoid interfering with non-GET / cross-origin (Supabase, CDNs, etc.)
-    if (request.method !== "GET") return;
-    if (!isSameOrigin(request)) return;
-    if (!isCacheableAsset(request)) return;
-
-    // Documents: network-first (fresh navigation) with cache fallback
-    if (isHtmlRequest(request)) {
-        event.respondWith(networkFirst(request));
-        return;
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data?.json() || {};
+  } catch {
+    payload = { body: event.data?.text() || '' };
+  }
+  event.waitUntil((async () => {
+    const open = await windows();
+    for (const client of open) client.postMessage({ type: 'XERA_PUSH', payload });
+    if (Number.isFinite(payload.unread)) {
+      await (payload.unread > 0 ? self.navigator.setAppBadge?.(payload.unread) : self.navigator.clearAppBadge?.())?.catch(() => {});
     }
-
-    // Static assets: network-first so updates are visible immediately
-    event.respondWith(networkFirst(request));
+    // L'application déjà sous les yeux affiche elle-même la nouvelle activité.
+    const visible = open.some((client) => client.visibilityState === 'visible');
+    if (visible && !payload.test && !MUST_SHOW) return;
+    await self.registration.showNotification(payload.title || 'XERA1', {
+      body: payload.body || '',
+      icon: '/icons/logo-192x192.png',
+      badge: '/icons/badge-96x96.png',
+      tag: payload.tag || undefined,
+      renotify: Boolean(payload.tag && payload.renotify),
+      lang: payload.lang || undefined,
+      data: { url: payload.url || '/notifications' },
+    });
+  })());
 });
 
-self.addEventListener("message", (event) => {
-    if (event.data && event.data.type === "SET_VAPID") {
-        self.applicationServerKeyBase64 = event.data.publicKey;
-    }
-});
-
-self.addEventListener("push", (event) => {
-    if (!event.data) return;
-    let payload = {};
-    try {
-        payload = event.data.json();
-    } catch (e) {
-        payload = { title: "XERA", body: event.data.text() };
-    }
-
-    const title = payload.title || "XERA";
-    const body = payload.body || "";
-    const icon = payload.icon || "/icons/logo-192x192.png";
-    const badge = payload.badge || icon;
-    const link = payload.link || "/profile.html";
-
-    // Show the notification and try to update the app badge + notify open clients
-    event.waitUntil(
-        (async () => {
-            await self.registration.showNotification(title, {
-                body,
-                icon,
-                badge,
-                data: { link },
-                tag: payload.tag || undefined,
-                renotify: payload.renotify || false,
-                silent: payload.silent || false,
-            });
-
-            // If the platform supports registration.setAppBadge (Chrome PWA), try to set it.
-            try {
-                const badgeNumber = payload.badge || null;
-                if (
-                    badgeNumber !== null &&
-                    typeof self.registration.setAppBadge === "function"
-                ) {
-                    // Some payloads set badge as a number; coerce safely
-                    const n = Number(badgeNumber);
-                    if (Number.isFinite(n)) {
-                        await self.registration.setAppBadge(n);
-                    }
-                }
-            } catch (e) {
-                // Not critical
-            }
-
-            // Notify all open clients to update their UI badges (client will decide how to apply)
-            try {
-                const clientList = await clients.matchAll({
-                    includeUncontrolled: true,
-                    type: "window",
-                });
-                const badgeNumber = payload.badge || null;
-                clientList.forEach((client) => {
-                    try {
-                        client.postMessage({
-                            type: "PUSH_BADGE",
-                            badge: badgeNumber,
-                        });
-                    } catch (e) {}
-                });
-            } catch (e) {
-                // ignore
-            }
-        })(),
-    );
-});
-
-self.addEventListener("notificationclick", (event) => {
-    event.notification.close();
-    const targetUrl = event.notification?.data?.link || "/";
-
-    event.waitUntil(
-        clients
-            .matchAll({ type: "window", includeUncontrolled: true })
-            .then((clientList) => {
-                // Focus an existing tab if possible
-                for (const client of clientList) {
-                    if (
-                        client.url.includes(self.location.origin) &&
-                        "focus" in client
-                    ) {
-                        client.navigate(targetUrl);
-                        return client.focus();
-                    }
-                }
-                // Otherwise open a new tab
-                if (clients.openWindow) {
-                    return clients.openWindow(targetUrl);
-                }
-            }),
-    );
-});
-
-self.addEventListener("pushsubscriptionchange", (event) => {
-    // Browser may drop subscriptions; try to resubscribe automatically
-    event.waitUntil(
-        self.registration.pushManager
-            .getSubscription()
-            .then((sub) => {
-                if (sub) return sub;
-                // The VAPID public key must be provided via global variable set at registration time
-                if (!self.applicationServerKeyBase64) return null;
-                const key = urlBase64ToUint8Array(
-                    self.applicationServerKeyBase64,
-                );
-                return self.registration.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: key,
-                });
-            })
-            .then((newSub) => {
-                // Post message to clients to re-sync subscription
-                if (!newSub) return;
-                return clients
-                    .matchAll({ includeUncontrolled: true, type: "window" })
-                    .then((list) => {
-                        list.forEach((client) =>
-                            client.postMessage({
-                                type: "PUSH_SUBSCRIPTION_REFRESH",
-                                subscription: newSub,
-                            }),
-                        );
-                    });
-            })
-            .catch((err) => console.error("pushsubscriptionchange error", err)),
-    );
-});
-
-function urlBase64ToUint8Array(base64String) {
-    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding)
-        .replace(/-/g, "+")
-        .replace(/_/g, "/");
-    const rawData = atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-    for (let i = 0; i < rawData.length; ++i) {
-        outputArray[i] = rawData.charCodeAt(i);
-    }
-    return outputArray;
+/** Demande à l'onglet d'ouvrir la page sans se recharger ; false s'il ne répond pas. */
+function openInside(client, url) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), 1200);
+    channel.port1.onmessage = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    client.postMessage({ type: 'XERA_OPEN', url }, [channel.port2]);
+  });
 }
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = destination(event.notification.data?.url);
+  event.waitUntil((async () => {
+    const open = await windows();
+    const client = open.find((item) => item.focused) || open.find((item) => item.visibilityState === 'visible') || open[0];
+    if (!client) return self.clients.openWindow(url);
+    const focused = await client.focus().catch(() => client);
+    if (await openInside(focused, url)) return undefined;
+    return focused.navigate(url).catch(() => self.clients.openWindow(url));
+  })());
+});
+
+// Le navigateur a remplacé l'adresse d'envoi : on se réabonne, puis l'application
+// l'enregistre (tout de suite si elle est ouverte, sinon à sa prochaine ouverture).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    const key = event.oldSubscription?.options?.applicationServerKey;
+    if (!event.newSubscription && key) {
+      await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+    for (const client of await windows()) client.postMessage({ type: 'XERA_PUSH_RESUBSCRIBE' });
+  })().catch(() => {}));
+});

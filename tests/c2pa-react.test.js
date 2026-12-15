@@ -36,6 +36,8 @@ test('normalizes toolkit asset reports and exposes signature validation', async 
   assert.equal(result.isAI, true);
   assert.equal(result.validation.status, 'valid');
   assert.equal(result.provenance.issuer, 'Example signer');
+  assert.equal(result.provenance.tool, 'Adobe Firefly');
+  assert.equal(result.provenance.createdAt, '2026-12-03T10:00:00Z');
 });
 
 test('does not present a failed signature or an empty report as verified', async () => {

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import Icon from '../components/Icon';
+import { translateMessage } from '../lib/i18n';
 
 const UiContext = createContext(null);
 // Même clé que l'ancien site : le thème choisi est conservé.
@@ -65,7 +66,7 @@ export function UiProvider({ children }) {
 
   const toast = useCallback((type, title, text) => {
     const id = Math.random().toString(36).slice(2);
-    setToasts((list) => [...list.slice(-2), { id, type, title, text }]);
+    setToasts((list) => [...list.slice(-2), { id, type, title: translateMessage(title), text: translateMessage(text) }]);
     setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), type === 'error' ? 6500 : 4000);
   }, []);
 

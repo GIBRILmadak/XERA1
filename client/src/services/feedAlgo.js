@@ -1,10 +1,7 @@
 /**
- * Algorithme du fil XERA1 — reprise de js/app-supabase.js
- * (scoreImmersiveContent, computeOpportunityRoleBoost, buildAuthorScoreMapFromContents,
- * loadImmersivePrefs + décroissance temporelle, updateImmersivePrefs,
- * recordSearchPreference, interleaveByUser).
- * Les préférences restent dans la même clé locale que l'ancienne interface
- * (immersive_prefs_v1:<userId>) : l'apprentissage déjà acquis est conservé.
+ * Algorithme du fil XERA1. Les préférences restent dans la clé locale
+ * immersive_prefs_v1:<userId>, héritée de l'ancienne interface : l'apprentissage
+ * déjà acquis est conservé.
  */
 import { extractHashtags } from '../lib/hashtags.js';
 

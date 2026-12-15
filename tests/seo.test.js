@@ -15,8 +15,8 @@ const {
 console.log("--- STARTING SEO & JSON-LD TESTS ---");
 
 // 1. Test llm.txt file
-const llmPath = path.join(__dirname, "..", "llm.txt");
-assert(fs.existsSync(llmPath), "llm.txt must exist at project root");
+const llmPath = path.join(__dirname, "..", "client", "public", "llm.txt");
+assert(fs.existsSync(llmPath), "llm.txt must exist in client/public");
 const llmContent = fs.readFileSync(llmPath, "utf8");
 assert(llmContent.includes("XERA1"), "llm.txt must mention XERA1");
 assert(llmContent.includes("Proof of Building"), "llm.txt must mention Proof of Building");
@@ -26,8 +26,8 @@ assert(llmContent.includes("Ild Faida"), "llm.txt must mention Secretary Ild Fai
 console.log("✓ llm.txt validated");
 
 // 2. Test robots.txt file
-const robotsPath = path.join(__dirname, "..", "robots.txt");
-assert(fs.existsSync(robotsPath), "robots.txt must exist at project root");
+const robotsPath = path.join(__dirname, "..", "client", "public", "robots.txt");
+assert(fs.existsSync(robotsPath), "robots.txt must exist in client/public");
 const robotsContent = fs.readFileSync(robotsPath, "utf8");
 assert(robotsContent.includes("User-agent: *"), "robots.txt must contain User-agent: *");
 assert(robotsContent.includes("Allow: /"), "robots.txt must allow root");

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { AD_THEMES, trackAd } from '../services/feed';
+import { translateMessage } from '../lib/i18n';
 
 const host = (url) => {
   try {
@@ -121,7 +122,7 @@ export default function AdCard({ ad, preview = false, onHide }) {
         </div>
         {href && (
           <Cta className="btn btn--sm ad-cta">
-            {ad.cta_label || 'En savoir plus'}
+            {translateMessage(ad.cta_label) || 'En savoir plus'}
             <Icon name={external ? 'open_in_new' : 'arrow_forward'} size={16} />
           </Cta>
         )}

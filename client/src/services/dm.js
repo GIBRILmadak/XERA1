@@ -1,6 +1,5 @@
 /**
- * Messagerie privée sécurisée (même protocole que js/messages.js et
- * sql/20261005_dm_secure_messaging.sql) :
+ * Messagerie privée sécurisée (sql/20261005_dm_secure_messaging.sql) :
  * - lecture/écriture limitées aux membres (RLS + fonctions SECURITY DEFINER) ;
  * - pièces jointes dans le bucket PRIVÉ « dm-media », chemin
  *   <conversation>/<expéditeur>/<fichier>, lues par téléchargement authentifié ;
@@ -67,6 +66,7 @@ export function dmError(error, fallback = 'Action impossible. Réessayez.') {
   if (raw.includes('DM_BLOCKED')) return 'Cette conversation est bloquée. Débloquez l’utilisateur pour reprendre la discussion.';
   if (raw.includes('SELF_CONVERSATION_NOT_ALLOWED')) return 'Vous ne pouvez pas ouvrir une conversation avec vous-même.';
   if (raw.includes('OTHER_USER_REQUIRED')) return 'Utilisateur introuvable.';
+  if (/ACCOUNT_SUSPENDED/.test(`${raw} ${error?.details || ''}`) || raw.startsWith('VOTRE COMPTE EST SUSPENDU')) return error.message;
   if (raw.includes('NOT_AUTHENTICATED') || raw.includes('JWT')) return 'Votre session a expiré. Reconnectez-vous puis réessayez.';
   return fallback;
 }
@@ -229,8 +229,10 @@ export async function editMessage(messageId, body) {
 
 export async function deleteMessage(messageId) {
   if (DEMO) return;
-  const { error } = await supabase.rpc('delete_dm_message', { p_message_id: messageId });
+  const { data, error } = await supabase.rpc('delete_dm_message', { p_message_id: messageId });
   rpcError(error);
+  // La base vide le message ; le fichier du bucket privé s'efface côté client.
+  if (data?.media_path) supabase.storage.from(DM_MEDIA_BUCKET).remove([data.media_path]).catch(() => {});
 }
 
 export async function markRead(conversationId) {

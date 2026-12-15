@@ -1,9 +1,13 @@
 {
   "name": "XERA1",
   "short_name": "XERA1",
+  "id": "/",
   "description": "Tracez votre progression sans dopamine sociale",
   "start_url": "/",
   "scope": "/",
+  "launch_handler": {
+    "client_mode": "navigate-existing"
+  },
   "display": "standalone",
   "background_color": "#050505",
   "theme_color": "#050505",

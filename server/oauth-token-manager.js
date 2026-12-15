@@ -5,35 +5,52 @@ const { createSupabaseServiceClient } = require("./supabase-service-client");
 
 const supabase = createSupabaseServiceClient();
 
-const ENCRYPTION_KEY_RAW =
-    process.env.OAUTH_TOKEN_ENCRYPTION_KEY ||
-    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ENCRYPTION_ALGORITHM = "aes-256-gcm";
 const ENCRYPTION_IV_BYTES = 12;
+// Ancienne clé écrite dans le code, donc connue de tous : elle ne sert plus qu'à
+// relire les jetons enregistrés avant son retrait, aussitôt chiffrés à nouveau.
+const RETIRED_PUBLIC_KEY = "0123456789abcdef".repeat(4);
 
-function getEncryptionKey() {
-    const buffer = Buffer.from(
-        ENCRYPTION_KEY_RAW,
-        ENCRYPTION_KEY_RAW.includes("=") ? "base64" : "hex",
-    );
+function parseKey(raw, name) {
+    const value = String(raw || "").trim();
+    if (!value) return null;
+    const buffer = Buffer.from(value, value.includes("=") ? "base64" : "hex");
     if (buffer.length !== 32) {
-        throw new Error(
-            "OAUTH_TOKEN_ENCRYPTION_KEY must be 32 bytes long (hex or base64)",
-        );
+        throw new Error(`${name} must be 32 bytes long (hex or base64)`);
     }
     return buffer;
 }
 
-const ENCRYPTION_KEY = getEncryptionKey();
+/** Sans clé dédiée, on en dérive une du secret du serveur : jamais d'une valeur publique. */
+function derivedKey() {
+    const secret = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
+    if (!secret) return null;
+    return Buffer.from(crypto.hkdfSync("sha256", secret, "xera1", "oauth-tokens", 32));
+}
+
+let missingKeyReported = false;
+/** Clés de lecture ; la première est aussi celle d'écriture. */
+function encryptionKeys() {
+    const current = parseKey(process.env.OAUTH_TOKEN_ENCRYPTION_KEY, "OAUTH_TOKEN_ENCRYPTION_KEY");
+    const previous = parseKey(
+        process.env.OAUTH_TOKEN_ENCRYPTION_KEY_PREVIOUS,
+        "OAUTH_TOKEN_ENCRYPTION_KEY_PREVIOUS",
+    );
+    const derived = derivedKey();
+    if (!current && !derived) throw new Error("OAUTH_TOKEN_ENCRYPTION_KEY is required.");
+    if (!current && !missingKeyReported) {
+        missingKeyReported = true;
+        console.warn(
+            "[OAuth] OAUTH_TOKEN_ENCRYPTION_KEY absente : clé dérivée de SUPABASE_SERVICE_ROLE_KEY. Si celle-ci change, les outils connectés devront être reliés à nouveau.",
+        );
+    }
+    return (current ? [current, previous, derived] : [derived, previous]).filter(Boolean);
+}
 
 function encryptToken(value) {
     if (!value) return null;
     const iv = crypto.randomBytes(ENCRYPTION_IV_BYTES);
-    const cipher = crypto.createCipheriv(
-        ENCRYPTION_ALGORITHM,
-        ENCRYPTION_KEY,
-        iv,
-    );
+    const cipher = crypto.createCipheriv(ENCRYPTION_ALGORITHM, encryptionKeys()[0], iv);
     const ciphertext = Buffer.concat([
         cipher.update(value, "utf8"),
         cipher.final(),
@@ -46,25 +63,47 @@ function encryptToken(value) {
     ].join(".");
 }
 
-function decryptToken(payload) {
-    if (!payload) return null;
-    const parts = String(payload).split(".");
-    if (parts.length !== 3) return null;
-
-    const iv = Buffer.from(parts[0], "base64");
-    const tag = Buffer.from(parts[1], "base64");
-    const ciphertext = Buffer.from(parts[2], "base64");
-
-    const decipher = crypto.createDecipheriv(
-        ENCRYPTION_ALGORITHM,
-        ENCRYPTION_KEY,
-        iv,
-    );
+function openToken(parts, key) {
+    const [iv, tag, ciphertext] = parts.map((part) => Buffer.from(part, "base64"));
+    const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, key, iv, { authTagLength: 16 });
     decipher.setAuthTag(tag);
-    return Buffer.concat([
-        decipher.update(ciphertext),
-        decipher.final(),
-    ]).toString("utf8");
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+}
+
+/** Renvoie le jeton en clair, et s'il faut le chiffrer avec la clé actuelle. */
+function readToken(payload) {
+    if (!payload) return { value: null, stale: false };
+    const parts = String(payload).split(".");
+    if (parts.length !== 3) return { value: null, stale: false };
+
+    const keys = [...encryptionKeys(), Buffer.from(RETIRED_PUBLIC_KEY, "hex")];
+    let failure = null;
+    for (const [index, key] of keys.entries()) {
+        try {
+            return { value: openToken(parts, key), stale: index > 0 };
+        } catch (error) {
+            failure ??= error;
+        }
+    }
+    throw failure;
+}
+
+const decryptToken = (payload) => readToken(payload).value;
+
+/** Chiffre à nouveau, avec la clé actuelle, les jetons écrits avec une ancienne. */
+async function renewEncryption(record) {
+    const updates = {};
+    for (const column of ["access_token_encrypted", "refresh_token_encrypted"]) {
+        const { value, stale } = readToken(record[column]);
+        if (value && stale) updates[column] = encryptToken(value);
+    }
+    if (!Object.keys(updates).length) return;
+    const { error } = await supabase
+        .from("user_oauth_tokens")
+        .update(updates)
+        .eq("user_id", record.user_id)
+        .eq("tool", record.tool);
+    if (error) console.warn("[OAuth] jeton non rechiffré :", error.message);
 }
 
 async function refreshOAuthToken(userId, tool) {
@@ -145,6 +184,10 @@ async function getValidAccessToken(userId, tool) {
     if (error || !tokenRecord) {
         throw new Error("Jeton OAuth introuvable");
     }
+
+    await renewEncryption(tokenRecord).catch((renewError) => {
+        console.warn("[OAuth] jeton illisible :", renewError?.message || renewError);
+    });
 
     const expiresAt = tokenRecord.expires_at
         ? new Date(tokenRecord.expires_at).getTime()

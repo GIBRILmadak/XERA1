@@ -20,12 +20,25 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publisha
 const rememberMeRaw = localStorage.getItem("rize-remember-me");
 const rememberMe = rememberMeRaw === null ? true : rememberMeRaw === "true";
 
+/** Émis après chaque écriture réussie : l'application demande alors l'envoi des push. */
+export const SUPABASE_WRITE_EVENT = 'xera:supabase-write';
+
+async function fetchAndAnnounce(url, options) {
+  const response = await fetch(url, options);
+  const method = String(options?.method || 'GET').toUpperCase();
+  if (response.ok && method !== 'GET' && method !== 'HEAD') {
+    window.dispatchEvent(new CustomEvent(SUPABASE_WRITE_EVENT, { detail: { url: String(url), method } }));
+  }
+  return response;
+}
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     storage: rememberMe ? window.localStorage : window.sessionStorage,
     persistSession: true,
     autoRefreshToken: true,
   },
+  global: { fetch: fetchAndAnnounce },
 });
 
 // =========================================================

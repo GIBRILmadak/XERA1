@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { Capacitor } from '@capacitor/core';
+import { translateMessage } from '../lib/i18n';
 
 /**
  * Base de l'API XERA1.
@@ -54,7 +55,7 @@ export async function apiFetch(path, { method = 'GET', body, timeout = 15000, au
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new ApiError(data.error || data.message || `Erreur ${response.status}`, response.status, data);
+      throw new ApiError(translateMessage(data.error || data.message) || `Erreur ${response.status}`, response.status, data);
     }
     return data;
   } catch (error) {

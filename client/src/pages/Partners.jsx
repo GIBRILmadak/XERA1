@@ -11,7 +11,7 @@ import { MOBILE_MONEY_PROVIDERS } from '../services/payments';
 import { getMyPages } from '../services/pages';
 import { DEMO } from '../services/demo';
 
-/** Console partenaire (commissions.html) : mêmes routes /api/partners/*. */
+/** Console partenaire (routes /api/partners/*). */
 const usd = (n) => `$${Number(n || 0).toFixed(2)}`;
 const CONTACTS = (
   <div className="partner-contacts">

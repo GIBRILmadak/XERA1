@@ -27,7 +27,7 @@ const usd = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency:
 const dateTime = (v) => (v ? new Date(v).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 
 const DEMO_OVERVIEW = {
-  wallet: { availableBalance: 42.5, pendingIncoming: 7.5, pendingWithdrawals: 10, paidWithdrawals: 120, minimumWithdrawalUsd: 5, canRequestWithdrawal: true },
+  wallet: { availableBalance: 42.5, pendingIncoming: 7.5, pendingWithdrawals: 10, paidWithdrawals: 120, reserveUsd: 5, minimumWithdrawalUsd: 5, maximumWithdrawalUsd: 37.5, canRequestWithdrawal: true },
   payoutSettings: { provider: 'VODACOM_MPESA_COD', providerLabel: 'Vodacom M-Pesa (RD Congo)', accountName: 'Amani Kahindo', walletNumber: '+243 81 234 5678', status: 'active' },
   withdrawals: [
     { id: 'w1', amountUsd: 10, status: 'pending', requestedAt: new Date(Date.now() - 864e5).toISOString(), providerLabel: 'Vodacom M-Pesa' },
@@ -150,13 +150,15 @@ export default function CreatorSpace() {
   const payout = overview?.payoutSettings || null;
   const min = Number(wallet.minimumWithdrawalUsd || 5);
   const available = Number(wallet.availableBalance || 0);
+  const reserve = Number(wallet.reserveUsd ?? 5);
+  const max = Number(wallet.maximumWithdrawalUsd ?? Math.max(0, available - reserve));
   const canSupport = canReceiveSupport(user);
   const planName = isPlanActive(user) && user?.plan ? user.plan.charAt(0).toUpperCase() + user.plan.slice(1) : null;
 
   let notice = null;
   if (!payout?.walletNumber) notice = ['warning', 'Enregistrez votre compte Mobile Money pour pouvoir demander un retrait.'];
   else if (payout.status && payout.status !== 'active') notice = ['warning', 'Votre compte Mobile Money est inactif. Réenregistrez-le avant de demander un retrait.'];
-  else if (available < min) notice = ['info', `Votre solde disponible est inférieur au minimum de retrait (${usd(min)}).`];
+  else if (max < min) notice = ['info', `Il faut ${usd(min + reserve)} de solde pour demander un retrait : ${usd(min)} au minimum, et ${usd(reserve)} restent sur le compte.`];
   else notice = ['success', 'Votre portefeuille est prêt. Toute demande est envoyée à l’équipe pour validation.'];
 
   async function withdraw(e) {
@@ -164,7 +166,7 @@ export default function CreatorSpace() {
     const value = parseFloat(amount);
     if (!value || value <= 0) return toast('error', 'Montant invalide');
     if (value < min) return toast('error', 'Montant trop faible', `Minimum : ${usd(min)}.`);
-    if (value > available) return toast('error', 'Solde insuffisant', `Disponible : ${usd(available)}.`);
+    if (value > max) return toast('error', 'Solde insuffisant', `Vous pouvez retirer ${usd(max)} au plus : ${usd(reserve)} restent sur le compte.`);
     setSending(true);
     try {
       if (!DEMO) await apiFetch('/api/monetization/withdrawals', { method: 'POST', body: { amount: value } });
@@ -286,14 +288,14 @@ export default function CreatorSpace() {
                       className="input"
                       type="number"
                       min={min}
-                      max={available || undefined}
+                      max={max || undefined}
                       step="0.01"
                       placeholder={`${min} minimum`}
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
                       disabled={!wallet.canRequestWithdrawal}
                     />
-                    <span className="hint">Envoyé automatiquement sur votre compte Mobile Money après validation.</span>
+                    <span className="hint">{`L’équipe vérifie la demande, puis envoie l’argent sur votre Mobile Money. Retrait possible : ${usd(max)} au plus.`}</span>
                   </div>
                   <Button variant="primary" icon="send" loading={sending} disabled={!wallet.canRequestWithdrawal}>
                     Demander le retrait
@@ -320,6 +322,7 @@ export default function CreatorSpace() {
                           {dateTime(w.requestedAt || w.createdAt)} · {w.providerLabel || w.provider}
                           {w.operatorRefId ? ` · réf. ${w.operatorRefId}` : ''}
                         </span>
+                        {w.adminNote && <span className="sub" style={{ display: 'block' }}>{`Motif : ${w.adminNote}`}</span>}
                       </span>
                       <Badge tone={tone}>{label}</Badge>
                     </div>

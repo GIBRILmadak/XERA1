@@ -455,7 +455,8 @@ export default function Landing() {
           </nav>
           <nav aria-label="Légal">
             <strong>Légal</strong>
-            <Link to="/cgu">Conditions d’utilisation</Link>
+            <Link to="/cgu">Conditions générales</Link>
+            <Link to="/politique-utilisation">Politique d’utilisation</Link>
             <Link to="/privacy">Confidentialité</Link>
           </nav>
           <nav aria-label="Contact">

@@ -3157,38 +3157,9 @@ video.dm-media {
   color: var(--text-2);
 }
 
-/* ================= Pages légales ================= */
-.legal h1 {
-  font-size: 26px;
-  margin: 10px 0 16px;
-}
-.legal h2 {
-  font-size: 18px;
-  margin: 26px 0 8px;
-  scroll-margin-top: 80px;
-}
-.legal h3 {
-  font-size: 15.5px;
-  margin: 16px 0 6px;
-}
-.legal p {
-  color: var(--text-2);
-  margin: 6px 0;
-  line-height: 1.65;
-}
-.legal-li {
-  padding-left: 18px;
-  position: relative;
-}
-.legal-li::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 0.7em;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--text-3);
+/* ================= Textes légaux ================= */
+.legal-head {
+  margin: 22px 0 18px;
 }
 .legal-icon {
   width: 46px;
@@ -3197,19 +3168,159 @@ video.dm-media {
   display: grid;
   place-items: center;
   background: var(--surface-2);
-  margin-top: 8px;
+}
+.legal h1 {
+  font-size: 26px;
+  margin: 14px 0 2px;
+}
+.legal h2 {
+  font-size: 19px;
+  line-height: 1.3;
+  margin: 36px 0 8px;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+.legal h3 {
+  font-size: 15.5px;
+  margin: 20px 0 4px;
+}
+.legal p,
+.legal li {
+  color: var(--text-2);
+  line-height: 1.65;
+}
+.legal p {
+  margin: 8px 0;
+}
+.legal ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+.legal li + li {
+  margin-top: 4px;
+}
+.legal li::marker {
+  color: var(--text-3);
+}
+.legal strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.legal section a,
+.legal-publisher a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--text-3);
+}
+.legal .legal-date {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.legal-summary h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.legal-summary p {
+  margin-bottom: 0;
 }
 .legal-toc {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 10px;
+  margin-top: 12px;
+}
+.legal-toc summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.legal-toc summary::-webkit-details-marker {
+  display: none;
+}
+.legal-toc[open] summary .icon {
+  transform: rotate(180deg);
+}
+.legal-toc ol {
+  margin: 0;
+  padding: 0 18px 16px 42px;
 }
 .legal-toc a {
-  color: var(--text-2);
-  font-size: 14px;
+  display: block;
+  padding: 2px 0;
 }
 .legal-toc a:hover {
   color: var(--text);
+}
+.legal-table {
+  width: 100%;
+  margin: 14px 0;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.legal-table th,
+.legal-table td {
+  padding: 10px 14px 10px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+}
+.legal-table th {
+  font-weight: 600;
+  color: var(--text);
+}
+.legal-table thead th {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.legal-publisher {
+  margin: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.legal-publisher div {
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.legal-publisher dt {
+  color: var(--text-3);
+}
+.legal-publisher dd {
+  margin: 0;
+}
+@media (min-width: 640px) {
+  .legal-toc ol {
+    columns: 2;
+    column-gap: 40px;
+  }
+  .legal-toc li {
+    break-inside: avoid;
+  }
+}
+@media (max-width: 560px) {
+  .legal-table--wide thead {
+    display: none;
+  }
+  .legal-table--wide tr {
+    display: block;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .legal-table--wide th,
+  .legal-table--wide td {
+    display: block;
+    padding: 1px 0;
+    border: 0;
+  }
+  .legal-table--wide td::before {
+    content: attr(data-label);
+    color: var(--text-3);
+  }
 }
 
 /* ================= Messagerie façon WhatsApp ================= */

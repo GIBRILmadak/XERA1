@@ -7,15 +7,14 @@
         "node": "22.x"
     },
     "scripts": {
-        "test": "node tests/c2pa-utils.test.js && node tests/c2pa-react.test.js && node tests/subscription-benefits.test.js && node tests/cron-auth.test.js && node tests/partner-api.test.js && node tests/native-push-api.test.js && node tests/dm-calls-api.test.js && node --test tests/profile-customization.test.mjs && node tests/profile-workspace.test.js && node tests/profile-immersive.test.js && node tests/profile-location.test.mjs && node --test tests/giphy.test.mjs && node tests/location-search.test.cjs && node tests/fata-integration.test.js && node tests/fata-api-routing.test.js && node --test tests/fata*.test.js && node --test tests/github-contributions.test.js tests/github-adapter.test.js tests/oauth-token-request.test.js tests/provider-adapters.test.js && node --test tests/feed-algo-v2.test.mjs && node --test tests/feed-algo-v2-evaluation.test.mjs",
+        "test": "node tests/c2pa-react.test.js && node tests/legal-documents.test.js && node tests/subscription-benefits.test.js && node tests/cron-auth.test.js && node tests/partner-api.test.js && node tests/native-push-api.test.js && node tests/dm-calls-api.test.js && node --test tests/profile-customization.test.mjs && node tests/profile-location.test.mjs && node --test tests/giphy.test.mjs && node tests/location-search.test.cjs && node tests/fata-integration.test.js && node tests/fata-api-routing.test.js && node --test tests/fata*.test.js && node --test tests/github-contributions.test.js tests/github-adapter.test.js tests/oauth-token-request.test.js tests/provider-adapters.test.js && node --test tests/feed-algo-v2.test.mjs && node --test tests/feed-algo-v2-evaluation.test.mjs && node --test tests/notification-text.test.mjs tests/push-service.test.js tests/wallet-and-account.test.js tests/oauth-token-encryption.test.js tests/partner-logic.test.js tests/payment-return-path.test.js tests/language.test.mjs && npm --prefix client run i18n:check",
         "eval:feed-v2": "node --test tests/feed-algo-v2-evaluation.test.mjs",
         "api": "node server/monetization-server.js",
         "start": "node server/optimized-server.js",
         "dev": "node server/optimized-server.js",
         "dev:server": "node server/optimized-server.js",
         "dev:client": "cd client && npm run dev",
-        "build:client": "cd client && npm run build",
-        "build:css": "npx --yes tailwindcss@3.4.17 -c tailwind.config.js -i css/tailwind.input.css -o css/tailwind.css --minify"
+        "build:client": "cd client && npm run build"
     },
     "keywords": [],
     "author": "",

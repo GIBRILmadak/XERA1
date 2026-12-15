@@ -8,8 +8,9 @@ import { Button } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { CTA_OBJECTIVES, buildSlug, createPage, isNameAvailable } from '../services/pages';
+import { translateMessage, untranslated } from '../lib/i18n';
 
-const INDUSTRIES = [
+const INDUSTRIES = untranslated([
   'Technologie', 'Logiciel', 'Design', 'Éducation', 'Santé', 'Agriculture', 'Énergie', 'Finance', 'Commerce', 'Médias', 'ONG', 'Communauté', 'Industrie', 'Transport',
   'Intelligence artificielle', 'Cybersécurité', 'Télécommunications', 'Cloud et infrastructure', 'Données et analytique', 'Électronique et hardware', 'Internet et e-commerce', 'FinTech et paiements',
   'Banque', 'Assurance', 'Comptabilité et audit', 'Conseil et stratégie', 'Ressources humaines', 'Services juridiques', 'Services professionnels',
@@ -20,7 +21,7 @@ const INDUSTRIES = [
   'Recherche et sciences', 'Formation professionnelle', 'Pharmaceutique et biotechnologies', 'Bien-être et fitness', 'Action humanitaire',
   'Développement international', 'Services sociaux', 'Administration publique', 'Culture et arts', 'Événementiel', 'Sport',
   'Associations et économie sociale', 'Sécurité et prévention', 'Services à la personne', 'Bâtiment et travaux publics',
-];
+]);
 
 const normalizeIndustrySearch = (value) => String(value || '')
   .normalize('NFD')
@@ -91,7 +92,7 @@ export default function PageCreate() {
   const s = STEPS[step];
   const normalizedIndustryQuery = normalizeIndustrySearch(industryQuery);
   const visibleIndustries = normalizedIndustryQuery
-    ? INDUSTRIES.filter((industry) => normalizeIndustrySearch(industry).includes(normalizedIndustryQuery))
+    ? INDUSTRIES.filter((industry) => normalizeIndustrySearch(translateMessage(industry)).includes(normalizedIndustryQuery))
     : INDUSTRIES;
   return (
     <>
@@ -157,8 +158,8 @@ export default function PageCreate() {
                 <div className="industry-selected" aria-label="Secteurs sélectionnés">
                   <span className="industry-selected-label">Sélectionnés</span>
                   {d.industries.map((industry) => (
-                    <button key={industry} type="button" className="chip is-active" aria-label={`Retirer ${industry}`} onClick={() => set('industries', d.industries.filter((item) => item !== industry))}>
-                      {industry}<Icon name="close" />
+                    <button key={industry} type="button" className="chip is-active" aria-label={`Retirer ${translateMessage(industry)}`} onClick={() => set('industries', d.industries.filter((item) => item !== industry))}>
+                      {translateMessage(industry)}<Icon name="close" />
                     </button>
                   ))}
                 </div>
@@ -178,7 +179,7 @@ export default function PageCreate() {
                       onClick={() => set('industries', on ? d.industries.filter((x) => x !== ind) : [...d.industries, ind])}
                     >
                       {on && <Icon name="check" />}
-                      {ind}
+                      {translateMessage(ind)}
                     </button>
                   );
                 })}

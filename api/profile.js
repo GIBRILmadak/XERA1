@@ -1,6 +1,5 @@
 const { createClient } = require("@supabase/supabase-js");
-const fs = require("fs");
-const path = require("path");
+const { readReactShell } = require("../server/react-shell");
 const {
     generateProfileSchema,
     generateProjectSchema,
@@ -130,11 +129,11 @@ module.exports = async (req, res) => {
     }
 
     try {
-        const distPath = path.join(process.cwd(), "client", "dist", "index.html");
-        if (!fs.existsSync(distPath)) {
-            return res.status(503).type("text/plain").send("L’application React n’est pas construite.");
+        let html = readReactShell();
+        if (!html) {
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            return res.status(503).send("L’application React n’est pas construite.");
         }
-        let html = fs.readFileSync(distPath, "utf8");
 
         const injectMeta = (html, property, content, isName = false) => {
             const attr = isName ? "name" : "property";
@@ -185,6 +184,6 @@ module.exports = async (req, res) => {
         return res.status(200).send(html);
     } catch (error) {
         console.error("Erreur rendu du profil React:", error);
-        return res.status(503).type("text/plain").send("L’application React est temporairement indisponible.");
+        return res.status(503).send("L’application React est temporairement indisponible.");
     }
 };

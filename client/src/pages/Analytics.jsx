@@ -8,7 +8,7 @@ import { supabase } from '../services/supabase';
 import { DEMO } from '../services/demo';
 import { compact } from '../lib/format';
 
-/** Score d'élan (calculateMomentum de js/analytics.js, même formule). */
+/** Score d'élan. */
 export function calculateMomentum(success, daysInMonth) {
   const activeDays = success.filter((v) => v > 0).length;
   const total = success.reduce((a, b) => a + b, 0);

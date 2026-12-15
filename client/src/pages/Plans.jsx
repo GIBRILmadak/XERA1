@@ -10,7 +10,6 @@ import { apiFetch } from '../services/api';
 import { isPlanActive } from '../services/badges';
 import { openSubscription } from '../services/payments';
 
-/** Mêmes plans, prix et avantages que js/subscription-plans-data.js. */
 const ANNUAL_DISCOUNT = 0.2;
 const PLANS = [
   {
@@ -69,19 +68,18 @@ const PAGE_VERIFICATION = {
   ],
 };
 
-/** premium-plans.html : 40 $/mois ou 384 $/an. */
 const ELITE = {
   id: 'elite',
   name: 'Elite',
   prices: { monthly: 40, annual: 384 },
-  features: ['Recherche illimitée par domaine', 'Profils certifiés uniquement', 'Contact direct illimité', 'Filtres avancés du Momentum Engine', 'Support prioritaire 24/7'],
+  features: ['Recherche illimitée par domaine', 'Profils certifiés uniquement', 'Contact direct illimité', 'Filtres avancés du Momentum Engine', 'Support prioritaire'],
 };
 
 const FAQ = [
   ['Comment fonctionne la monétisation ?', 'Un abonnement Medium ou Pro actif permet de recevoir des soutiens dès son activation, sans seuil d’abonnés. Le bouton apparaît sur le profil et les contenus éligibles.'],
-  ['Quelle commission prend XERA1 ?', 'XERA1 prélève une commission de 25 % sur chaque soutien confirmé. Vous recevez 75 % du montant, avant les éventuels frais du prestataire de paiement. Par exemple, pour un soutien de 10 $, votre part est de 7,50 $.'],
+  ['Quelle commission prend XERA1 ?', 'XERA1 prélève une commission de 25 % sur chaque soutien confirmé. Vous recevez 75 % du montant, avant les éventuels frais du prestataire de paiement. Par exemple, pour un soutien de 10 $, votre part est de 7,50 $. Si vous avez payé un abonnement avec le code d’un partenaire, ce partenaire reçoit 5 % et votre part est de 70 %.'],
   ['Puis-je changer de plan à tout moment ?', 'Oui. Un passage à un plan supérieur est calculé au prorata et prend effet après confirmation du paiement. Un plan inférieur est programmé pour la fin de votre période actuelle : aucun débit n’a lieu au moment de la programmation. À l’échéance, vous devrez confirmer manuellement un paiement Mobile Money pour continuer avec ce plan.'],
-  ['Comment sont payés les revenus ?', 'Les revenus sont versés par Mobile Money (Airtel Money, Orange Money, M-Pesa). Les revenus des soutiens sont disponibles immédiatement, tandis que les revenus vidéo sont calculés et payés mensuellement.'],
+  ['Comment sont payés les revenus ?', 'Les soutiens confirmés s’ajoutent à votre solde. Vous demandez un retrait vers votre compte Mobile Money depuis l’Espace créateur : 5 $ au minimum par retrait, et 5 $ restent sur le solde.'],
   ['Faut-il un nombre minimum d’abonnés pour recevoir des soutiens ?', 'Non. Un abonnement Medium ou Pro actif suffit pour recevoir des soutiens. Les revenus déjà crédités restent consultables dans votre dashboard.'],
 ];
 
@@ -460,7 +458,7 @@ export default function Plans() {
                 ? `Code partenaire valide : −${promoDiscount} % sur Medium, Pro et Elite.`
                 : promoState?.code === normalizedPromoCode && promoState?.error
                   ? promoState.error
-                  : 'Les codes des partenaires offrent −20 % sur Medium, Pro et Elite.'}
+                  : '−20 % sur Medium, Pro et Elite. En échange, le partenaire reçoit 5 % de vos soutiens : votre part passe de 75 % à 70 %.'}
             </p>
           </div>
         </div>

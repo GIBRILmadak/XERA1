@@ -14,6 +14,7 @@ import { useUi } from '../contexts/UiContext';
 import { compact, timeAgo } from '../lib/format';
 import { findHashtags } from '../lib/hashtags';
 import { isPlanActive } from '../services/badges';
+import { translateMessage } from '../lib/i18n';
 import {
   CERT_TYPES,
   certifyUser,
@@ -452,7 +453,7 @@ export default function ProPage() {
           </h1>
           {page.bio && <span className="headline">{page.bio}</span>}
           <span className="muted" style={{ fontSize: 13.5 }}>
-            {[page.industry, page.location].filter(Boolean).join(' · ')}
+            {[String(page.industry || '').split(', ').map(translateMessage).join(', '), page.location].filter(Boolean).join(' · ')}
           </span>
         </div>
         <div className="profile-counts">

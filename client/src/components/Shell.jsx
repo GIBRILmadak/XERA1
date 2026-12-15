@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUnread } from '../hooks/useUnread';
 import FataCelebration from './FataCelebration';
 import BrandLoader from './BrandLoader';
+import SuspensionNotice from './SuspensionNotice';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, resumeFeedScrollTracking } from '../services/feedViewState';
 
 const NAV = [
@@ -243,6 +244,7 @@ export default function Shell() {
             </main>
           )}
         >
+          {location.pathname === '/' && <div className="main suspension-slot"><SuspensionNotice user={user} /></div>}
           <Outlet />
         </Suspense>
       </div>

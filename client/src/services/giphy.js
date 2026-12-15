@@ -1,3 +1,5 @@
+import { lang } from '../lib/i18n.js';
+
 const GIPHY_API_URL = 'https://api.giphy.com/v1/gifs';
 const PUBLIC_GIPHY_API_KEY = 'sGKfDJdooijPd6kTaze6iZaQgQWvggz2';
 
@@ -59,7 +61,7 @@ async function fetchGiphyContent(query, { signal, apiKey = import.meta.env?.VITE
     api_key: key,
     limit: '24',
     rating: 'g',
-    lang: 'fr',
+    lang,
   });
   const endpoint = `${term ? 'search' : 'trending'}`;
   if (term) params.set('q', term);

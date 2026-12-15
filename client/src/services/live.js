@@ -1,5 +1,5 @@
 /**
- * Lives XERA1 — même protocole que js/streaming.js :
+ * Lives XERA1 :
  * - session dans streaming_sessions (status live/ended, is_private, quality) ;
  * - vidéo pair-à-pair hôte → chaque spectateur (WebRTC), signalisation par le
  *   canal Realtime « stream-signal-<id> » (viewer-join / offer / answer / ice) ;

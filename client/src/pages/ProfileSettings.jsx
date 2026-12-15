@@ -10,6 +10,7 @@ import GiphyPicker from '../components/GiphyPicker';
 import { Avatar, Button, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
+import { langPreference, setLangPreference } from '../lib/i18n';
 import { supabase } from '../services/supabase';
 import { apiFetch } from '../services/api';
 import { updateProfile } from '../services/data';
@@ -91,13 +92,6 @@ export default function ProfileSettings() {
   const [externalConnectBusy, setExternalConnectBusy] = useState('');
   const [blocked, setBlockedList] = useState(null);
   const [vreq, setVreq] = useState(null);
-  const [lang, setLang] = useState(() => {
-    try {
-      return localStorage.getItem('rize_lang') || 'fr';
-    } catch {
-      return 'fr';
-    }
-  });
   const userId = user?.id;
   const advancedCustomizationEnabled = canUseAdvancedProfileCustomization(user);
 
@@ -258,11 +252,6 @@ export default function ProfileSettings() {
         email_reminder_enabled: f.email_reminder_enabled,
       });
       setUser((u) => ({ ...u, ...saved }));
-      try {
-        localStorage.setItem('rize_lang', lang);
-      } catch {
-        /* langue non mémorisée */
-      }
       toast('success', 'Profil enregistré');
     } catch (e) {
       toast('error', 'Enregistrement impossible', e.message);
@@ -692,7 +681,8 @@ export default function ProfileSettings() {
             {tab === 'preferences' && (
               <>
                 <span className="field-label">Langue</span>
-                <Choice value={lang} onChange={setLang} options={[['fr', 'Français'], ['en', 'English']]} />
+                <Choice value={langPreference()} onChange={setLangPreference} options={[['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English']]} />
+                <span className="hint">L’application se recharge : enregistrez d’abord vos modifications.</span>
                 <Toggle label="Rappels par e-mail" hint="Un petit rappel quand vous n’avez rien publié depuis un moment." value={f.email_reminder_enabled} onChange={(v) => setF({ ...f, email_reminder_enabled: v })} />
                 <Link to="/reglages" className="list-item" style={{ padding: '12px 4px' }}>
                   <span className="grow"><span className="title" style={{ display: 'block' }}>Thème clair / sombre</span><span className="sub">Dans les réglages de l’appli</span></span>

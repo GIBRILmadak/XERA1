@@ -2,15 +2,18 @@
     "$schema": "https://openapi.vercel.sh/vercel.json",
     "functions": {
         "api/router.js": {
-            "maxDuration": 60
+            "maxDuration": 60,
+            "includeFiles": "client/src/lib/notificationText.mjs"
         },
         "api/home.js": {
-            "includeFiles": "client/dist/index.html"
+            "includeFiles": "client/dist/app.html"
         },
         "api/profile.js": {
-            "includeFiles": "client/dist/index.html"
+            "includeFiles": "client/dist/app.html"
         }
     },
+    "buildCommand": "npm --prefix client ci --no-audit --no-fund && npm --prefix client run build && mv client/dist/index.html client/dist/app.html",
+    "outputDirectory": "client/dist",
     "rewrites": [
         {
             "source": "/sitemap.xml",
@@ -21,116 +24,8 @@
             "destination": "/api/router?path=:path*"
         },
         {
-            "source": "/assets/:path*",
-            "destination": "/client/dist/assets/:path*"
-        },
-        {
-            "source": "/medias/:path*",
-            "destination": "/client/dist/medias/:path*"
-        },
-        {
-            "source": "/avatars/:path*",
-            "destination": "/client/dist/avatars/:path*"
-        },
-        {
-            "source": "/animations/:path*",
-            "destination": "/client/dist/animations/:path*"
-        },
-        {
-            "source": "/icons/payment-operators/:path*",
-            "destination": "/client/dist/icons/payment-operators/:path*"
-        },
-        {
             "source": "/",
             "destination": "/api/home"
-        },
-        {
-            "source": "/share/:path*",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/login",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/explorer",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/arc/:id",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/u/:id",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/fata",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/creer/:type",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/messages",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/messages/:id",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/notifications",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/reglages",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/connexion",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/espace-createur",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/statistiques",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/live/:path*",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/talents",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/partenaires",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/pages/:path*",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/page/:path*",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/abonnements",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/subscription-plans",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/premium-plans",
-            "destination": "/client/dist/index.html"
         },
         {
             "source": "/profile",
@@ -141,78 +36,10 @@
             "destination": "/api/profile"
         },
         {
-            "source": "/analytics",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/commissions",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/admin",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/badges-admin",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/create-stream",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/creator-dashboard",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/credits",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/stream",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/verification",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/cgu",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/privacy",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/404",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/pagepro",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/pagepro/:path*",
-            "destination": "/client/dist/index.html"
-        },
-        {
-            "source": "/((?!api/|assets/|animations/|icons/|medias/|avatars/|client/|manifest.json|robots.txt|sw.js|favicon).*)",
-            "destination": "/client/dist/index.html"
+            "source": "/((?!api/|assets/|animations/|icons/|medias/|avatars/|.*\\.(?:js|css|json|txt|xml|png|jpg|svg|ico|webp|mp4|map|md|sql|html)$).*)",
+            "destination": "/app.html"
         }
     ],
-    "crons": [
-        {
-            "path": "/api/cron/daily",
-            "schedule": "0 10 * * *"
-        },
-        {
-            "path": "/api/cron/fata-worker",
-            "schedule": "0 11 * * *"
-        }
-    ],
-    "buildCommand": "npm --prefix client ci --no-audit --no-fund && npm --prefix client run build",
-    "outputDirectory": ".",
     "redirects": [
         {
             "source": "/index.html",
@@ -333,6 +160,16 @@
             "source": "/video-promo-mobile.html",
             "destination": "/",
             "permanent": false
+        }
+    ],
+    "crons": [
+        {
+            "path": "/api/cron/daily",
+            "schedule": "0 10 * * *"
+        },
+        {
+            "path": "/api/cron/fata-worker",
+            "schedule": "0 11 * * *"
         }
     ]
 }

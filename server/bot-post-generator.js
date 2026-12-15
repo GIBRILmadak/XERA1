@@ -2,7 +2,7 @@ const crypto = require("crypto");
 
 const {
     BOT_VIDEO_PROVIDER = "pexels",
-    BOT_VIDEO_API_KEY = "GV89ZHRpcegXAPvv7D5bZOUt3Xo5EXogQ8SWWHSGrIsLJpw8Fe71W954",
+    BOT_VIDEO_API_KEY = "",
     BOT_VIDEO_MAX_DURATION_SECONDS = "30",
     BOT_VIDEO_SEARCH_TIMEOUT_MS = "5000",
 } = process.env;

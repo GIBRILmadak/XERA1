@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { apiFetch } from './api';
+import { pushDeviceInfo } from './webPush';
 
 export const NATIVE_PUSH_ENABLED_KEY = 'xera1-native-push-enabled';
 export const NATIVE_PUSH_TOKEN_KEY = 'xera1-native-push-token';
@@ -97,12 +98,18 @@ async function syncToken(token, userId) {
   try {
     await apiFetch('/api/push/register-device', {
       method: 'POST',
-      body: { token: value, platform: Capacitor.getPlatform() },
+      body: { token: value, platform: Capacitor.getPlatform(), ...pushDeviceInfo() },
     });
     emit('xera:native-push-registered', { userId });
   } catch (error) {
     emit(NATIVE_PUSH_ERROR_EVENT, { message: error.message || 'Le serveur n’a pas accepté cet appareil.' });
   }
+}
+
+/** Renvoie les réglages de cet appareil au serveur après un changement. */
+export async function resyncNativePush(userId) {
+  const token = readToken();
+  if (isNativePushEnabled() && token) await syncToken(token, userId);
 }
 
 export async function startNativePush(userId) {

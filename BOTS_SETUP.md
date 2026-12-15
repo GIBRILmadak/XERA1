@@ -6,7 +6,7 @@ Ce document décrit les composants, variables d'environnement et étapes pour qu
 
 - Schéma DB: `sql/create-bots-schema.sql` (table `bots`, `bot_control`, flag `is_bot` sur `users`).
 - Backend (endpoints admin): `server/monetization-server.js` (`/api/admin/bots/*`).
-- UI Admin: `js/admin-bots.js` (affiché dans `admin.html`).
+- UI Admin: `client/src/pages/Admin.jsx` (route `/admin`).
 - Worker local (optionnel): `server/bot-runner.js` (processus long-running pour dev/staging).
 - Seed bots: `scripts/generate-bots.js`.
 - Cron (CI): `.github/workflows/bots-cron.yml` (appelle `/api/admin/bots/run-now`).
@@ -66,7 +66,7 @@ curl -X POST "http://localhost:5050/api/admin/bots/run-now" -H "x-cron-secret: $
 
 ## Utilisation de l'Admin UI
 
-- Ouvrir `/admin` (ou `admin.html` en local). Le widget "Bots Manager" permet:
+- Ouvrir `/admin`. Le widget "Bots Manager" permet:
     - voir un échantillon des bots
     - définir le nombre de bots actifs (`Set active count`)
     - activer/désactiver un bot individuellement

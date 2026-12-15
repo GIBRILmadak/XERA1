@@ -246,7 +246,7 @@ export default function Login() {
                   <legend>Votre accord est requis pour créer un compte</legend>
                   <label>
                     <input type="checkbox" required checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} />
-                    <span>J’accepte les <Link to="/cgu" target="_blank" rel="noreferrer">CGU</Link>.</span>
+                    <span>J’accepte les <Link to="/cgu" target="_blank" rel="noreferrer">CGU</Link> et la <Link to="/politique-utilisation" target="_blank" rel="noreferrer">Politique d’utilisation</Link>.</span>
                   </label>
                   <label>
                     <input type="checkbox" required checked={acceptedPrivacy} onChange={(e) => setAcceptedPrivacy(e.target.checked)} />
@@ -287,10 +287,10 @@ export default function Login() {
         <div className="auth-consent-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setGoogleConsentOpen(false); }}>
           <section className="auth-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="google-consent-title">
             <h2 id="google-consent-title">Avant de continuer avec Google</h2>
-            <p>Confirmez votre accord aux deux documents avant de continuer. Cet accord est requis pour tout nouveau compte créé avec Google.</p>
+            <p>Confirmez votre accord à ces textes avant de continuer. Cet accord est requis pour tout nouveau compte créé avec Google.</p>
             <label>
               <input type="checkbox" checked={googleTermsAccepted} onChange={(e) => setGoogleTermsAccepted(e.target.checked)} />
-              <span>J’accepte les <Link to="/cgu" target="_blank" rel="noreferrer">Conditions générales d’utilisation</Link>.</span>
+              <span>J’accepte les <Link to="/cgu" target="_blank" rel="noreferrer">Conditions générales d’utilisation</Link> et la <Link to="/politique-utilisation" target="_blank" rel="noreferrer">Politique d’utilisation</Link>.</span>
             </label>
             <label>
               <input type="checkbox" checked={googlePrivacyAccepted} onChange={(e) => setGooglePrivacyAccepted(e.target.checked)} />

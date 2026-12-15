@@ -14,7 +14,7 @@ import './styles/landing.css';
 import './styles/feed.css';
 import './styles/notifications.css';
 import './styles/mobile-app.css';
-import App from './App.jsx';
+import { loadLanguage } from './lib/i18n';
 
 if (Capacitor.isNativePlatform()) {
   document.documentElement.dataset.nativeApp = 'true';
@@ -32,8 +32,13 @@ if (!Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
   else window.addEventListener('load', registerServiceWorker, { once: true });
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// Les textes sont lus à l'import des pages : la langue doit être prête avant.
+loadLanguage()
+  .then(() => import('./App.jsx'))
+  .then(({ default: App }) => {
+    createRoot(document.getElementById('root')).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  });

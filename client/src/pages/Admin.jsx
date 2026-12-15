@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Art from '../components/Illustrations';
@@ -26,6 +26,7 @@ const TABS = [
   ['announcements', 'campaign', 'Annonces'],
   ['badges', 'verified', 'Badges'],
   ['moderation', 'gavel', 'Modération'],
+  ['reports', 'report', 'Messages signalés'],
   ['bots', 'smart_toy', 'Bots'],
   ['feedback', 'reviews', 'Retours'],
   ['email', 'forward_to_inbox', 'E-mail à tous'],
@@ -201,10 +202,12 @@ function Withdrawals() {
     return r.items || r.requests || [];
   }, []);
   async function setStatus(r, status) {
-    const operatorRef = status === 'paid' ? window.prompt('Référence opérateur du versement') : '';
+    const operatorRef = status === 'paid' ? window.prompt('Référence du versement donnée par l’opérateur (obligatoire)') : '';
     if (operatorRef === null) return;
-    const note = status === 'rejected' ? window.prompt('Motif du refus') : '';
+    if (status === 'paid' && operatorRef.trim().length < 3) return toast('error', 'Référence manquante', 'Envoyez d’abord l’argent, puis notez la référence du versement.');
+    const note = status === 'rejected' ? window.prompt('Motif du refus, lisible par le créateur (obligatoire)') : '';
     if (note === null) return;
+    if (status === 'rejected' && note.trim().length < 3) return toast('error', 'Motif manquant', 'Le créateur doit savoir pourquoi sa demande est refusée.');
     try {
       await api('/api/admin/withdrawal-requests/status', { method: 'POST', body: { request_id: r.id, status, operator_ref_id: operatorRef?.trim() || null, note: note?.trim() || null } });
       toast('success', 'Retrait mis à jour');
@@ -216,6 +219,7 @@ function Withdrawals() {
   return (
     <>
       <ErrorLine error={error} />
+      <p className="muted" style={{ fontSize: 13 }}>Envoyez l’argent depuis votre Mobile Money, puis marquez la demande « Payé » avec la référence du versement.</p>
       {!data ? (
         <Skeleton height={100} radius={12} />
       ) : data.length === 0 ? (
@@ -1190,8 +1194,86 @@ function Badges() {
   );
 }
 
+const SUSPENSION_ERRORS = {
+  NOT_AUTHORIZED: 'Vous n’avez pas les droits nécessaires.',
+  SUSPENSION_TARGET_INVALID: 'Ce compte ne peut pas être suspendu.',
+  SUSPENSION_DURATION_INVALID: 'Cette durée n’est pas valide.',
+  SUSPENSION_REASON_REQUIRED: 'Indiquez un motif.',
+};
+
+const DM_REASONS = { spam: 'Spam', harassment: 'Harcèlement', inappropriate: 'Contenu inapproprié', scam: 'Arnaque', other: 'Autre' };
+
+/** Messages privés signalés : seule la copie du message signalé est lisible, jamais la conversation. */
+function MessageReports() {
+  const { toast } = useUi();
+  const [status, setStatus] = useState('open');
+  const { data, error, load } = useLoad(async () => {
+    if (DEMO) return [];
+    const { data: rows, error: failure } = await supabase.from('dm_reports').select('*').eq('status', status).order('created_at', { ascending: false }).limit(50);
+    if (failure) throw failure;
+    const ids = [...new Set(rows.flatMap((row) => [row.reporter_id, row.reported_user_id]).filter(Boolean))];
+    const { data: users } = ids.length ? await supabase.from('users').select('id, name, avatar').in('id', ids) : { data: [] };
+    const byId = Object.fromEntries((users || []).map((item) => [item.id, item]));
+    return rows.map((row) => ({ ...row, reporter: byId[row.reporter_id], reported: byId[row.reported_user_id] }));
+  }, [status]);
+  async function close(id, next) {
+    const { error: failure } = await supabase.from('dm_reports').update({ status: next }).eq('id', id);
+    if (failure) return toast('error', 'Action impossible', failure.message);
+    toast('success', 'Signalement classé');
+    load();
+  }
+  async function openMedia(id) {
+    const tab = window.open('', '_blank');
+    try {
+      const { url } = await api(`/api/admin/message-reports/${id}/media`);
+      if (tab) {
+        tab.opener = null;
+        tab.location = url;
+      }
+    } catch (e) {
+      tab?.close();
+      toast('error', 'Pièce jointe indisponible', e.message);
+    }
+  }
+  return (
+    <div className="stack">
+      <div className="chip-row">
+        {[['open', 'À traiter'], ['actioned', 'Sanctionnés'], ['reviewed', 'Examinés'], ['dismissed', 'Écartés']].map(([key, label]) => (
+          <button key={key} className={`chip${status === key ? ' is-active' : ''}`} onClick={() => setStatus(key)}>{label}</button>
+        ))}
+      </div>
+      <ErrorLine error={error} />
+      {!data ? <Skeleton height={100} radius={12} /> : data.length === 0 ? <EmptyState icon="report" title="Aucun signalement ici" /> : data.map((row) => (
+        <section key={row.id} className="card card--pad stack">
+          <div className="list-item admin-row" style={{ padding: 0 }}>
+            <Avatar user={row.reported || {}} size={36} />
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                {row.reported ? <Link to={`/u/${row.reported.id}`}>{row.reported.name}</Link> : 'Compte supprimé'} · {DM_REASONS[row.reason] || row.reason}
+              </span>
+              <span className="sub">Signalé par {row.reporter?.name || 'un membre'} · {fmtDate(row.created_at)}</span>
+            </span>
+          </div>
+          {row.message_snapshot?.body && <blockquote className="report-quote">{row.message_snapshot.body}</blockquote>}
+          {row.details && <p className="sub">{row.details}</p>}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {row.message_snapshot?.media_path && <Button size="sm" icon="attachment" onClick={() => openMedia(row.id)}>Voir la pièce jointe</Button>}
+            {status === 'open' && (
+              <>
+                <Button size="sm" variant="primary" onClick={() => close(row.id, 'actioned')}>Sanctionné</Button>
+                <Button size="sm" onClick={() => close(row.id, 'reviewed')}>Examiné, sans suite</Button>
+                <Button size="sm" variant="ghost" onClick={() => close(row.id, 'dismissed')}>Signalement abusif</Button>
+              </>
+            )}
+          </div>
+        </section>
+      ))}
+      <p className="muted" style={{ fontSize: 12.5 }}>Pour suspendre la personne, passez par l’onglet Modération.</p>
+    </div>
+  );
+}
+
 function Moderation() {
-  const { user } = useAuth();
   const { toast } = useUi();
   const [target, setTarget] = useState(null);
   const [hours, setHours] = useState('24');
@@ -1199,38 +1281,39 @@ function Moderation() {
   const banned = target?.banned_until && Date.parse(target.banned_until) > Date.now();
   async function ban() {
     const h = Math.max(1, parseInt(hours, 10) || 0);
-    const until = new Date(Date.now() + h * 3600e3).toISOString();
-    const { error } = await supabase.from('users').update({ banned_until: until, banned_reason: reason.trim() || null, banned_by: user.id, banned_at: new Date().toISOString() }).eq('id', target.id);
-    if (error) return toast('error', 'Bannissement impossible', error.message);
-    setTarget({ ...target, banned_until: until });
-    toast('success', 'Compte banni', `Pendant ${h} h.`);
+    if (reason.trim().length < 3) return toast('error', 'Motif manquant', 'La personne suspendue doit pouvoir le lire.');
+    const { data, error } = await supabase.rpc('suspend_member', { p_user_id: target.id, p_hours: h, p_reason: reason.trim() });
+    if (error) return toast('error', 'Suspension impossible', SUSPENSION_ERRORS[Object.keys(SUSPENSION_ERRORS).find((code) => error.message.includes(code))] || error.message);
+    setTarget({ ...target, banned_until: data });
+    setReason('');
+    toast('success', 'Compte suspendu', `Pendant ${h} h. La personne est prévenue et peut lire le motif.`);
   }
   async function unban() {
-    const { error } = await supabase.from('users').update({ banned_until: null, banned_reason: null, banned_by: null, banned_at: null }).eq('id', target.id);
+    const { error } = await supabase.rpc('lift_member_suspension', { p_user_id: target.id });
     if (error) return toast('error', 'Action impossible', error.message);
     setTarget({ ...target, banned_until: null });
-    toast('success', 'Bannissement levé');
+    toast('success', 'Suspension levée');
   }
   return (
     <section className="card card--pad stack">
-      <h3 style={{ fontSize: 16 }}>Bannir un compte</h3>
+      <h3 style={{ fontSize: 16 }}>Suspendre un compte</h3>
       {target ? (
         <>
           <div className="list-item admin-row card" style={{ padding: 10 }}>
             <Avatar user={target} size={36} />
             <span className="grow">
               <UserName user={target} className="title" />
-              <span className="sub" style={{ display: 'block' }}>{banned ? `Banni jusqu’au ${fmtDate(target.banned_until)}` : 'Compte actif'}</span>
+              <span className="sub" style={{ display: 'block' }}>{banned ? `Suspendu jusqu’au ${fmtDate(target.banned_until)}` : 'Compte actif'}</span>
             </span>
             <button className="icon-btn" onClick={() => setTarget(null)} aria-label="Changer de membre"><Icon name="close" /></button>
           </div>
           {banned ? (
-            <Button variant="primary" icon="lock_open" onClick={unban}>Lever le bannissement</Button>
+            <Button variant="primary" icon="lock_open" onClick={unban}>Lever la suspension</Button>
           ) : (
             <div className="admin-form">
               <input className="input" type="number" min="1" value={hours} onChange={(e) => setHours(e.target.value)} aria-label="Durée en heures" placeholder="Durée (heures)" />
-              <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motif (facultatif)" aria-label="Motif" />
-              <Button className="btn--danger" icon="block" onClick={ban}>Bannir</Button>
+              <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motif, lisible par la personne (obligatoire)" aria-label="Motif" />
+              <Button className="btn--danger" icon="block" onClick={ban}>Suspendre</Button>
             </div>
           )}
         </>
@@ -1353,11 +1436,14 @@ function Email() {
   );
 }
 
-const PANELS = { pulse: Pulse, payments: Payments, withdrawals: Withdrawals, codes: Codes, partners: Partners, 'partner-api': PartnerApi, ads: Ads, announcements: Announcements, badges: Badges, moderation: Moderation, bots: Bots, feedback: Feedback, email: Email };
+const PANELS = { pulse: Pulse, payments: Payments, withdrawals: Withdrawals, codes: Codes, partners: Partners, 'partner-api': PartnerApi, ads: Ads, announcements: Announcements, badges: Badges, moderation: Moderation, reports: MessageReports, bots: Bots, feedback: Feedback, email: Email };
 
 export default function Admin({ initialTab = 'pulse' }) {
   const { user } = useAuth();
-  const [tab, setTab] = useState(initialTab);
+  const [params, setParams] = useSearchParams();
+  // Les notifications ouvrent directement le bon onglet : /admin?onglet=withdrawals
+  const tab = PANELS[params.get('onglet')] ? params.get('onglet') : initialTab;
+  const setTab = (next) => setParams({ onglet: next }, { replace: true });
   const allowed = DEMO || user?.id === SUPER_ADMIN_ID;
   const Panel = PANELS[tab];
   return (

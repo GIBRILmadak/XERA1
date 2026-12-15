@@ -6,6 +6,7 @@ import Art from '../components/Illustrations';
 import { Avatar, EmptyState, Skeleton, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../services/supabase';
+import { withoutHiddenMembers } from '../services/data';
 import { DEMO, demoUsers } from '../services/demo';
 import { SUPER_ADMIN_ID, isPlanActive } from '../services/badges';
 
@@ -37,7 +38,7 @@ export default function Talents() {
       let query = supabase.from('momentum_discovery_feed').select('id, name, avatar, title, bio, badge, plan, account_subtype, momentum_score').order('momentum_score', { ascending: false }).limit(48);
       if (term) query = query.or(`name.ilike.%${term}%,title.ilike.%${term}%,bio.ilike.%${term}%,account_subtype.ilike.%${term}%`);
       const { data } = await query;
-      setList(data || []);
+      setList(await withoutHiddenMembers(data));
     }, 300);
     return () => clearTimeout(timer.current);
   }, [q, role, hasElite]);

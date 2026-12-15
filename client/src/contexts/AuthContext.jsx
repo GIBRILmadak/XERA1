@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { buildAuthProfileData, PENDING_GOOGLE_CONSENT_KEY, supabase, isProUser, signOut as supabaseSignOut } from '../services/supabase';
 import { DEMO, demoMe } from '../services/demo';
 import { disableNativePush } from '../services/nativePush';
+import { pauseWebPush } from '../services/webPush';
 
 const AuthContext = createContext(null);
 
@@ -102,9 +103,8 @@ export function AuthProvider({ children }) {
   }, [loadFullUser]);
 
   useEffect(() => {
-    // Compatibilité avec les pages historiques encore ouvertes dans l'appli.
+    // Lu par le module de paiement pour préremplir le nom, l'e-mail et le téléphone.
     window.currentUser = user || null;
-    window.currentUserId = user?.id || null;
   }, [user]);
 
   const refresh = useCallback(async () => {
@@ -116,7 +116,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     if (!DEMO && user?.id) {
       try {
-        await disableNativePush(user.id);
+        await Promise.all([disableNativePush(user.id), pauseWebPush()]);
       } catch {
         /* L'échec de désinscription push ne bloque pas la déconnexion. */
       }

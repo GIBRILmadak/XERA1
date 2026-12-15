@@ -4,7 +4,7 @@ import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Art from '../components/Illustrations';
 
-/** Page « XERA1 existe grâce à… » (credits.html), même contenu. */
+/** Page « XERA1 existe grâce à… ». */
 const SECTIONS = [
   {
     icon: 'eco',

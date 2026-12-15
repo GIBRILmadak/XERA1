@@ -25,6 +25,8 @@ export function useUnread(user) {
           const previous = previousCounts.current;
           if (previous && messages > previous.messages) playMobileNotificationFeedback('incoming-message');
           else if (previous && notifications > previous.notifications) playMobileNotificationFeedback('notification');
+          const total = messages + notifications;
+          (total ? navigator.setAppBadge?.(total) : navigator.clearAppBadge?.())?.catch(() => {});
           previousCounts.current = next;
           setState(next);
         }

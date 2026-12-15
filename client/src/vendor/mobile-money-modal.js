@@ -1,3 +1,5 @@
+import { lang as appLang, translateElement } from '../lib/i18n.js';
+
 /**
  * client/src/vendor/mobile-money-modal.js
  *
@@ -108,7 +110,7 @@
 
   function formatCurrencyFr(amount) {
     const n = Number(amount) || 0;
-    return n.toFixed(2).replace(".", ",") + " $";
+    return appLang === "en" ? "$" + n.toFixed(2) : n.toFixed(2).replace(".", ",") + " $";
   }
 
   function escapeHtml(str) {
@@ -487,7 +489,7 @@
                 <span class="xera-mm-brand-name">XERA1</span>
               </div>
               <h3 id="xera-mm-title" class="xera-mm-title">${title}</h3>
-              ${recipientName ? `<div class="xera-mm-recipient">Pour ${recipientName}</div>` : (opts.amountLabel && !isSupport ? `<div class="xera-mm-recipient">${escapeHtml(opts.amountLabel)}</div>` : "")}
+              ${recipientName ? `<div class="xera-mm-recipient">${appLang === "en" ? "For" : "Pour"} ${recipientName}</div>` : (opts.amountLabel && !isSupport ? `<div class="xera-mm-recipient">${escapeHtml(opts.amountLabel)}</div>` : "")}
             </div>
             <button id="xera-mm-close-btn" class="xera-mm-close" type="button" aria-label="Fermer">${SVG.close}</button>
           </div>
@@ -507,7 +509,7 @@
                 <div class="xera-mm-section">
                   <div class="xera-mm-amounts">
                     ${[1, 3, 5, 10, 25, 50].map((v) => `
-                      <button type="button" class="xera-mm-amt-btn ${v === initialUsd ? "selected" : ""}" data-amt="${v}">${v} $</button>
+                      <button type="button" class="xera-mm-amt-btn ${v === initialUsd ? "selected" : ""}" data-amt="${v}">${appLang === "en" ? "$" + v : v + " $"}</button>
                     `).join("")}
                   </div>
                   <div class="xera-mm-custom-wrap">
@@ -739,6 +741,7 @@
 
     const div = document.createElement("div");
     div.innerHTML = createModalHtml({ ...options, defaultAmount: selectedAmount, amountUsd: subUsdEstimate });
+    translateElement(div);
     activeModalEl = div.firstElementChild;
     document.body.appendChild(activeModalEl);
 

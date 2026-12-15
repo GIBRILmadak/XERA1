@@ -9,6 +9,7 @@ import { apiFetch } from './services/api';
 import { playMobileFeedback } from './services/mobileFeedback';
 import { flushNativePushRevocation, isNativePushEnabled, NATIVE_PUSH_ERROR_EVENT, NATIVE_PUSH_RECEIVED_EVENT, NATIVE_PUSH_SETTING_EVENT, startNativePush, stopNativePush } from './services/nativePush';
 import Shell, { TopBar } from './components/Shell';
+import PushRuntime from './components/PushRuntime';
 import MotionIllustration from './components/MotionIllustration';
 import BrandLoader from './components/BrandLoader';
 import { EmptyState } from './components/ui';
@@ -432,6 +433,7 @@ export default function App() {
         <BrowserRouter>
           <NativeInteractionFeedback />
           <NativePushRuntime />
+          <PushRuntime />
           <NativeLaunchScreen />
           <AccountAmbientTheme />
           <HorizontalWheelScroll />
@@ -476,7 +478,10 @@ export default function App() {
               <Route path="commissions" element={<Navigate to="/partenaires" replace />} />
               <Route path="talents" element={<Talents />} />
               <Route path="share/:id" element={<PostView />} />
+              <Route path="share/content/:id" element={<PostView />} />
+              <Route path="share/profile/:id" element={<ProfileEntry />} />
               <Route path="cgu" element={<Legal doc="cgu" />} />
+              <Route path="politique-utilisation" element={<Legal doc="utilisation" />} />
               <Route path="privacy" element={<Legal doc="privacy" />} />
               <Route path="admin" element={<RequireAuth><Admin /></RequireAuth>} />
               <Route path="docs/api/partenaires" element={<PartnerApiDocs />} />

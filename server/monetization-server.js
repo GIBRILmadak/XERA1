@@ -1,12 +1,10 @@
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
-const path = require("path");
 const logger = require("./logger");
 if (typeof global.WebSocket === "undefined") { try { global.WebSocket = require("ws"); } catch (e) {} }
 const { createClient } = require("@supabase/supabase-js");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const webpush = require("web-push");
 const crypto = require("crypto");
 const {
     validatePartnerAccess,
@@ -34,8 +32,12 @@ const {
 } = require("./github-contributions");
 const { searchOpenMapLocations } = require("./location-search");
 const { notifyPostMentions } = require("./mention-notifications");
+const { createPushService } = require("./push-service");
+const { createPushRouter } = require("./push-api");
 const { createNativePushRouter } = require("./native-push-api");
 const { createDmCallsRouter } = require("./dm-calls-api");
+const { createAccountDeletion } = require("./account-deletion");
+const { createModerationRouter } = require("./moderation-api");
 const {
     createPartnerApiAdminRouter,
     createPartnerApiRouter,
@@ -50,9 +52,6 @@ const {
     PORT = 5050,
     SUPABASE_URL = "https://ssbuagqwjptyhavinkxg.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY,
-    VAPID_PUBLIC_KEY = "BDyU4kv_cnxruA5n_i3kw0-ipEXZTINrLmwVAhyyFhXsIVC6eImDqhkLVLs77Fl-TJdyOJVZsnp-k6z_7bu0bTM",
-    VAPID_PRIVATE_KEY = "6dmRHoFpyGEFgL487qqwBc9BQ184TC8N9Yd3siS94Skpka",
-    PUSH_CONTACT_EMAIL = "mailto:hello@xera1.xyz",
     RETURN_REMINDER_HOURS = "10,18",
     RETURN_REMINDER_WINDOW_MINUTES = "15",
     RETURN_REMINDER_SWEEP_MS = "600000",
@@ -66,6 +65,12 @@ const {
     LOCATION_REVERSE_GEOCODER_URL = "https://nominatim.openstreetmap.org/reverse",
     USD_TO_CDF_RATE = "2300",
     CALLBACK_BASE_URL = "",
+    // Retraits automatiques par KPay. Sans ces réglages, chaque demande attend
+    // d'être traitée dans Administration > Retraits.
+    KPAY_PAYOUTS_ENABLED = "0",
+    KPAY_PAYOUT_CURRENCIES = "{}",
+    KPAY_PUBLIC_KEY = "",
+    KPAY_SECRET_KEY = "",
     SUPER_ADMIN_ID = process.env.SUPER_ADMIN_ID ||
         "b0f9f893-1706-4721-899c-d26ad79afc86",
 } = process.env;
@@ -92,147 +97,14 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     // will return errors later if configuration is invalid.
 }
 
-if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
-    console.warn(
-        "Warning: Missing VAPID keys. Push notifications will not be sent.",
-    );
-} else {
-    // Normalize subject: allow plain email addresses in .env
-    let vapidSubject = String(PUSH_CONTACT_EMAIL || "").trim();
-    if (vapidSubject && !/^(mailto:|https?:)/i.test(vapidSubject)) {
-        vapidSubject = `mailto:${vapidSubject}`;
-    }
-    try {
-        webpush.setVapidDetails(
-            vapidSubject,
-            VAPID_PUBLIC_KEY,
-            VAPID_PRIVATE_KEY,
-        );
-    } catch (err) {
-        console.warn("Invalid VAPID configuration:", err?.message || err);
-    }
-}
-
-// Firebase Admin (FCM / APNs via FCM)
-let firebaseAdminInitialized = false;
-let firebaseAdmin = null;
-try {
-    firebaseAdmin = require("firebase-admin");
-    const { FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY } =
-        process.env;
-
-    if (FIREBASE_PROJECT_ID && FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY) {
-        try {
-            firebaseAdmin.initializeApp({
-                credential: firebaseAdmin.credential.cert({
-                    projectId: FIREBASE_PROJECT_ID,
-                    clientEmail: FIREBASE_CLIENT_EMAIL,
-                    privateKey: FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
-                }),
-            });
-            firebaseAdminInitialized = true;
-            logger.info("Firebase admin initialized for native push");
-        } catch (err) {
-            console.warn(
-                "Failed to initialize Firebase admin:",
-                err?.message || err,
-            );
-        }
-    } else {
-        logger.info("Firebase admin not configured; native push disabled.");
-    }
-} catch (err) {
-    logger.info("firebase-admin not installed; native push disabled.");
-}
-
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+const pushService = createPushService({ supabase });
+const accountDeletion = createAccountDeletion({ supabase });
 
 const app = express();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
-app.use("/api/push", createNativePushRouter({ supabase }));
-app.use("/api/dm-calls", createDmCallsRouter({ supabase }));
-app.use(express.static(path.join(__dirname, "..")));
-
-app.post("/api/account/delete", async (req, res) => {
-    try {
-        const authorization = String(req.headers.authorization || "");
-        const token = authorization.startsWith("Bearer ")
-            ? authorization.slice("Bearer ".length).trim()
-            : "";
-        if (!token) {
-            return res
-                .status(401)
-                .json({ error: "Missing authorization token" });
-        }
-
-        const { data: authData, error: authError } =
-            await supabase.auth.getUser(token);
-        const authenticatedUser = authData?.user;
-        if (authError || !authenticatedUser?.id) {
-            return res.status(401).json({ error: "Invalid session token" });
-        }
-
-        const userId = authenticatedUser.id;
-        const requestedUserId = String(req.body?.userId || "").trim();
-        if (requestedUserId && requestedUserId !== userId) {
-            return res
-                .status(403)
-                .json({ error: "Forbidden account deletion target" });
-        }
-
-        const allowedReasons = new Set([
-            "inactive",
-            "technical",
-            "privacy",
-            "experience",
-            "other",
-        ]);
-        const reason = allowedReasons.has(String(req.body?.reason || ""))
-            ? String(req.body.reason)
-            : "other";
-        const detail = String(req.body?.detail || "")
-            .trim()
-            .slice(0, 1200);
-
-        // Keep deletion feedback separate and best-effort so it never blocks deletion.
-        try {
-            await supabase.from("feedback_inbox").insert({
-                mood: null,
-                comment:
-                    `account-delete:${reason}${detail ? ` | detail:${detail}` : ""}`.slice(
-                        0,
-                        400,
-                    ),
-                sender_user_id: userId,
-                receiver_id: null,
-            });
-        } catch (feedbackError) {
-            console.warn(
-                "Account delete feedback insert failed:",
-                feedbackError?.message || feedbackError,
-            );
-        }
-
-        const { error: profileDeleteError } = await supabase
-            .from("users")
-            .delete()
-            .eq("id", userId);
-        if (profileDeleteError) throw profileDeleteError;
-
-        const { error: authDeleteError } =
-            await supabase.auth.admin.deleteUser(userId);
-        if (authDeleteError) throw authDeleteError;
-
-        return res.json({ ok: true });
-    } catch (error) {
-        console.error("Account delete error:", error);
-        return res.status(500).json({
-            error: error?.message || "Unable to delete account",
-        });
-    }
-});
 
 const allowedOrigins = [APP_BASE_URL, APP_FRONTEND_URL]
     .flatMap((value) => String(value || "").split(","))
@@ -316,6 +188,65 @@ app.use(
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     }),
 );
+
+// Après le contrôle d'origine : l'application Android et iOS appelle ces routes
+// depuis https://localhost et a besoin des en-têtes CORS.
+app.use("/api/push", createPushRouter({ supabase, push: pushService, authenticateRequest }));
+app.use("/api/push", createNativePushRouter({ supabase }));
+app.use("/api/dm-calls", createDmCallsRouter({ supabase }));
+app.use("/api/admin", createModerationRouter({ supabase, authenticateSuperAdmin }));
+
+const ACCOUNT_DELETE_REASONS = new Set([
+    "inactive",
+    "technical",
+    "privacy",
+    "experience",
+    "other",
+]);
+
+app.post("/api/account/delete", async (req, res) => {
+    try {
+        const authResult = await authenticateRequest(req);
+        if (authResult.error) {
+            return res
+                .status(authResult.error.status)
+                .json({ error: authResult.error.message });
+        }
+        const userId = authResult.user.id;
+        const requestedUserId = String(req.body?.userId || "").trim();
+        if (requestedUserId && requestedUserId !== userId) {
+            return res.status(403).json({ error: "Accès refusé." });
+        }
+
+        const reason = ACCOUNT_DELETE_REASONS.has(String(req.body?.reason || ""))
+            ? String(req.body.reason)
+            : "other";
+        const detail = String(req.body?.detail || "")
+            .trim()
+            .slice(0, 1200);
+
+        // Le motif du départ est facultatif : son enregistrement ne bloque jamais
+        // la suppression.
+        const { error: feedbackError } = await supabase.from("feedback_inbox").insert({
+            mood: null,
+            comment: `account-delete:${reason}${detail ? ` | detail:${detail}` : ""}`.slice(0, 400),
+            sender_user_id: userId,
+            receiver_id: null,
+        });
+        if (feedbackError) {
+            console.warn("Account delete feedback insert failed:", feedbackError.message);
+        }
+
+        const result = await accountDeletion.deleteAccount(userId);
+        invalidateUserAppCaches(userId);
+        return res.json({ ok: true, ...result });
+    } catch (error) {
+        console.error("Account delete error:", error);
+        return res.status(500).json({
+            error: "La suppression n’a pas abouti. Réessayez, ou écrivez-nous si le problème persiste.",
+        });
+    }
+});
 
 // Routes OAuth: keep body parsing and CORS in front of these handlers.
 app.use("/api/auth", (req, res, next) => {
@@ -605,7 +536,7 @@ async function handleContentSharePage(req, res) {
             `/share/content/${encodeURIComponent(content.id)}`,
         );
         const targetUrl = buildAbsoluteAppUrl(
-            `/index.html?content=${encodeURIComponent(content.id)}`,
+            `/share/${encodeURIComponent(content.id)}`,
         );
         const html = renderOpenGraphSharePage({
             title: content.title || "Contenu XERA1",
@@ -829,6 +760,8 @@ const USD_TO_CDF_RATE_VALUE = Math.max(
     Number.parseFloat(USD_TO_CDF_RATE) || 2300,
 );
 const WITHDRAWAL_MIN_USD = 5;
+// Somme qui reste toujours dans le portefeuille après un retrait.
+const WITHDRAWAL_RESERVE_USD = 5;
 const SUPPORT_MIN_USD = 1;
 const SUPPORT_MAX_USD = 1000;
 // XERA retains 25% of every confirmed platform donation; this is calculated server-side.
@@ -2633,7 +2566,7 @@ function isMissingRelationError(error) {
 }
 
 function getWalletSchemaErrorMessage() {
-    return "Schema portefeuille manquant. Executez sql/monetization-supabase-one-shot.sql ou sql/monetization-wallet.sql dans Supabase SQL Editor.";
+    return "Le portefeuille n’est pas encore disponible : la base doit être mise à jour (supabase/migrations).";
 }
 
 function isForeignKeyViolation(error) {
@@ -2759,7 +2692,7 @@ function sendCheckoutErrorResponse(res, error, fallbackMessage, context = {}) {
 
     if (acceptsHtml) {
         setResponseHeader(res, "Content-Type", "text/html; charset=utf-8");
-        const safeTitle = escapeHtmlText("Service de Paiement KPay");
+        const safeTitle = escapeHtmlText("Service de paiement");
         const safeBody = escapeHtmlText(safeKpayMessage);
         const safeRef = escapeHtmlText(requestId);
         const safeReturn = escapeHtmlText(returnPath);
@@ -2804,8 +2737,7 @@ function extractPayoutSettings(row) {
         channel: row.channel || "mobile_money",
         provider,
         providerLabel:
-            MOBILE_MONEY_PROVIDER_LABELS[provider] ||
-            MOBILE_MONEY_PROVIDER_LABELS.other,
+            MOBILE_MONEY_PROVIDER_LABELS[provider] || "Mobile Money",
         accountName: row.account_name || "",
         walletNumber: row.wallet_number || "",
         countryCode: row.country_code || "CD",
@@ -2831,8 +2763,7 @@ function extractWithdrawalRequest(row) {
         channel: row.channel || "mobile_money",
         provider,
         providerLabel:
-            MOBILE_MONEY_PROVIDER_LABELS[provider] ||
-            MOBILE_MONEY_PROVIDER_LABELS.other,
+            MOBILE_MONEY_PROVIDER_LABELS[provider] || "Mobile Money",
         walletNumber: row.wallet_number || "",
         accountName: row.account_name || "",
         note: row.note || "",
@@ -2873,15 +2804,51 @@ async function fetchCreatorWithdrawalRequests(userId, options = {}) {
 
     const { data, error } = await query;
     if (error) throw error;
-    return (data || []).map(extractWithdrawalRequest);
+    // Le créateur voit le motif d'un refus, pas les notes internes de l'équipe.
+    return (data || []).map(extractWithdrawalRequest).map((request) => ({
+        ...request,
+        adminNote: request.status === "rejected" ? request.adminNote : "",
+    }));
+}
+
+/** Toutes les lignes d'une requête : l'API en renvoie 1 000 au plus par appel. */
+async function fetchAllRows(buildQuery, pageSize = 1000) {
+    const rows = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) return rows;
+    }
+}
+
+/** Sommes de tous les retraits d'un créateur, pas seulement des derniers affichés. */
+async function sumCreatorWithdrawals(userId) {
+    const rows = await fetchAllRows(() =>
+        supabase
+            .from("withdrawal_requests")
+            .select("id, amount_usd, status")
+            .eq("creator_id", userId)
+            .in("status", ["pending", "processing", "paid"])
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true }),
+    );
+    let pending = 0;
+    let paid = 0;
+    for (const row of rows) {
+        if (row.status === "paid") paid += roundMoney(row.amount_usd);
+        else pending += roundMoney(row.amount_usd);
+    }
+    return { pending: roundMoney(pending), paid: roundMoney(paid) };
 }
 
 async function buildCreatorWalletOverview(userId) {
     const [
         profileResult,
-        transactionsResult,
+        revenueTransactions,
         payoutSettingsResult,
         withdrawalsResult,
+        withdrawalTotals,
     ] = await Promise.all([
         supabase
             .from("users")
@@ -2890,24 +2857,24 @@ async function buildCreatorWalletOverview(userId) {
             )
             .eq("id", userId)
             .maybeSingle(),
-        supabase
-            .from("transactions")
-            .select(
-                "id, type, amount_gross, amount_net_creator, amount_commission_xera, currency, status, description, metadata, created_at",
-            )
-            .eq("to_user_id", userId)
-            .eq("type", "support")
-            .in("status", ["pending", "succeeded"])
-            .order("created_at", { ascending: false }),
+        fetchAllRows(() =>
+            supabase
+                .from("transactions")
+                .select("id, type, amount_gross, amount_net_creator, status, created_at")
+                .eq("to_user_id", userId)
+                .eq("type", "support")
+                .in("status", ["pending", "succeeded"])
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true }),
+        ),
         fetchCreatorPayoutSettings(userId),
         fetchCreatorWithdrawalRequests(userId, { limit: 20 }),
+        sumCreatorWithdrawals(userId),
     ]);
 
     if (profileResult.error) throw profileResult.error;
-    if (transactionsResult.error) throw transactionsResult.error;
 
     const profile = profileResult.data || null;
-    const revenueTransactions = transactionsResult.data || [];
     const payoutSettings = payoutSettingsResult || null;
     const withdrawals = withdrawalsResult || [];
 
@@ -2923,22 +2890,14 @@ async function buildCreatorWalletOverview(userId) {
         }
     });
 
-    let pendingWithdrawals = 0;
-    let paidWithdrawals = 0;
-    withdrawals.forEach((withdrawal) => {
-        if (!withdrawal) return;
-        if (["pending", "processing"].includes(withdrawal.status)) {
-            pendingWithdrawals += roundMoney(withdrawal.amountUsd);
-        }
-        if (withdrawal.status === "paid") {
-            paidWithdrawals += roundMoney(withdrawal.amountUsd);
-        }
-    });
-
+    const { pending: pendingWithdrawals, paid: paidWithdrawals } = withdrawalTotals;
     const creditedBalance = roundMoney(supportAvailable);
     const pendingIncoming = roundMoney(supportPending);
-    const availableBalance = roundMoney(
-        Math.max(0, creditedBalance - pendingWithdrawals - paidWithdrawals),
+    const balance = roundMoney(creditedBalance - pendingWithdrawals - paidWithdrawals);
+    const availableBalance = Math.max(0, balance);
+    // Un retrait ne vide jamais le portefeuille : 5 USD y restent.
+    const maximumWithdrawal = roundMoney(
+        Math.max(0, availableBalance - WITHDRAWAL_RESERVE_USD),
     );
 
     return {
@@ -2949,14 +2908,17 @@ async function buildCreatorWalletOverview(userId) {
             currency: "USD",
             availableBalance,
             pendingIncoming,
-            pendingWithdrawals: roundMoney(pendingWithdrawals),
-            paidWithdrawals: roundMoney(paidWithdrawals),
-            lifetimeNetRevenue: roundMoney(creditedBalance + paidWithdrawals),
+            balance,
+            pendingWithdrawals,
+            paidWithdrawals,
+            lifetimeNetRevenue: creditedBalance,
             supportAvailable: roundMoney(supportAvailable),
             supportPending: roundMoney(supportPending),
             minimumWithdrawalUsd: WITHDRAWAL_MIN_USD,
+            reserveUsd: WITHDRAWAL_RESERVE_USD,
+            maximumWithdrawalUsd: maximumWithdrawal,
             canRequestWithdrawal:
-                availableBalance >= WITHDRAWAL_MIN_USD * 2 &&
+                maximumWithdrawal >= WITHDRAWAL_MIN_USD &&
                 Boolean(
                     payoutSettings?.status === "active" &&
                     payoutSettings?.walletNumber &&
@@ -3518,10 +3480,6 @@ async function activateSubscription({
     };
 }
 
-function supportsPush() {
-    return Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
-}
-
 const INDEFINITE_GIFT_SUPPORT_STATUSES = new Set([
     "",
     "active",
@@ -3659,7 +3617,7 @@ async function createNotificationRecord({
         return data || null;
     } catch (error) {
         console.warn(
-            "Support notification insert error:",
+            "Notification insert error:",
             error?.message || error,
         );
         return null;
@@ -3703,13 +3661,15 @@ async function notifySubscriptionActivation({
         ? new Date(planEndsAt).toLocaleDateString("fr-FR")
         : "la fin de votre période";
 
-    return createUniqueSubscriptionNotification({
+    const notification = await createUniqueSubscriptionNotification({
         userId,
         type: "subscription_activated",
-        message: `Paiement KPay confirmé : votre plan ${planLabel} ${cycleLabel} et votre badge sont actifs jusqu'au ${expiryLabel}.`,
+        message: `Paiement confirmé : votre plan ${planLabel} ${cycleLabel} et votre badge sont actifs jusqu'au ${expiryLabel}.`,
         planEndsAt,
-        link: "profile.html",
+        link: "/abonnements",
     });
+    if (notification) await pushService.notifyNow(notification);
+    return notification;
 }
 
 async function notifySubscriptionExpiryReminder(user, daysRemaining) {
@@ -3727,11 +3687,11 @@ async function notifySubscriptionExpiryReminder(user, daysRemaining) {
         type: `subscription_expiry_${daysRemaining}d`,
         message,
         planEndsAt: user.plan_ends_at,
-        link: "subscription-plans.html",
+        link: "/abonnements",
     });
     if (!notification) return false;
 
-    await sendPushToUser(user.id, buildNotificationPushPayload(notification));
+    await pushService.notifyNow(notification);
 
     const email = await resolveReminderEmailAddress(user.id);
     if (email) {
@@ -3749,7 +3709,7 @@ async function notifySubscriptionExpiryReminder(user, daysRemaining) {
                 "Renouvelez manuellement pour conserver votre badge et vos avantages. Votre paiement prolonge la période en cours sans supprimer les jours déjà payés.",
             ],
             ctaLabel: "Gérer mon abonnement",
-            ctaUrl: `${PRIMARY_ORIGIN.replace(/\/$/, "")}/subscription-plans.html`,
+            ctaUrl: `${PRIMARY_ORIGIN.replace(/\/$/, "")}/abonnements`,
         });
         await sendReminderEmail({
             to: email,
@@ -3791,190 +3751,6 @@ async function notifyUpcomingSubscriptionExpiries() {
         }
     }
     return sentCount;
-}
-
-async function purgeStalePushSubscription(endpoint) {
-    if (!endpoint) return;
-    try {
-        await supabase
-            .from("push_subscriptions")
-            .delete()
-            .eq("endpoint", endpoint);
-    } catch (error) {
-        console.warn(
-            "Failed to purge stale push subscription:",
-            error?.message || error,
-        );
-    }
-}
-
-function buildNotificationPushPayload(notification) {
-    const typeTitleMap = {
-        support: "Nouveau soutien",
-        follow: "Nouvel abonné",
-        like: "Nouveau like",
-        comment: "Nouveau commentaire",
-        live_chat: "Message du live",
-        mention: "Mention",
-        achievement: "Succès débloqué",
-        stream: "Live en cours",
-        subscription_activated: "Abonnement confirmé",
-        subscription_expiry_7d: "Abonnement bientôt expiré",
-        subscription_expiry_3d: "Abonnement bientôt expiré",
-        subscription_expiry_1d: "Abonnement bientôt expiré",
-        subscription_expiry_0d: "Abonnement expiré aujourd'hui",
-    };
-
-    const title = typeTitleMap[notification?.type] || "Notification XERA1";
-    const icon = `${PRIMARY_ORIGIN.replace(/\/$/, "")}/icons/logo.png`;
-    const rawLink = String(notification?.link || "").trim();
-    const link = rawLink
-        ? rawLink.startsWith("http")
-            ? rawLink
-            : `${PRIMARY_ORIGIN.replace(/\/$/, "")}/${rawLink.replace(/^\//, "")}`
-        : `${PRIMARY_ORIGIN.replace(/\/$/, "")}/profile?user=${notification?.user_id || ""}`;
-
-    return {
-        title,
-        body: notification?.message || "",
-        icon,
-        link,
-        tag: notification?.id || `support-${notification?.user_id || "xera1"}`,
-        renotify: false,
-        silent: false,
-    };
-}
-
-async function sendPushToUser(userId, payload) {
-    if (!userId || !payload) return;
-
-    try {
-        // Compute unread count for badge synchronization
-        let unreadCount = 0;
-        try {
-            const { count, error: countErr } = await supabase
-                .from("notifications")
-                .select("*", { head: true, count: "exact" })
-                .eq("user_id", userId)
-                .eq("read", false);
-            if (!countErr) unreadCount = Number(count || 0);
-        } catch (e) {
-            // ignore counting errors
-        }
-
-        const payloadWithBadge = { ...(payload || {}), badge: unreadCount };
-
-        // 1) Web Push (existing subscriptions)
-        if (supportsPush()) {
-            try {
-                const { data: subs, error } = await supabase
-                    .from("push_subscriptions")
-                    .select("endpoint, keys")
-                    .eq("user_id", userId);
-                if (error) throw error;
-                if (Array.isArray(subs)) {
-                    const payloadString = JSON.stringify(payloadWithBadge);
-                    for (const sub of subs) {
-                        if (!sub?.endpoint || !sub?.keys) continue;
-                        try {
-                            await webpush.sendNotification(
-                                {
-                                    endpoint: sub.endpoint,
-                                    keys: sub.keys,
-                                },
-                                payloadString,
-                            );
-                        } catch (err) {
-                            if (
-                                err?.statusCode === 404 ||
-                                err?.statusCode === 410
-                            ) {
-                                await purgeStalePushSubscription(sub.endpoint);
-                                continue;
-                            }
-                            console.warn(
-                                "Support push error:",
-                                err?.message || err,
-                            );
-                        }
-                    }
-                }
-            } catch (error) {
-                console.warn(
-                    "Support push lookup error:",
-                    error?.message || error,
-                );
-            }
-        }
-
-        // 2) Native mobile tokens via Firebase Admin (FCM -> Android / APNs)
-        if (firebaseAdminInitialized && firebaseAdmin) {
-            try {
-                const { data: tokensRows, error: tokensErr } = await supabase
-                    .from("device_push_tokens")
-                    .select("token, platform")
-                    .eq("user_id", userId);
-                if (
-                    !tokensErr &&
-                    Array.isArray(tokensRows) &&
-                    tokensRows.length > 0
-                ) {
-                    const tokens = tokensRows
-                        .map((r) => String(r.token || ""))
-                        .filter(Boolean);
-                    if (tokens.length > 0) {
-                        const message = {
-                            tokens,
-                            notification: {
-                                title: String(
-                                    payloadWithBadge.title || "XERA1",
-                                ),
-                                body: String(payloadWithBadge.body || ""),
-                                image: String(payloadWithBadge.icon || ""),
-                            },
-                            data: {
-                                link: String(payloadWithBadge.link || ""),
-                                tag: String(payloadWithBadge.tag || ""),
-                            },
-                            android: {
-                                priority: "high",
-                                notification: {
-                                    sound: "default",
-                                    channelId: "xera1_updates",
-                                },
-                            },
-                            apns: {
-                                payload: {
-                                    aps: {
-                                        badge: unreadCount || 0,
-                                        sound: "default",
-                                    },
-                                },
-                            },
-                        };
-
-                        try {
-                            await firebaseAdmin
-                                .messaging()
-                                .sendMulticast(message);
-                        } catch (fcmErr) {
-                            console.error(
-                                "FCM send error:",
-                                fcmErr?.message || fcmErr,
-                            );
-                        }
-                    }
-                }
-            } catch (err) {
-                console.warn(
-                    "Device tokens lookup/send error:",
-                    err?.message || err,
-                );
-            }
-        }
-    } catch (error) {
-        console.warn("sendPushToUser error:", error?.message || error);
-    }
 }
 
 async function failPendingTransaction({
@@ -4259,7 +4035,7 @@ async function confirmSupportPayment({
             breakdown.gross,
             supportMessage,
         ),
-        link: `/creator-dashboard`,
+        link: "/espace-createur",
         actorId: fromUserId,
         metadata: {
             transaction_id: transactionId,
@@ -4272,12 +4048,7 @@ async function confirmSupportPayment({
         },
     });
 
-    if (notification) {
-        await sendPushToUser(
-            toUserId,
-            buildNotificationPushPayload(notification),
-        );
-    }
+    if (notification) await pushService.notifyNow(notification);
 
     const creatorEmail = await resolveReminderEmailAddress(toUserId);
     if (creatorEmail) {
@@ -4647,7 +4418,7 @@ function buildInactiveReengagementCampaign(user, context, now) {
 
     const arcTitle =
         String(context.activeArcs[0]?.title || "").trim() || "ton projet";
-    const ctaUrl = `${PRIMARY_ORIGIN.replace(/\/$/, "")}/index.html?dashboard=1`;
+    const ctaUrl = buildDiscoverReminderUrl();
     const greeting = user.name ? `Salut ${user.name},` : "Salut,";
 
     const subject = "Ça bouge fort sur XERA1 🚀 (tu manques à l'appel)";
@@ -4948,7 +4719,7 @@ async function buildEmailReminderContexts(users = [], now = new Date()) {
                     ...row,
                     authorName:
                         followedUsersById.get(followedId)?.name ||
-                        "Un createur",
+                        "Un créateur",
                 }));
             })
             .sort(
@@ -4972,9 +4743,10 @@ async function buildEmailReminderContexts(users = [], now = new Date()) {
                     ? {
                           count: socialCandidates.length,
                           authorName: socialCandidates[0].authorName,
+                          contentTitle: socialCandidates[0].title || "",
                           title:
                               socialCandidates[0].title ||
-                              "une nouvelle avancee",
+                              "une nouvelle avancée",
                           createdAt: socialCandidates[0].created_at || null,
                       }
                     : null,
@@ -5125,14 +4897,14 @@ async function sendSubscriptionConfirmationEmail({
             greeting: "Bonjour,",
             headline: "Paiement confirmé, vérification activée",
             bodyLines: [
-                `Votre paiement KPay a été confirmé par XERA1.`,
+                "Votre paiement a été confirmé.",
                 `Le plan ${planLabel} (${cycleLabel}) est actif jusqu'au ${expiryLabel}.`,
                 "Votre vérification et les fonctionnalités associées sont maintenant disponibles.",
             ],
             ctaLabel: "Ouvrir mon profil",
             ctaUrl: buildProfileReminderUrl(userId),
         }).html,
-        text: `Votre paiement KPay a été confirmé. Le plan ${planLabel} (${cycleLabel}) et votre vérification sont actifs jusqu'au ${expiryLabel}.`,
+        text: `Votre paiement a été confirmé. Le plan ${planLabel} (${cycleLabel}) et votre vérification sont actifs jusqu'au ${expiryLabel}.`,
     });
 }
 
@@ -5149,7 +4921,7 @@ async function sweepReturnReminderEmails(now = new Date()) {
     if (error) {
         if (isMissingColumnError(error)) {
             console.warn(
-                "Email reminder columns missing in users. Run sql/email-reminders.sql to enable email reminders.",
+                "Email reminder columns missing in users: apply supabase/migrations to enable email reminders.",
             );
             return { ok: false, schemaMissing: true };
         }
@@ -5210,94 +4982,142 @@ async function sweepReturnReminderEmails(now = new Date()) {
     return { ok: true, sentCount, errorCount };
 }
 
-async function sweepReturnReminderPush(now = new Date()) {
-    const { data: subs, error } = await supabase
-        .from("push_subscriptions")
-        .select("*")
-        .eq("reminder_enabled", true);
+// Rappels push : au plus un tous les trois jours par personne, entre 8 h et 21 h
+// à l'heure de l'appareil, et seulement si les rappels y sont acceptés.
+const PUSH_REMINDER_GAP_DAYS = 3;
+const PUSH_REMINDER_HOURS = { from: 8, to: 21 };
 
-    if (error) {
-        console.error("Push sweep fetch error:", error);
-        return { ok: false, error };
+function selectPushReminder(user, context, now) {
+    if (!user || !context) return null;
+    const arc = context.activeArcs?.[0];
+    if (!arc) {
+        if (
+            context.accountAgeDays < 1 ||
+            isSentRecently(user.last_no_project_reminder_sent_at, 7 * DAY_MS, now)
+        ) {
+            return null;
+        }
+        return { type: "no_project", data: { url: "/creer/arc" } };
     }
+    const quietDays = Number.isFinite(context.inactivityDays)
+        ? context.inactivityDays
+        : context.projectAgeDays;
+    if (quietDays < 2) return null;
+    if (quietDays >= 7 && !isSentRecently(user.last_inactive_reminder_sent_at, 7 * DAY_MS, now)) {
+        return { type: "inactive_week", data: { project: arc.title, url: `/arc/${arc.id}` } };
+    }
+    if (
+        context.socialSignal &&
+        !isSentRecently(user.last_social_progress_email_sent_at, 7 * DAY_MS, now)
+    ) {
+        return {
+            type: "social_progress",
+            data: { author: context.socialSignal.authorName, title: context.socialSignal.contentTitle, url: "/" },
+        };
+    }
+    return {
+        type: "daily_post",
+        data: { project: arc.title, url: `/creer/preuve?arc=${arc.id}` },
+    };
+}
 
+/** Appareils où un rappel peut s'afficher maintenant, regroupés par personne. */
+async function loadReminderDevices(now) {
+    const sources = [
+        { table: "push_subscriptions", key: "endpoint", ready: pushService.isWebReady() },
+        { table: "device_push_tokens", key: "token", ready: pushService.isNativeReady() },
+    ];
+    const byUser = new Map();
+    for (const { table, key, ready } of sources) {
+        if (!ready) continue;
+        let rows;
+        try {
+            rows = await fetchAllRows(() =>
+                supabase
+                    .from(table)
+                    .select(`${key}, user_id, reminder_timezone, last_reminder_slot`)
+                    .eq("reminder_enabled", true)
+                    .order(key, { ascending: true }),
+            );
+        } catch (error) {
+            if (isMissingColumnError(error) || isMissingRelationError(error)) continue;
+            throw error;
+        }
+        for (const row of rows) {
+            if (!byUser.has(row.user_id)) byUser.set(row.user_id, { devices: [], recentlyReminded: false });
+            const person = byUser.get(row.user_id);
+            const last = Date.parse(`${String(row.last_reminder_slot || "").slice(0, 10)}T00:00:00Z`);
+            if (Number.isFinite(last) && now.getTime() - last < PUSH_REMINDER_GAP_DAYS * DAY_MS) {
+                person.recentlyReminded = true;
+            }
+            const { hour } = getTimePartsInZone(now, sanitizeTimeZone(row.reminder_timezone || "UTC"));
+            if (hour >= PUSH_REMINDER_HOURS.from && hour < PUSH_REMINDER_HOURS.to) {
+                person.devices.push({ table, key, id: row[key] });
+            }
+        }
+    }
+    for (const [userId, person] of byUser) {
+        if (person.recentlyReminded || !person.devices.length) byUser.delete(userId);
+    }
+    return byUser;
+}
+
+const REMINDER_MEMORY_COLUMNS = {
+    no_project: "last_no_project_reminder_sent_at",
+    inactive_week: "last_inactive_reminder_sent_at",
+    social_progress: "last_social_progress_email_sent_at",
+};
+
+async function sweepReturnReminderPush(now = new Date()) {
+    if (!pushService.isReady()) return { ok: true, skipped: true };
+    const people = await loadReminderDevices(now);
+    const userIds = [...people.keys()];
+    const today = now.toISOString().slice(0, 10);
     let sentCount = 0;
-    for (const sub of subs || []) {
-        if (!sub.endpoint || !sub.user_id) continue;
 
-        // On récupère le profil pour avoir le nom et les stats
-        const { data: user } = await supabase
+    for (let start = 0; start < userIds.length; start += 100) {
+        const ids = userIds.slice(start, start + 100);
+        const { data: users, error } = await supabase
             .from("users")
             .select(
-                "id, name, last_email_reminder_slot, last_inactive_reminder_sent_at, last_social_progress_email_sent_at",
+                "id, name, created_at, email_reminder_timezone, last_inactive_reminder_sent_at, last_no_project_reminder_sent_at, last_social_progress_email_sent_at",
             )
-            .eq("id", sub.user_id)
-            .single();
+            .in("id", ids);
+        if (error) throw error;
 
-        if (!user) continue;
+        const contexts = await buildEmailReminderContexts(users || [], now);
+        const reminders = (users || [])
+            .map((user) => ({ userId: user.id, ...selectPushReminder(user, contexts.get(user.id), now) }))
+            .filter((reminder) => reminder.type);
+        if (!reminders.length) continue;
 
-        const timeZone = sub.reminder_timezone || "UTC";
-        const slot = resolveReminderSlot(now, timeZone);
-
-        if (!slot) continue;
-
-        // On réutilise la logique de campagne existante
-        const context = await buildEmailReminderContexts([user], now).then(
-            (m) => m.get(user.id),
+        const devices = reminders.flatMap((reminder) => people.get(reminder.userId).devices);
+        const { sent } = await pushService.deliverReminders(
+            reminders,
+            new Set(devices.map((device) => device.id)),
         );
-        const campaign = selectReminderCampaign(user, context, now);
+        sentCount += sent;
+        if (!sent) continue;
 
-        if (!campaign) continue;
-
-        // Éviter les doublons si déjà envoyé via cet endpoint pour ce slot
-        // On peut stocker un état simple dans metadata ou une table dédiée
-        // Pour simplifier ici, on utilise last_email_reminder_slot comme référence partagée
-        if (
-            campaign.type === "daily_post" &&
-            user.last_email_reminder_slot === campaign.slotKey
-        ) {
-            continue;
+        // On retient le passage : ni second push avant trois jours, ni e-mail du
+        // même type juste après.
+        for (const { table, key } of [
+            { table: "push_subscriptions", key: "endpoint" },
+            { table: "device_push_tokens", key: "token" },
+        ]) {
+            const touched = devices.filter((device) => device.table === table).map((device) => device.id);
+            for (let i = 0; i < touched.length; i += 20) {
+                await supabase
+                    .from(table)
+                    .update({ last_reminder_slot: today })
+                    .in(key, touched.slice(i, i + 20));
+            }
         }
-
-        try {
-            const pushPayload = JSON.stringify({
-                title: campaign.subject.replace("XERA1 - ", "XERA1 • "),
-                body: campaign.text
-                    .split("\n")
-                    .filter((l) => l.trim())
-                    .slice(1, 3)
-                    .join(" "),
-                icon: "/icons/logo.png",
-                link: campaign.ctaUrl || "/index.html",
-                tag: `reminder-${campaign.type}-${user.id}`,
-            });
-
-            await webpush.sendNotification(
-                {
-                    endpoint: sub.endpoint,
-                    keys: sub.keys,
-                },
-                pushPayload,
-            );
-
-            sentCount++;
-
-            // Mettre à jour l'état utilisateur pour éviter les doublons
-            if (campaign.slotKey) {
-                await supabase
-                    .from("users")
-                    .update({ last_email_reminder_slot: campaign.slotKey })
-                    .eq("id", user.id);
+        for (const [type, column] of Object.entries(REMINDER_MEMORY_COLUMNS)) {
+            const reminded = reminders.filter((item) => item.type === type).map((item) => item.userId);
+            if (reminded.length) {
+                await supabase.from("users").update({ [column]: now.toISOString() }).in("id", reminded);
             }
-        } catch (err) {
-            if (err.statusCode === 410 || err.statusCode === 404) {
-                // Subscription expirée ou invalide
-                await supabase
-                    .from("push_subscriptions")
-                    .delete()
-                    .eq("endpoint", sub.endpoint);
-            }
-            console.warn("Push send failed for", sub.user_id, err.message);
         }
     }
 
@@ -5310,10 +5130,14 @@ async function sendScheduledReturnReminders() {
 
     try {
         const now = new Date();
-        await Promise.all([
-            sweepReturnReminderEmails(now),
-            sweepReturnReminderPush(now),
-        ]);
+        // Le push d'abord : une personne déjà prévenue ne reçoit pas en plus le
+        // même rappel par e-mail.
+        try {
+            await sweepReturnReminderPush(now);
+        } catch (error) {
+            console.error("Push reminder sweep error:", error);
+        }
+        await sweepReturnReminderEmails(now);
     } catch (error) {
         console.error("Return reminder sweep error:", error);
     } finally {
@@ -5836,7 +5660,7 @@ app.post("/api/admin/discount-codes", async (req, res) => {
         });
         if (["42P01", "PGRST205", "42883"].includes(error?.code)) {
             return res.status(503).json({
-                error: "Le schéma des codes de réduction n'est pas installé. Exécutez sql/20260830_subscription_discount_codes.sql dans Supabase, puis réessayez.",
+                error: "Les codes de réduction ne sont pas encore disponibles : la base doit être mise à jour (supabase/migrations), puis réessayez.",
             });
         }
         return res.status(500).json({
@@ -6109,82 +5933,6 @@ app.post("/api/admin/subscription-payments/fail", async (req, res) => {
 
 // ==================== API PUBLIQUES MONETIZATION ====================
 
-// Récupérer les revenus d'un créateur
-app.get("/api/creator-revenue/:userId", async (req, res) => {
-    try {
-        const { userId } = req.params;
-        const { period = "all" } = req.query;
-
-        let startDate;
-        const now = new Date();
-
-        switch (period) {
-            case "today":
-                startDate = new Date(
-                    now.getFullYear(),
-                    now.getMonth(),
-                    now.getDate(),
-                );
-                break;
-            case "7":
-                startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-                break;
-            case "30":
-                startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-                break;
-            default:
-                startDate = null;
-        }
-
-        let query = supabase
-            .from("transactions")
-            .select("*")
-            .eq("to_user_id", userId)
-            .eq("status", "succeeded");
-
-        if (startDate) {
-            query = query.gte("created_at", startDate.toISOString());
-        }
-
-        const { data: transactions, error } = await query;
-
-        if (error) {
-            console.error("Error fetching revenue:", error);
-            return res.status(500).json({ error: "Failed to fetch revenue" });
-        }
-
-        // Calculer les totaux
-        const summary = {
-            totalGross: 0,
-            totalNet: 0,
-            totalCommission: 0,
-            supportRevenue: 0,
-            transactionCount: transactions ? transactions.length : 0,
-        };
-
-        if (transactions) {
-            transactions.forEach((tx) => {
-                const gross = parseFloat(tx.amount_gross || 0);
-                const net = resolveTransactionNetAmount(tx);
-                const commission = resolveTransactionCommissionAmount(tx);
-
-                summary.totalGross += gross;
-                summary.totalNet += net;
-                summary.totalCommission += commission;
-
-                if (tx.type === "support") {
-                    summary.supportRevenue += net;
-                }
-            });
-        }
-
-        res.json({ success: true, data: summary });
-    } catch (error) {
-        console.error("Error fetching creator revenue:", error);
-        res.status(500).json({ error: "Internal server error" });
-    }
-});
-
 app.get("/api/monetization/overview", async (req, res) => {
     try {
         const authResult = await authenticateRequest(req);
@@ -6215,160 +5963,6 @@ app.get("/api/monetization/overview", async (req, res) => {
         return res
             .status(500)
             .json({ error: "Impossible de charger le portefeuille." });
-    }
-});
-
-app.post("/api/monetization/support", async (req, res) => {
-    try {
-        const authResult = await authenticateRequest(req);
-        if (authResult.error) {
-            return res
-                .status(authResult.error.status)
-                .json({ error: authResult.error.message });
-        }
-
-        const fromUserId = authResult.user.id;
-        const {
-            to_user_id: toUserId,
-            amount: rawAmount,
-            description: rawDescription,
-        } = req.body || {};
-
-        if (!toUserId) {
-            return res.status(400).json({ error: "Destinataire manquant." });
-        }
-
-        if (fromUserId === toUserId) {
-            return res
-                .status(400)
-                .json({ error: "Vous ne pouvez pas vous envoyer un soutien." });
-        }
-
-        const amount = Number.parseFloat(rawAmount);
-        if (!Number.isFinite(amount)) {
-            return res.status(400).json({ error: "Montant invalide." });
-        }
-        if (amount < SUPPORT_MIN_USD || amount > SUPPORT_MAX_USD) {
-            return res.status(400).json({
-                error: `Le montant doit etre entre ${SUPPORT_MIN_USD} et ${SUPPORT_MAX_USD} USD.`,
-            });
-        }
-
-        const [senderProfileResult, recipientProfileResult] = await Promise.all(
-            [
-                supabase
-                    .from("users")
-                    .select("id, name, avatar")
-                    .eq("id", fromUserId)
-                    .maybeSingle(),
-                supabase
-                    .from("users")
-                    .select(
-                        "id, name, avatar, followers_count, plan, plan_status, plan_ends_at, is_monetized",
-                    )
-                    .eq("id", toUserId)
-                    .maybeSingle(),
-            ],
-        );
-
-        if (senderProfileResult.error) throw senderProfileResult.error;
-        if (recipientProfileResult.error) throw recipientProfileResult.error;
-
-        const senderProfile = senderProfileResult.data || null;
-        const recipientProfile = recipientProfileResult.data || null;
-
-        if (!recipientProfile) {
-            return res.status(404).json({ error: "Createur introuvable." });
-        }
-
-        if (!canUserReceiveSupport(recipientProfile)) {
-            return res.status(400).json({
-                error: "Ce createur n'est pas eligible aux soutiens.",
-            });
-        }
-
-        const description = String(rawDescription || "")
-            .trim()
-            .slice(0, 160);
-        const breakdown = computeSupportRevenueBreakdown(amount);
-        const metadata = {
-            payment_provider: "internal_support",
-            support_kind: "direct",
-            sender_name:
-                senderProfile?.name || authResult.user.email || "Utilisateur",
-            created_via: "support_api",
-            commission_rate: SUPPORT_COMMISSION_RATE,
-            amount_net_creator: breakdown.netCreator,
-            amount_commission_xera: breakdown.commission,
-        };
-
-        const { data: transaction, error: txError } = await supabase
-            .from("transactions")
-            .insert({
-                from_user_id: fromUserId,
-                to_user_id: toUserId,
-                type: "support",
-                amount_gross: breakdown.gross,
-                amount_net_creator: breakdown.netCreator,
-                amount_commission_xera: breakdown.commission,
-                currency: "USD",
-                status: "succeeded",
-                description: description || "Soutien XERA1",
-                metadata,
-            })
-            .select(
-                "id, from_user_id, to_user_id, type, amount_gross, amount_net_creator, amount_commission_xera, currency, status, description, created_at",
-            )
-            .single();
-
-        if (txError) throw txError;
-
-        const senderName =
-            senderProfile?.name ||
-            authResult.user.user_metadata?.username ||
-            "Un utilisateur";
-        const notification = await createNotificationRecord({
-            userId: toUserId,
-            type: "support",
-            message: `${senderName} vous a envoye ${formatMoneyUsd(breakdown.gross)} de soutien.`,
-            link: `/creator-dashboard`,
-            actorId: fromUserId,
-            metadata: {
-                transaction_id: transaction?.id || null,
-                amount_gross: breakdown.gross,
-                amount_net_creator: breakdown.netCreator,
-                amount_commission_xera: breakdown.commission,
-                currency: "USD",
-                sender_id: fromUserId,
-            },
-        });
-
-        if (notification) {
-            await sendPushToUser(
-                toUserId,
-                buildNotificationPushPayload(notification),
-            );
-        }
-
-        return res.json({
-            success: true,
-            transaction,
-            notification,
-            recipient: {
-                id: recipientProfile.id,
-                name: recipientProfile.name || "Createur",
-            },
-        });
-    } catch (error) {
-        console.error("Monetization support error:", error);
-        if (isMissingRelationError(error) || isMissingColumnError(error)) {
-            return res.status(503).json({
-                error: "Schema monétisation ou notifications incomplet. Exécutez sql/monetization-supabase-one-shot.sql puis sql/notifications-rls-fix.sql si nécessaire.",
-            });
-        }
-        return res
-            .status(500)
-            .json({ error: "Impossible d'envoyer le soutien." });
     }
 });
 
@@ -6474,6 +6068,95 @@ app.post("/api/monetization/payout-settings", async (req, res) => {
     }
 });
 
+/**
+ * Versement automatique par KPay. En cas d'échec, la demande reste en attente
+ * pour l'équipe : elle n'est jamais refusée d'office, car KPay a pu recevoir
+ * l'ordre avant l'erreur.
+ */
+async function startKPayWithdrawal(row, payoutSettings) {
+    const update = async (values) => {
+        const { data, error } = await supabase
+            .from("withdrawal_requests")
+            .update({ ...values, updated_at: new Date().toISOString() })
+            .eq("id", row.id)
+            .select("*")
+            .single();
+        if (error) throw error;
+        return data;
+    };
+    try {
+        const initiated = await initiateAutomaticKPayPayout({
+            withdrawalId: row.id,
+            amountUsd: roundMoney(row.amount_usd),
+            phoneNumber: payoutSettings.walletNumber,
+            description: "Retrait XERA1",
+        });
+        const kpayStatus = String(initiated.payout?.status || "PENDING").toUpperCase();
+        const paid = kpayStatus === "COMPLETED";
+        const nowIso = new Date().toISOString();
+        return await update({
+            provider: initiated.prediction.provider,
+            provider_country: initiated.prediction.country,
+            kpay_withdrawal_id: initiated.payout?.id || null,
+            kpay_reference: initiated.payout?.reference || null,
+            kpay_status: kpayStatus,
+            payout_currency:
+                initiated.payout?.payoutCurrency ||
+                initiated.payout?.currency ||
+                initiated.payoutCurrency,
+            payout_amount:
+                initiated.payout?.payoutAmount || initiated.payout?.netAmount || null,
+            exchange_rate: initiated.payout?.exchangeRate || initiated.rate,
+            payout_fee_amount: initiated.payout?.feeAmount || null,
+            status: paid ? "paid" : "processing",
+            processed_at: nowIso,
+            paid_at: paid ? nowIso : null,
+            operator_ref_id: initiated.payout?.reference || null,
+        });
+    } catch (payoutError) {
+        console.error("KPay payout error:", payoutError?.message || payoutError);
+        return update({
+            admin_note: sanitizePayoutText(
+                `KPay : ${payoutError?.message || "échec"}. Vérifier chez KPay avant de payer à la main.`,
+                280,
+            ),
+        });
+    }
+}
+
+/** Prévient le créateur, dans l'application et par push, à chaque étape du retrait. */
+async function notifyWithdrawalStatus(row) {
+    if (!row?.creator_id) return;
+    const amount = formatMoneyUsd(row.amount_usd);
+    const messages = {
+        processing: `Votre retrait de ${amount} est en cours de traitement.`,
+        paid: `Votre retrait de ${amount} est payé. Référence de l’opérateur : ${row.operator_ref_id || row.kpay_reference || row.id}.`,
+        rejected: `Votre retrait de ${amount} est refusé. Motif : ${String(row.admin_note || "non précisé").replace(/[.\s]+$/, "")}. Le montant reste dans votre portefeuille.`,
+    };
+    if (!messages[row.status]) return;
+    const notification = await createNotificationRecord({
+        userId: row.creator_id,
+        type: `withdrawal_${row.status}`,
+        message: messages[row.status],
+        link: "/espace-createur",
+        metadata: { withdrawal_id: row.id },
+        dedupeKey: `withdrawal:${row.id}:${row.status}`,
+    });
+    if (notification) await pushService.notifyNow(notification);
+}
+
+async function notifyAdminOfWithdrawal(row, creatorName) {
+    const notification = await createNotificationRecord({
+        userId: SUPER_ADMIN_ID,
+        type: "withdrawal_requested",
+        message: `${String(creatorName || "Un créateur").trim() || "Un créateur"} demande un retrait de ${formatMoneyUsd(row.amount_usd)}.`,
+        link: "/admin?onglet=withdrawals",
+        metadata: { withdrawal_id: row.id },
+        dedupeKey: `withdrawal:${row.id}:requested`,
+    });
+    if (notification) await pushService.notifyNow(notification);
+}
+
 app.post("/api/monetization/withdrawals", async (req, res) => {
     try {
         const authResult = await authenticateRequest(req);
@@ -6496,6 +6179,7 @@ app.post("/api/monetization/withdrawals", async (req, res) => {
         const payoutSettings = overview.payoutSettings;
         if (
             !payoutSettings?.provider ||
+            payoutSettings.provider === "other" ||
             !payoutSettings?.walletNumber ||
             !payoutSettings?.accountName
         ) {
@@ -6505,16 +6189,13 @@ app.post("/api/monetization/withdrawals", async (req, res) => {
         }
         if (payoutSettings.status !== "active") {
             return res.status(400).json({
-                error: "Votre compte Mobile Money est inactif. Reenregistrez-le avant le retrait.",
+                error: "Votre compte Mobile Money est inactif. Réenregistrez-le avant le retrait.",
             });
         }
-        // A withdrawal can never drain the wallet: a $5 reserve remains available.
-        const maxWithdrawal = roundMoney(
-            Math.max(0, overview.wallet.availableBalance - WITHDRAWAL_MIN_USD),
-        );
+        const maxWithdrawal = overview.wallet.maximumWithdrawalUsd;
         if (requestedAmount > maxWithdrawal) {
             return res.status(400).json({
-                error: `Vous devez conserver au moins ${WITHDRAWAL_MIN_USD} USD sur votre compte. Montant maximum retirable : ${formatMoneyUsd(maxWithdrawal)}.`,
+                error: `Vous devez conserver au moins ${WITHDRAWAL_RESERVE_USD} USD sur votre compte. Montant maximum retirable : ${formatMoneyUsd(maxWithdrawal)}.`,
             });
         }
 
@@ -6531,69 +6212,40 @@ app.post("/api/monetization/withdrawals", async (req, res) => {
                 wallet_number: payoutSettings.walletNumber,
                 account_name: payoutSettings.accountName,
                 note,
-                status: "processing",
+                status: "pending",
                 requested_at: new Date().toISOString(),
-                processed_at: new Date().toISOString(),
             })
             .select("*")
             .single();
         if (error) throw error;
 
-        try {
-            const initiated = await initiateAutomaticKPayPayout({
-                withdrawalId: data.id,
-                amountUsd: requestedAmount,
-                phoneNumber: payoutSettings.walletNumber,
-                description: "Retrait XERA1",
-            });
-            const kpayStatus = String(
-                initiated.payout?.status || "PENDING",
-            ).toUpperCase();
-            const terminalPaid = kpayStatus === "COMPLETED";
-            const { data: updated, error: updateError } = await supabase
+        // Deux demandes envoyées en même temps passent toutes deux le contrôle
+        // précédent. On recompte donc avec celle-ci : si le solde ne suffit plus,
+        // elle est annulée.
+        const after = await buildCreatorWalletOverview(authResult.user.id);
+        if (after.wallet.balance < WITHDRAWAL_RESERVE_USD) {
+            const { error: cancelError } = await supabase
                 .from("withdrawal_requests")
-                .update({
-                    provider: initiated.prediction.provider,
-                    provider_country: initiated.prediction.country,
-                    kpay_withdrawal_id: initiated.payout?.id || null,
-                    kpay_reference: initiated.payout?.reference || null,
-                    kpay_status: kpayStatus,
-                    payout_currency:
-                        initiated.payout?.payoutCurrency ||
-                        initiated.payout?.currency ||
-                        initiated.payoutCurrency,
-                    payout_amount:
-                        initiated.payout?.payoutAmount ||
-                        initiated.payout?.netAmount ||
-                        null,
-                    exchange_rate:
-                        initiated.payout?.exchangeRate || initiated.rate,
-                    payout_fee_amount: initiated.payout?.feeAmount || null,
-                    status: terminalPaid ? "paid" : "processing",
-                    paid_at: terminalPaid ? new Date().toISOString() : null,
-                    operator_ref_id: initiated.payout?.reference || null,
-                })
-                .eq("id", data.id)
-                .select("*")
-                .single();
-            if (updateError) throw updateError;
-            return res.json({
-                success: true,
-                withdrawal: extractWithdrawalRequest(updated),
-            });
-        } catch (payoutError) {
-            await supabase
-                .from("withdrawal_requests")
-                .update({
-                    status: "rejected",
-                    admin_note: `KPay: ${String(payoutError.message || "échec").slice(0, 240)}`,
-                    updated_at: new Date().toISOString(),
-                })
+                .update({ status: "canceled", updated_at: new Date().toISOString() })
                 .eq("id", data.id);
-            return res.status(502).json({
-                error: payoutError.message || "Retrait KPay impossible.",
+            if (cancelError) throw cancelError;
+            return res.status(409).json({
+                error: "Une autre demande de retrait vient d'être enregistrée. Vérifiez votre solde avant d'en faire une nouvelle.",
             });
         }
+
+        const withdrawal = areKPayPayoutsEnabled()
+            ? await startKPayWithdrawal(data, payoutSettings)
+            : data;
+        if (withdrawal.status === "pending") {
+            await notifyAdminOfWithdrawal(withdrawal, overview.profile?.name);
+        } else {
+            await notifyWithdrawalStatus(withdrawal);
+        }
+        return res.json({
+            success: true,
+            withdrawal: extractWithdrawalRequest(withdrawal),
+        });
     } catch (error) {
         console.error("Monetization withdrawal request error:", error);
         if (isMissingRelationError(error) || isMissingColumnError(error)) {
@@ -6603,7 +6255,7 @@ app.post("/api/monetization/withdrawals", async (req, res) => {
         }
         return res
             .status(500)
-            .json({ error: "Impossible de creer la demande de retrait." });
+            .json({ error: "Impossible de créer la demande de retrait." });
     }
 });
 
@@ -6624,7 +6276,7 @@ async function sweepKPayPayouts() {
         const status = String(payout?.status || "PENDING").toUpperCase();
         if (!["COMPLETED", "FAILED", "CANCELLED"].includes(status)) continue;
         const paid = status === "COMPLETED";
-        const { error: updateError } = await supabase
+        const { data: settled, error: updateError } = await supabase
             .from("withdrawal_requests")
             .update({
                 status: paid ? "paid" : "rejected",
@@ -6632,11 +6284,16 @@ async function sweepKPayPayouts() {
                 paid_at: paid ? new Date().toISOString() : null,
                 admin_note: paid
                     ? null
-                    : `KPay: ${payout?.failureReason || status}`,
+                    : `L’opérateur n’a pas accepté le versement (${payout?.failureReason || status})`,
                 updated_at: new Date().toISOString(),
             })
-            .eq("id", row.id);
+            .eq("id", row.id)
+            .eq("status", "processing")
+            .select("*")
+            .maybeSingle();
         if (updateError) throw updateError;
+        if (!settled) continue;
+        await notifyWithdrawalStatus(settled);
         updated += 1;
     }
     return { checked: (rows || []).length, updated };
@@ -6644,10 +6301,11 @@ async function sweepKPayPayouts() {
 
 app.get("/api/cron/sweep-kpay-payouts", async (req, res) => {
     const auth = authorizeCronRequest(req);
-    if (auth.error)
-        return res
-            .status(auth.error.status)
-            .json({ error: auth.error.message });
+    if (!auth.ok) {
+        return res.status(auth.status || 401).json({
+            error: auth.message || "Unauthorized cron request.",
+        });
+    }
     try {
         return res.json({ success: true, ...(await sweepKPayPayouts()) });
     } catch (error) {
@@ -6750,30 +6408,28 @@ app.post("/api/admin/withdrawal-requests/status", async (req, res) => {
                 .status(authResult.error.status)
                 .json({ error: authResult.error.message });
         }
-        return res.status(410).json({
-            error: "Le traitement manuel des retraits est désactivé. Le statut payé doit provenir du prestataire de décaissement.",
-        });
 
         const requestId = String(req.body?.request_id || "").trim();
         const status = String(req.body?.status || "")
             .trim()
             .toLowerCase();
-        const operatorRefId = sanitizePayoutText(
-            req.body?.operator_ref_id,
-            120,
-        );
+        const operatorRefId = sanitizePayoutText(req.body?.operator_ref_id, 120);
         const adminNote = sanitizePayoutText(req.body?.note, 280);
-        const allowedStatuses = new Set(["processing", "paid", "rejected"]);
 
-        if (!requestId) {
-            return res
-                .status(400)
-                .json({ error: "Demande de retrait manquante." });
+        if (!isUuidString(requestId)) {
+            return res.status(400).json({ error: "Demande de retrait manquante." });
         }
-        if (!allowedStatuses.has(status)) {
-            return res
-                .status(400)
-                .json({ error: "Statut de retrait invalide." });
+        if (!["processing", "paid", "rejected"].includes(status)) {
+            return res.status(400).json({ error: "Statut de retrait invalide." });
+        }
+        // Ces deux informations sont transmises au créateur.
+        if (status === "paid" && operatorRefId.length < 3) {
+            return res.status(400).json({
+                error: "Indiquez la référence du versement donnée par l’opérateur.",
+            });
+        }
+        if (status === "rejected" && adminNote.length < 3) {
+            return res.status(400).json({ error: "Indiquez le motif du refus." });
         }
 
         const { data: existing, error: existingError } = await supabase
@@ -6783,37 +6439,49 @@ app.post("/api/admin/withdrawal-requests/status", async (req, res) => {
             .maybeSingle();
         if (existingError) throw existingError;
         if (!existing) {
-            return res
-                .status(404)
-                .json({ error: "Demande de retrait introuvable." });
+            return res.status(404).json({ error: "Demande de retrait introuvable." });
         }
-
-        const currentStatus = String(existing.status || "").toLowerCase();
-        if (currentStatus === "paid" || currentStatus === "rejected") {
+        if (!["pending", "processing"].includes(existing.status)) {
             return res.status(409).json({
-                error: "Cette demande a deja ete traitee definitivement.",
+                error: "Cette demande a déjà été traitée définitivement.",
             });
+        }
+        if (existing.kpay_withdrawal_id) {
+            return res.status(409).json({
+                error: "Ce versement est entre les mains de KPay : son résultat arrivera automatiquement.",
+            });
+        }
+        if (status === "paid" && existing.creator_id) {
+            const { wallet } = await buildCreatorWalletOverview(existing.creator_id);
+            if (wallet.balance < 0) {
+                return res.status(409).json({
+                    error: `Le solde de ce créateur ne couvre pas ce retrait (il manque ${formatMoneyUsd(-wallet.balance)}).`,
+                });
+            }
         }
 
         const nowIso = new Date().toISOString();
-        const updatePayload = {
-            status,
-            operator_ref_id: operatorRefId || existing.operator_ref_id || null,
-            admin_note: adminNote || existing.admin_note || null,
-            processed_at: nowIso,
-            updated_at: nowIso,
-        };
-        if (status === "paid") {
-            updatePayload.paid_at = nowIso;
-        }
-
         const { data: updated, error: updateError } = await supabase
             .from("withdrawal_requests")
-            .update(updatePayload)
+            .update({
+                status,
+                operator_ref_id: operatorRefId || existing.operator_ref_id || null,
+                admin_note: adminNote || existing.admin_note || null,
+                processed_at: nowIso,
+                updated_at: nowIso,
+                ...(status === "paid" ? { paid_at: nowIso } : {}),
+            })
             .eq("id", requestId)
+            .in("status", ["pending", "processing"])
             .select("*")
-            .single();
+            .maybeSingle();
         if (updateError) throw updateError;
+        if (!updated) {
+            return res.status(409).json({
+                error: "Cette demande a déjà été traitée définitivement.",
+            });
+        }
+        if (updated.status !== existing.status) await notifyWithdrawalStatus(updated);
 
         return res.json({
             success: true,
@@ -6827,7 +6495,7 @@ app.post("/api/admin/withdrawal-requests/status", async (req, res) => {
                 .json({ error: getWalletSchemaErrorMessage() });
         }
         return res.status(500).json({
-            error: "Impossible de mettre a jour cette demande de retrait.",
+            error: "Impossible de mettre à jour cette demande de retrait.",
         });
     }
 });
@@ -6888,7 +6556,7 @@ app.post("/api/reminders/email/preferences", async (req, res) => {
         if (error) {
             if (isMissingColumnError(error)) {
                 return res.status(503).json({
-                    error: "Colonnes de rappel email manquantes. Executez sql/email-reminders.sql.",
+                    error: "Les rappels par e-mail ne sont pas encore disponibles : la base doit être mise à jour.",
                 });
             }
             throw error;
@@ -6954,6 +6622,13 @@ app.all(["/api/cron/daily", "/api/cron/master"], async (req, res) => {
         }
     }
 
+    // Traces des push déjà envoyés
+    try {
+        results.pushDeliveriesRetention = await pushService.purgeOldDeliveries();
+    } catch (err) {
+        results.pushDeliveriesRetention = err?.message || "error";
+    }
+
     // 1. Reminders
     try {
         await sendScheduledReturnReminders();
@@ -6977,14 +6652,21 @@ app.all(["/api/cron/daily", "/api/cron/master"], async (req, res) => {
         results.kpayPayouts = err?.message || "error";
     }
 
-    // 4. Evaluate Tech Badges
+    // 4. Comptes supprimés : fichiers restant à effacer
+    try {
+        results.accountDeletions = await accountDeletion.resumeDeletions();
+    } catch (err) {
+        results.accountDeletions = err?.message || "error";
+    }
+
+    // 5. Evaluate Tech Badges
     try {
         results.techBadges = await evaluateTechBadges();
     } catch (err) {
         results.techBadges = err?.message || "error";
     }
 
-    // 5. Fata Worker
+    // 6. Fata Worker
     try {
         const {
             processActivityLog,
@@ -7658,6 +7340,8 @@ app.get("/api/health", (_req, res) => {
             : "disabled",
         emailReminderFrom: REMINDER_EMAIL_FROM || null,
         emailRemindersIssue: getEmailDeliveryIssue(),
+        webPush: pushService.isWebReady(),
+        nativePush: pushService.isNativeReady(),
         subscriptionSweepMs: SUBSCRIPTION_SWEEP_MS,
     });
 });
@@ -8310,59 +7994,6 @@ app.get("/api/app/subscriptions/me", async (req, res) => {
     }
 });
 
-// Enregistrer / mettre à jour un abonnement Web Push (navigateur)
-app.post("/api/push/subscribe", async (req, res) => {
-    try {
-        const {
-            userId,
-            subscription,
-            timezone,
-            reminderEnabled = true,
-        } = req.body;
-        if (!userId || !subscription || !subscription.endpoint) {
-            return res
-                .status(400)
-                .json({ error: "Invalid subscription payload" });
-        }
-
-        const safeTimezone = sanitizeTimeZone(timezone);
-        const basePayload = {
-            user_id: userId,
-            endpoint: subscription.endpoint,
-            keys: subscription.keys || null,
-        };
-        const extendedPayload = {
-            ...basePayload,
-            reminder_timezone: safeTimezone,
-            reminder_enabled: reminderEnabled !== false,
-        };
-
-        let { error } = await supabase
-            .from("push_subscriptions")
-            .upsert(extendedPayload, { onConflict: "endpoint" });
-
-        // Compatibilité: si la migration reminder n'est pas encore appliquée, retomber sur le schéma minimal.
-        if (error && isMissingColumnError(error)) {
-            ({ error } = await supabase
-                .from("push_subscriptions")
-                .upsert(basePayload, { onConflict: "endpoint" }));
-        }
-
-        if (error) throw error;
-        res.json({ ok: true, timezone: safeTimezone });
-    } catch (err) {
-        console.error("push subscribe error", err);
-        if (["42P01", "42703", "PGRST204", "PGRST205"].includes(err?.code)) {
-            return res.json({
-                ok: true,
-                skipped: true,
-                reason: "push_schema_missing",
-            });
-        }
-        res.status(400).json({ error: err.message });
-    }
-});
-
 // Obtenir le compteur de badge (notifications non lues) pour l'utilisateur authentifié
 app.get("/api/notifications/badge", async (req, res) => {
     try {
@@ -8435,45 +8066,6 @@ app.post("/api/notifications/badge-reset", async (req, res) => {
             });
         }
         return res.status(500).json({ error: err.message || "failed" });
-    }
-});
-
-// Create notification via server (use server key to bypass RLS if necessary)
-app.post("/api/notifications/create", async (req, res) => {
-    try {
-        const { user_id, type, message, link, actor_id, metadata } =
-            req.body || {};
-        if (!user_id || !type || !message) {
-            return res
-                .status(400)
-                .json({ success: false, error: "Missing parameters" });
-        }
-        if (String(type).toLowerCase() === "mention") {
-            return res.status(403).json({
-                success: false,
-                error: "Les mentions doivent provenir d’une publication enregistrée.",
-            });
-        }
-
-        const created = await createNotificationRecord({
-            userId: user_id,
-            type,
-            message,
-            link,
-            actorId: actor_id,
-            metadata,
-        });
-
-        if (!created) {
-            return res
-                .status(500)
-                .json({ success: false, error: "Insert failed" });
-        }
-
-        return res.json({ success: true, data: created });
-    } catch (err) {
-        console.warn("/api/notifications/create error:", err);
-        return res.status(500).json({ success: false, error: String(err) });
     }
 });
 
@@ -10027,7 +9619,7 @@ app.post("/api/admin/partners", async (req, res) => {
                 ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code)
             ) {
                 return res.status(503).json({
-                    error: "Le schéma Partenaires est incomplet. Exécutez sql/20260907_partner_commissions_complete.sql dans Supabase, puis rechargez.",
+                    error: "Les données Partenaires sont incomplètes : la base doit être mise à jour (supabase/migrations), puis rechargez.",
                     diagnostic: {
                         code: error.code,
                         details: error.details || null,
@@ -10092,7 +9684,7 @@ app.post("/api/admin/partners", async (req, res) => {
             ].includes(error?.code)
         ) {
             return res.status(503).json({
-                error: "Le schéma Partenaires Supabase est incomplet ou incompatible. Exécutez sql/20260907_partner_commissions_complete.sql, puis réessayez.",
+                error: "Les données Partenaires sont incomplètes : la base doit être mise à jour (supabase/migrations), puis réessayez.",
                 diagnostic: {
                     code: error.code,
                     details: error.details || null,
@@ -10273,6 +9865,11 @@ app.patch("/api/admin/partners/:id", async (req, res) => {
             error: error?.message || "Mise à jour impossible.",
         });
     }
+});
+
+// Toute autre adresse sous /api : une réponse lisible par l'application.
+app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Cette adresse n’existe pas." });
 });
 
 if (isDirectRun && SUBSCRIPTION_SWEEP_MS > 0) {

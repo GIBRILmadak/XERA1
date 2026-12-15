@@ -1,4 +1,6 @@
 const express = require("express");
+const { readDeviceSettings } = require("./push-api");
+const { isMissingSchema } = require("./push-service");
 
 const TOKEN_MAX_LENGTH = 4096;
 
@@ -43,14 +45,12 @@ function createNativePushRouter({ supabase }) {
         }
 
         try {
-            const { error } = await supabase.from("device_push_tokens").upsert(
-                {
-                    token,
-                    user_id: req.authenticatedUser.id,
-                    platform,
-                },
-                { onConflict: "token" },
-            );
+            const row = { token, user_id: req.authenticatedUser.id, platform };
+            const save = (values) =>
+                supabase.from("device_push_tokens").upsert(values, { onConflict: "token" });
+            let { error } = await save({ ...row, ...readDeviceSettings(req.body) });
+            // Langue et aperçu arrivent avec la migration 20261214200100.
+            if (error && isMissingSchema(error)) ({ error } = await save(row));
             if (error) throw error;
             res.set("Cache-Control", "no-store").json({ ok: true });
         } catch (error) {

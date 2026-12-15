@@ -8,6 +8,24 @@ export function isPlanActive(user) {
   return Math.max(end, Number.isFinite(grace) ? grace : 0) > Date.now();
 }
 
+const GIFT_STATUSES = new Set(['', 'active', 'gifted', 'offered', 'granted', 'admin_granted', 'complimentary']);
+
+/**
+ * Un créateur peut-il recevoir des soutiens ?
+ * Même règle que canUserReceiveSupport (server/monetization-server.js).
+ */
+export function canReceiveSupport(user) {
+  if (!user) return false;
+  const plan = String(user.plan || '').trim().toLowerCase();
+  const activePlan = ['medium', 'pro', 'elite'].includes(plan) && isPlanActive(user);
+  const giftedIndefinite =
+    ['medium', 'pro'].includes(plan) && !user.plan_ends_at && GIFT_STATUSES.has(String(user.plan_status || '').trim().toLowerCase());
+  if (!activePlan && !giftedIndefinite) return false;
+  if (['medium', 'pro'].includes(plan)) return true;
+  const monetized = user.is_monetized === true || String(user.is_monetized || '').toLowerCase() === 'true';
+  return monetized || (Number.parseInt(user.followers_count ?? 0, 10) || 0) >= 1000;
+}
+
 export function canUseProfileGifs(user) {
   if (!['medium', 'pro', 'elite'].includes(String(user?.plan || '').trim().toLowerCase())) return false;
   return isPlanActive(user);

@@ -12,6 +12,7 @@ import { playMobileFeedback, playMobileNotificationFeedback } from '../services/
 import { createDmCallSession } from '../services/dmCalls';
 import { displayName, timeAgo } from '../lib/format';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
+import { clearShownNotifications } from '../services/webPush';
 import {
   DM_ACCEPT,
   DM_EDIT_WINDOW_MS,
@@ -403,6 +404,7 @@ export function Conversation() {
       .then((rows) => alive && setReactions(rows))
       .catch(() => {});
     markRead(id).then(announceUnreadCountsChanged).catch(() => {});
+    clearShownNotifications(`dm:${id}`);
     const unsub = subscribeMessages(id, {
       onInsert: (row) => {
         upsert(row);

@@ -311,6 +311,9 @@
 .theme-preference-copy {
   display: block;
   margin: -4px 0 12px;
+  padding: 0 12px;
+  color: var(--text-2);
+  font-size: 13.5px;
 }
 
 .theme-preference {

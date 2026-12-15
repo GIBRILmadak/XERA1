@@ -16,16 +16,15 @@ module.exports = async (req, res) => {
     // Pages statiques
     const staticPages = [
         "",
-        "/login",
-        "/analytics",
-        "/subscription-plans",
+        "/explorer",
+        "/talents",
+        "/abonnements",
+        "/fata",
         "/credits",
-        "/verification",
         "/cgu",
+        "/politique-utilisation",
         "/privacy",
-        "/premium-plans",
-        "/create-stream",
-        "/creator-dashboard",
+        "/docs/api/partenaires",
     ];
 
     let xml = `<?xml version="1.0" encoding="UTF-8"?>

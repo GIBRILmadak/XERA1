@@ -1,7 +1,6 @@
 /**
- * Paiements (soutiens, abonnements, Elite, crédits) : réutilise tel quel le module Mobile Money
- * de l'ancienne interface (js/mobile-money-modal.js → window.XeraMobileMoney),
- * pour ne rien changer au parcours de paiement ni aux appels /api/payments/*.
+ * Paiements (soutiens, abonnements, Elite, crédits) : ouvre le module Mobile Money
+ * (vendor/mobile-money-modal.js → window.XeraMobileMoney), qui appelle /api/payments/*.
  */
 import { API_BASE, getAccessToken } from './api';
 
@@ -12,7 +11,6 @@ function loadModule() {
   if (loading) return loading;
   // Le module appelle l'API en relatif : dans l'APK, on lui donne l'adresse du serveur.
   window.XERA_API_BASE = API_BASE;
-  // Module de paiement intégré au bundle de l'appli (plus de fichier de l'ancien site).
   loading = import('../vendor/mobile-money-modal.js').catch(() => {
     loading = null;
     throw new Error('Module de paiement indisponible. Vérifiez votre connexion.');

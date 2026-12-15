@@ -1,16 +1,11 @@
 /**
- * Système de badges XERA1 — reprise fidèle de l'ancienne interface
- * (js/app-supabase.js : renderVerificationBadgeById, renderFataBadgeById,
- * renderAmbassadorBadgeById, renderProfileRoleBadgeByUser, getContributorBadgeHtml ;
- * js/monetization.js : renderPlanBadge, canReceiveSupport).
- * Les règles ne doivent pas changer avec la refonte : toute évolution se fait ici
- * ET dans l'ancienne interface tant que les deux coexistent.
+ * Système de badges XERA1.
  */
 import { supabase } from './supabase';
 import { DEMO } from './demo';
 import { isPlanActive } from '../lib/planEntitlements';
 
-export { canUseProfileGifs, isPlanActive } from '../lib/planEntitlements';
+export { canReceiveSupport, canUseProfileGifs, isPlanActive } from '../lib/planEntitlements';
 
 export const SUPER_ADMIN_ID = 'b0f9f893-1706-4721-899c-d26ad79afc86';
 const ASSET_VERSION = '2';
@@ -62,28 +57,12 @@ export function loadBadgeSets() {
 // ---------------------------------------------------------------- Plans
 
 const PLAN_NAMES = { standard: 'Standard', medium: 'Medium', pro: 'Pro' };
-const GIFT_STATUSES = new Set(['', 'active', 'gifted', 'offered', 'granted', 'admin_granted', 'complimentary']);
 
 /** Badge de plan affiché sur le profil (renderPlanBadge) : rien pour free. */
 export function planBadge(user) {
   const plan = String(user?.plan || '').trim().toLowerCase();
   if (!plan || plan === 'free') return null;
   return { name: PLAN_NAMES[plan] || 'Standard', tone: plan, monetized: user?.is_monetized === true };
-}
-
-/** Un créateur peut-il recevoir des soutiens ? (canReceiveSupport) */
-export function canReceiveSupport(user) {
-  if (!user) return false;
-  const plan = String(user.plan || '').trim().toLowerCase();
-  const activePlan = ['medium', 'pro', 'elite'].includes(plan) && isPlanActive(user);
-  const giftedIndefinite =
-    ['medium', 'pro'].includes(plan) && !user.plan_ends_at && GIFT_STATUSES.has(String(user.plan_status || '').trim().toLowerCase());
-  if (!activePlan && !giftedIndefinite) return false;
-  const giftedPro = plan === 'pro' && String(user.plan_status || '').toLowerCase() === 'active' && !user.plan_ends_at;
-  if (giftedPro) return true;
-  if (['medium', 'pro'].includes(plan)) return true;
-  const monetized = user.is_monetized === true || String(user.is_monetized || '').toLowerCase() === 'true';
-  return monetized || (Number.parseInt(user.followers_count ?? 0, 10) || 0) >= 1000;
 }
 
 // ---------------------------------------------------------------- Badge de vérification

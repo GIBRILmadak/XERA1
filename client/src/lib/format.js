@@ -1,4 +1,4 @@
-const rtf = new Intl.RelativeTimeFormat('fr', { numeric: 'auto', style: 'short' });
+const rtf = new Intl.RelativeTimeFormat('fr-FR', { numeric: 'auto', style: 'short' });
 
 export function timeAgo(value) {
   const t = Date.parse(value || '');

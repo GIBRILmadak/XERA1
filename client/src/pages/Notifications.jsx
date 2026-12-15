@@ -6,7 +6,11 @@ import { Avatar, Button, EmptyState, Skeleton } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { displayName, timeAgo } from '../lib/format';
+import { lang } from '../lib/i18n';
+import { notificationMessage, notificationTarget } from '../lib/notificationText.mjs';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
+import { usePush } from '../hooks/usePush';
+import { clearShownNotifications } from '../services/webPush';
 import { fetchFollowing, fetchNotifications, markAllNotificationsRead, setFollow } from '../services/data';
 
 /** Petite pastille en bas de la photo : icône + couleur du type (comme sur les autres réseaux). */
@@ -28,27 +32,10 @@ const TYPE = {
 };
 const typeOf = (n) => TYPE[n.type] || { icon: 'notifications', tone: 'violet' };
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-/** Lien interne de la notification (y compris les anciens formats de l'ancienne interface). */
-function target(n) {
-  const link = String(n.link || '');
-  const id = link.match(UUID)?.[0];
-  if (/^\/?(stream|live)\b|stream\.html/.test(link) && id) return `/live/${id}`;
-  if (/^\/?profile\b|profile\.html/.test(link) && id) return `/u/${id}`;
-  if (/content=|\/share\//.test(link) && id) return `/share/${id}`;
-  if (link.startsWith('/')) return link;
-  const legacyPage = link.match(/^(?:https?:\/\/[^/]+)?\/?([a-z-]+)\.html(\?.*)?$/i);
-  if (legacyPage) return `/${legacyPage[1] === 'index' ? '' : legacyPage[1]}${legacyPage[2] || ''}`;
-  if (n.type === 'fata') return '/fata';
-  if (n.actor?.id) return `/u/${n.actor.id}`;
-  return null;
-}
-
 /** Met le nom de l'auteur en gras dans le message (« Amani a commencé à vous suivre »). */
 function Message({ n }) {
-  const text = n.message || n.title || 'Nouvelle activité';
   const name = n.actor ? displayName(n.actor) : null;
+  const text = notificationMessage({ ...n, actorName: name }, lang);
   const raw = String(n.actor?.name || '').trim();
   const who = [name, raw].find((v) => v && text.startsWith(v));
   if (!who) return <span>{text}</span>;
@@ -67,6 +54,46 @@ function bucket(date) {
   if (d >= start.getTime()) return 'Aujourd’hui';
   if (d >= start.getTime() - 6 * 864e5) return 'Cette semaine';
   return 'Plus tôt';
+}
+
+const PROMPT_KEY = 'xera1-push-prompt-closed';
+
+/** Propose une fois les notifications push, sans jamais ouvrir la demande du navigateur d'office. */
+function PushPrompt({ userId }) {
+  const push = usePush(userId);
+  const [closed, setClosed] = useState(() => {
+    try {
+      return localStorage.getItem(PROMPT_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  if (closed || push.enabled || push.blocked || push.support === 'unsupported') return null;
+  const close = () => {
+    setClosed(true);
+    try {
+      localStorage.setItem(PROMPT_KEY, '1');
+    } catch {
+      /* fermé jusqu'au prochain passage */
+    }
+  };
+  return (
+    <section className="card push-prompt">
+      <span className="lead-icon"><Icon name="notifications_active" /></span>
+      <div className="grow">
+        <strong>Soyez prévenu quand XERA1 est fermé</strong>
+        <p className="sub">
+          {push.support === 'install'
+            ? 'Sur iPhone et iPad, ajoutez d’abord XERA1 à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ».'
+            : 'Nouveaux messages, abonnés, encouragements et soutiens, directement sur cet appareil.'}
+        </p>
+        <div className="row">
+          {push.support === 'ok' && <Button size="sm" loading={push.busy} onClick={push.toggle}>Activer</Button>}
+          <Button size="sm" variant="ghost" onClick={close}>Plus tard</Button>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export default function Notifications() {
@@ -91,6 +118,7 @@ export default function Notifications() {
         }
       })
       .catch(() => alive && setItems([]));
+    clearShownNotifications('n:');
     fetchFollowing(user.id)
       .then((ids) => alive && setFollowing(new Set(ids)))
       .catch(() => {});
@@ -146,6 +174,7 @@ export default function Notifications() {
         }
       />
       <main className="main">
+        <PushPrompt userId={user.id} />
         <div className="chip-row" role="tablist" aria-label="Filtrer les notifications" style={{ marginBottom: 12 }}>
           {[
             ['all', 'Toutes'],
@@ -172,7 +201,7 @@ export default function Notifications() {
               <h2 className="notif-group-title">{label}</h2>
               <div className="list card notif-list">
                 {list.map((n) => {
-                  const to = target(n);
+                  const to = notificationTarget(n);
                   const t = typeOf(n);
                   const canFollowBack = n.type === 'follow' && n.actor && !following.has(n.actor.id) && n.actor.id !== user.id;
                   const inner = (
