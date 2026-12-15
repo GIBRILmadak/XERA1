@@ -116,8 +116,8 @@ homeHandler(fakeReq, fakeRes).then(() => {
     console.log("✓ Home route (api/home.js) validated");
 
     // 10. Test API Profile handler
-    const profileHandler = require("../api/profile");
-    const fakeProfileReq = { query: { user: "test-user" }, url: "/profile?user=test-user" };
+    const profileHandler = require("../api/page").createHandler({ db: { from() { throw new Error("hors connexion"); } } });
+    const fakeProfileReq = { query: { kind: "profile", user: "3f1c9c1e-0d6b-4c58-9a39-1c1f0f3a5b11" } };
     let profileResponseBody = "";
     const fakeProfileRes = {
         setHeader: () => {},
@@ -134,7 +134,7 @@ homeHandler(fakeReq, fakeRes).then(() => {
         assert(profileResponseBody.includes("<title>"), "Profile response must contain <title>");
         assert(profileResponseBody.includes('rel="canonical"'), "Profile response must contain canonical link");
         assert(profileResponseBody.includes("XERA1"), "Profile response must contain XERA1");
-        console.log("✓ Profile route (api/profile.js) validated");
+        console.log("✓ Profile route (api/page.js) validated");
 
         // 11. Test API Sitemap handler
         const sitemapHandler = require("../api/sitemap");

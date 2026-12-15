@@ -78,6 +78,10 @@ npm run i18n:check   # liste les textes sans traduction
 
 Le navigateur utilise Web Push (`client/public/sw.js`, `client/src/services/webPush.js`) et l’application mobile utilise Firebase (`client/src/services/nativePush.js`). `server/push-service.js` envoie les deux. Les textes sont dans `client/src/lib/notificationText.mjs`. Configuration : voir `server/README.md`.
 
+## Aperçu des liens partagés
+
+Un lien de profil, de publication, de projet, de page pro ou de live collé dans WhatsApp ou LinkedIn montre son image. `api/page.js` ajoute les balises au HTML de l’application, `server/link-preview.js` choisit le titre, le texte et l’image. Les images sont converties en JPEG par Vercel (`images` dans `vercel.json`), car ces réseaux lisent mal le WebP. Si l’adresse du stockage change, modifiez aussi `remotePatterns`.
+
 ## Lancer le client en local
 
 Prérequis : Node.js 22 et npm.

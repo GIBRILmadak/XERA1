@@ -180,6 +180,7 @@ export async function createPagePost(page, userId, post) {
         ? { sub_type: 'event', event_date: post.eventDate || null, location: post.location || null }
         : { sub_type: 'news' }),
       ...(post.c2pa ? { c2pa: post.c2pa } : {}),
+      ...(post.poster_url ? { poster_url: post.poster_url } : {}),
       ...(post.mentions?.length ? { mentions: post.mentions } : {}),
     },
   };

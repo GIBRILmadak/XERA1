@@ -65,9 +65,10 @@ export default function CreateProof() {
         mentions,
         media_url: media?.url,
         media_type: media?.type,
-        metadata: media?.c2pa
-          ? { c2pa: media.c2pa, is_ai: media.c2pa.isAI }
-          : {},
+        metadata: {
+          ...(media?.c2pa ? { c2pa: media.c2pa, is_ai: media.c2pa.isAI } : {}),
+          ...(media?.posterUrl ? { poster_url: media.posterUrl } : {}),
+        },
       });
       // La tâche d'envoi Fata est créée par la base dans la même transaction ;
       // on demande seulement une livraison immédiate (la file réessaie sinon).

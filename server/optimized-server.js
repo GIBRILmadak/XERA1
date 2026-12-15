@@ -23,7 +23,7 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
 
 const api = require("./monetization-server");
 const { reactShellPath } = require("./react-shell");
-const { redirects } = require("../vercel.json");
+const { redirects, rewrites } = require("../vercel.json");
 
 const PORT = Number(process.env.PORT) || 5050;
 const REACT_BUILD = path.join(__dirname, "..", "client", "dist");
@@ -46,7 +46,19 @@ for (const { source, destination } of redirects) {
 
 // Pages dont les balises sont préparées pour les moteurs de recherche.
 app.get("/", require("../api/home"));
-app.get(/^\/profile(\/|$)/, require("../api/profile"));
+
+// Pages partagées (profil, publication, projet…), avec les mêmes règles que Vercel.
+const sharedPage = require("../api/page");
+for (const { source, destination } of rewrites) {
+    if (!destination.startsWith("/api/page?")) continue;
+    const query = Object.fromEntries(new URLSearchParams(destination.split("?")[1]));
+    app.get(source, (req, res) => {
+        for (const [key, value] of Object.entries(query)) {
+            req.query[key] = value.startsWith(":") ? req.params[value.slice(1)] : value;
+        }
+        return sharedPage(req, res);
+    });
+}
 
 app.use(
     express.static(REACT_BUILD, {

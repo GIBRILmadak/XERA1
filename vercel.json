@@ -8,9 +8,30 @@
         "api/home.js": {
             "includeFiles": "client/dist/app.html"
         },
-        "api/profile.js": {
+        "api/page.js": {
             "includeFiles": "client/dist/app.html"
         }
+    },
+    "images": {
+        "sizes": [
+            640,
+            1200
+        ],
+        "qualities": [
+            75
+        ],
+        "minimumCacheTTL": 2678400,
+        "remotePatterns": [
+            {
+                "protocol": "https",
+                "hostname": "ssbuagqwjptyhavinkxg.supabase.co",
+                "pathname": "^/storage/v1/object/public/.*$"
+            },
+            {
+                "protocol": "https",
+                "hostname": "media.broadside2037.com"
+            }
+        ]
     },
     "buildCommand": "npm --prefix client ci --no-audit --no-fund && npm --prefix client run build && mv client/dist/index.html client/dist/app.html",
     "outputDirectory": "client/dist",
@@ -29,11 +50,51 @@
         },
         {
             "source": "/profile",
-            "destination": "/api/profile"
+            "destination": "/api/page?kind=profile"
         },
         {
-            "source": "/profile/:path*",
-            "destination": "/api/profile"
+            "source": "/profile/:id",
+            "destination": "/api/page?kind=profile&id=:id"
+        },
+        {
+            "source": "/u/:id",
+            "destination": "/api/page?kind=profile&id=:id"
+        },
+        {
+            "source": "/share/profile/:id",
+            "destination": "/api/page?kind=profile&id=:id"
+        },
+        {
+            "source": "/share/content/:id",
+            "destination": "/api/page?kind=post&id=:id"
+        },
+        {
+            "source": "/share/:id",
+            "destination": "/api/page?kind=post&id=:id"
+        },
+        {
+            "source": "/arc/:id",
+            "destination": "/api/page?kind=arc&id=:id"
+        },
+        {
+            "source": "/page/:slug",
+            "destination": "/api/page?kind=page&id=:slug"
+        },
+        {
+            "source": "/pagepro",
+            "destination": "/api/page?kind=page"
+        },
+        {
+            "source": "/pagepro/:slug",
+            "destination": "/api/page?kind=page&id=:slug"
+        },
+        {
+            "source": "/live/:id",
+            "destination": "/api/page?kind=live&id=:id"
+        },
+        {
+            "source": "/stream",
+            "destination": "/api/page?kind=live"
         },
         {
             "source": "/((?!api/|assets/|animations/|icons/|medias/|avatars/|.*\\.(?:js|css|json|txt|xml|png|jpg|svg|ico|webp|mp4|map|md|sql|html)$).*)",

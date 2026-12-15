@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 /*
- * Page HTML de l'application React, dans laquelle api/home.js et api/profile.js
+ * Page HTML de l'application React, dans laquelle api/home.js et api/page.js
  * placent leurs balises pour les moteurs de recherche.
  * Sur Vercel elle s'appelle app.html : un index.html publié répondrait à « / »
  * avant api/home.js.

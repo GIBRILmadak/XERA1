@@ -110,7 +110,7 @@ function PostSheet({ open, onClose, page, onCreated }) {
     if (findHashtags(f.title).length) return toast('error', 'Placez les hashtags dans le texte, pas dans le titre.');
     setBusy(true);
     try {
-      const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, mentions, media_url: f.media?.url, c2pa: f.media?.c2pa || null, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
+      const post = await createPagePost(page, user.id, { kind, title: f.title, description: f.description, mentions, media_url: f.media?.url, poster_url: f.media?.posterUrl, c2pa: f.media?.c2pa || null, eventDate: f.date ? `${f.date}T${f.time || '00:00'}` : null, location: f.location });
       onCreated(post);
       toast('success', kind === 'event' ? 'Événement publié' : 'Actualité publiée');
       setF({ title: '', description: '', media: null, date: '', time: '', location: '' });

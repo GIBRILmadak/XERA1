@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -376,6 +376,16 @@ function NativeBackButton() {
   return null;
 }
 
+/** La page arrive avec le titre du profil ou de la publication du lien ouvert : on le retire en changeant d'écran. */
+function PageTitle() {
+  const { pathname } = useLocation();
+  const navigation = useNavigationType();
+  useEffect(() => {
+    if (navigation === 'PUSH') document.title = 'XERA1 | Tracez votre progression';
+  }, [pathname, navigation]);
+  return null;
+}
+
 /** Affiche le statut après redirection depuis la page carte sécurisée MaishaPay. */
 function PaymentReturnWatcher() {
   const location = useLocation();
@@ -445,6 +455,7 @@ export default function App() {
           <HorizontalWheelScroll />
           <NativeBackButton />
           <NativeAuthReturn />
+          <PageTitle />
           <PaymentReturnWatcher />
           <NetworkNotice />
           <Suspense

@@ -109,6 +109,32 @@ function videoMeta(file) {
   });
 }
 
+/** Image tirée d'une vidéo, pour l'aperçu dans le fil et les liens partagés. Renvoie null si c'est impossible. */
+export async function videoPoster(file) {
+  let video;
+  try {
+    const meta = await videoMeta(file);
+    video = meta.v;
+    const ready = new Promise((resolve, reject) => {
+      video.onseeked = resolve;
+      setTimeout(() => reject(new Error('timeout')), 6000);
+    });
+    // Juste après le début : la toute première image est souvent noire.
+    video.currentTime = Number.isFinite(meta.duration) ? Math.min(1, meta.duration / 2) : 1;
+    await ready;
+    const scale = Math.min(1, 1280 / Math.max(meta.width, meta.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(meta.width * scale);
+    canvas.height = Math.round(meta.height * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    return await toBlob(canvas, 'image/jpeg', 0.8);
+  } catch {
+    return null;
+  } finally {
+    if (video) URL.revokeObjectURL(video.src);
+  }
+}
+
 function pickRecorderType() {
   if (!('MediaRecorder' in window)) return null;
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];

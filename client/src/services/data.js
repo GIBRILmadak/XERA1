@@ -4,7 +4,7 @@
  */
 import { supabase } from './supabase';
 import { apiFetch } from './api';
-import { prepareUpload } from '../lib/compress';
+import { prepareUpload, videoPoster } from '../lib/compress';
 import { extractHashtags, findHashtags } from '../lib/hashtags';
 import { USER_BADGE_COLUMNS } from './badges';
 import { recordInteraction } from './feedAlgo';
@@ -550,7 +550,16 @@ export async function uploadMedia(userId, rawFile, folder = 'content', { onProgr
     throw new Error(msg || "Échec de l'envoi du fichier.");
   }
   const { data } = supabase.storage.from('media').getPublicUrl(path);
-  return { url: data.publicUrl, type: kind, size: file.size };
+  return { url: data.publicUrl, type: kind, size: file.size, posterUrl: isVideo ? await uploadPoster(path, file) : null };
+}
+
+/** La publication reste possible sans cette image : un échec est ignoré. */
+async function uploadPoster(videoPath, file) {
+  const poster = await videoPoster(file);
+  if (!poster) return null;
+  const path = videoPath.replace(/\.[^.]+$/, '-apercu.jpg');
+  const { error } = await supabase.storage.from('media').upload(path, poster, { cacheControl: '31536000', contentType: 'image/jpeg', upsert: false });
+  return error ? null : supabase.storage.from('media').getPublicUrl(path).data.publicUrl;
 }
 
 // ---------------------------------------------------------------- Profils

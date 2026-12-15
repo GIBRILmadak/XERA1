@@ -54,7 +54,7 @@ module.exports = async (req, res) => {
                     : new Date().toISOString().split("T")[0];
                 xml += `
   <url>
-    <loc>${baseUrl}/profile?user=${user.id}</loc>
+    <loc>${baseUrl}/u/${user.id}</loc>
     <lastmod>${lastMod}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
@@ -76,7 +76,7 @@ module.exports = async (req, res) => {
                     : new Date().toISOString().split("T")[0];
                 xml += `
   <url>
-    <loc>${baseUrl}/profile?user=${arc.user_id}&amp;arc=${arc.id}</loc>
+    <loc>${baseUrl}/arc/${arc.id}</loc>
     <lastmod>${lastMod}</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
