@@ -13,6 +13,7 @@ import { createDmCallSession } from '../services/dmCalls';
 import { displayName, timeAgo } from '../lib/format';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
 import { clearShownNotifications } from '../services/webPush';
+import { isGiphyMediaUrl } from '../services/giphy';
 import {
   DM_ACCEPT,
   DM_EDIT_WINDOW_MS,
@@ -208,10 +209,7 @@ function PrivateMedia({ message, onOpen }) {
 
 function RichMessageBody({ message, onOpen }) {
   const metadata = message.metadata || {};
-  const mediaUrl = typeof metadata.url === 'string'
-    && /^https:\/\/(?:media\d*|i)\.giphy\.com\/media\/[A-Za-z0-9_-]+\/.+\.(?:gif|webp|png)(?:\?.*)?$/i.test(metadata.url)
-    ? metadata.url
-    : null;
+  const mediaUrl = isGiphyMediaUrl(metadata.url) ? metadata.url : null;
   const latitude = Number(metadata.latitude);
   const longitude = Number(metadata.longitude);
   const validLocation = message.message_kind === 'location'
@@ -990,15 +988,27 @@ export function Conversation() {
                   </div>
                 )}
                 {!editing && (
-                  <div className="dm-composer-tools" aria-label="Ajouter au message">
-                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('emoji')} disabled={recording || voiceProcessing} aria-label="Insérer un émoji"><span>😊</span></button>
-                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('gif')} disabled={recording || voiceProcessing} aria-label="Envoyer un GIF GIPHY"><strong>GIF</strong></button>
-                    <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('sticker')} disabled={recording || voiceProcessing} aria-label="Envoyer un sticker"><Icon name="auto_awesome" /></button>
-                    <button type="button" className="dm-composer-tool" onClick={shareLocation} disabled={locating || sending || recording || voiceProcessing} aria-label="Partager ma position"><Icon name={locating ? 'progress_activity' : 'location_on'} /></button>
-                    <button type="button" className={`dm-composer-tool${recording ? ' is-recording' : ''}`} onClick={toggleVoiceRecording} disabled={sending || Boolean(file) || voiceProcessing} aria-label={recording ? 'Arrêter l’enregistrement' : 'Enregistrer un message vocal'}><Icon name={recording ? 'stop' : 'mic'} /></button>
-                    {recording && <span className="dm-recording-status" role="status">● {Math.floor(recordElapsed / 60)}:{String(recordElapsed % 60).padStart(2, '0')} / 3:00</span>}
-                    {voiceProcessing && <span className="dm-recording-status" role="status">Préparation du vocal…</span>}
-                    {recording && <button type="button" className="dm-recording-cancel" onClick={cancelVoiceRecording}>Annuler</button>}
+                  <div className={`dm-composer-tools${recording ? ' is-recording' : ''}${voiceProcessing ? ' is-processing' : ''}`} aria-label="Ajouter au message">
+                    {recording ? (
+                      <>
+                        <button type="button" className="dm-recording-stop" onClick={toggleVoiceRecording} aria-label="Arrêter l’enregistrement vocal" title="Arrêter l’enregistrement">
+                          <span className="dm-recording-stop__glyph" aria-hidden="true" />
+                        </button>
+                        <span className="dm-recording-label">Enregistrement vocal</span>
+                        <span className="dm-recording-status" role="status"><i aria-hidden="true" />{Math.floor(recordElapsed / 60)}:{String(recordElapsed % 60).padStart(2, '0')} / 3:00</span>
+                        <button type="button" className="dm-recording-cancel" onClick={cancelVoiceRecording}>Annuler</button>
+                      </>
+                    ) : voiceProcessing ? (
+                      <span className="dm-recording-status is-processing" role="status"><span className="spinner" />Préparation du vocal…</span>
+                    ) : (
+                      <>
+                        <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('emoji')} aria-label="Insérer un émoji"><span>😊</span></button>
+                        <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('gif')} aria-label="Envoyer un GIF GIPHY"><strong>GIF</strong></button>
+                        <button type="button" className="dm-composer-tool" onClick={() => setPickerMode('sticker')} aria-label="Envoyer un sticker"><Icon name="auto_awesome" /></button>
+                        <button type="button" className="dm-composer-tool" onClick={shareLocation} disabled={locating || sending} aria-label="Partager ma position"><Icon name={locating ? 'progress_activity' : 'location_on'} /></button>
+                        <button type="button" className="dm-composer-tool" onClick={toggleVoiceRecording} disabled={sending || Boolean(file)} aria-label="Enregistrer un message vocal"><Icon name="mic" /></button>
+                      </>
+                    )}
                   </div>
                 )}
                 <div className="composer-row">
