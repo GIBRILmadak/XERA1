@@ -6,7 +6,7 @@ import MotionIllustration from '../components/MotionIllustration';
 import { Avatar, IconLink } from '../components/ui';
 import { NameBadges } from '../components/Badges';
 import { useUnread } from '../hooks/useUnread';
-import { fetchFollowCounts, fetchUserArcs, fetchUserContent } from '../services/data';
+import { fetchNativeHomeData } from '../services/data';
 import { compact, displayName, timeAgo } from '../lib/format';
 
 const EMPTY_DATA = { arcs: [], content: [], followers: 0 };
@@ -55,17 +55,9 @@ export default function NativeHome({ user, feed }) {
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([
-      fetchUserArcs(user.id),
-      fetchUserContent(user.id),
-      fetchFollowCounts(user.id),
-    ]).then(([arcs, content, follows]) => {
+    fetchNativeHomeData(user.id).then((summary) => {
       if (!active) return;
-      setData({
-        arcs: arcs.status === 'fulfilled' ? arcs.value || [] : [],
-        content: content.status === 'fulfilled' ? content.value || [] : [],
-        followers: follows.status === 'fulfilled' ? Number(follows.value?.followers || 0) : 0,
-      });
+      setData(summary);
       setLoading(false);
     });
     return () => { active = false; };

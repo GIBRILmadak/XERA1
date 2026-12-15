@@ -29,6 +29,9 @@ export function passwordRecoveryRedirectUrl() {
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://ssbuagqwjptyhavinkxg.supabase.co";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_o7_j9WXXd96YKXa-fmfs1Q_OEwNTh1M";
+// Identifiant OAuth public du même client Google que celui configuré dans Supabase.
+// La valeur peut être remplacée par variable de build si le client change.
+const GOOGLE_WEB_CLIENT_ID = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || "424696440830-pm0i2gq0p4um890s53mmg9on5jfog07m.apps.googleusercontent.com";
 
 
 const rememberMeRaw = localStorage.getItem("rize-remember-me");
@@ -66,6 +69,31 @@ const normalizeEmail = (value) => String(value || "").trim().toLowerCase();
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const passwordPolicyOk = (password) =>
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(password);
+let nativeGooglePluginPromise;
+
+async function loadNativeGooglePlugin() {
+  if (!nativeGooglePluginPromise) {
+    nativeGooglePluginPromise = (async () => {
+      const { SocialLogin } = await import('@capgo/capacitor-social-login');
+      const iosClientId = String(import.meta.env.VITE_GOOGLE_IOS_CLIENT_ID || '').trim();
+      if (Capacitor.getPlatform() === 'ios' && !iosClientId) {
+        throw new Error('La connexion Google native iOS doit encore être configurée. Connecte-toi avec ton adresse e-mail en attendant.');
+      }
+      await SocialLogin.initialize({
+        google: {
+          webClientId: GOOGLE_WEB_CLIENT_ID,
+          ...(Capacitor.getPlatform() === 'ios' ? { iOSClientId: iosClientId, iOSServerClientId: GOOGLE_WEB_CLIENT_ID } : {}),
+          mode: 'online',
+        },
+      });
+      return SocialLogin;
+    })().catch((error) => {
+      nativeGooglePluginPromise = null;
+      throw error;
+    });
+  }
+  return nativeGooglePluginPromise;
+}
 
 export function buildAuthProfileData(user) {
   if (!user) return {};
@@ -154,10 +182,9 @@ export async function signOut() {
 
 /**
  * Connexion Google.
- * - Web : redirection classique.
- * - APK : Google refuse les connexions dans une vue intégrée ; on ouvre donc le
- *   navigateur du téléphone, et Supabase renvoie vers com.xera.app://auth-callback,
- *   que l'appli intercepte (voir handleNativeAuthCallback).
+ * - Web : OAuth web classique.
+ * - Mobile natif : Credential Manager affiche le sélecteur système Google, puis
+ *   Supabase échange directement l'ID token sans ouvrir le navigateur.
  */
 export async function signInWithGoogle(consent, redirectPath = '/') {
   if (consent?.accepted_terms !== true || consent?.accepted_privacy !== true) {
@@ -169,23 +196,45 @@ export async function signInWithGoogle(consent, redirectPath = '/') {
       options: { redirectTo: `${AUTH_RETURN_BASE}${safeInternalRedirect(redirectPath)}` },
     });
   }
-  const safeRedirect = safeInternalRedirect(redirectPath);
-  localStorage.setItem(PENDING_NATIVE_REDIRECT_KEY, safeRedirect);
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: NATIVE_AUTH_CALLBACK, skipBrowserRedirect: true },
-  });
-  if (error || !data?.url) {
-    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
-    return { data, error: error || new Error("Adresse Google invalide") };
+  // L'APK Android utilise le sélecteur de comptes natif. iOS conserve le flux
+  // OAuth Safari sécurisé jusqu'à ce que l'identifiant OAuth iOS soit configuré.
+  if (Capacitor.getPlatform() === 'ios' && !import.meta.env.VITE_GOOGLE_IOS_CLIENT_ID) {
+    const safeRedirect = safeInternalRedirect(redirectPath);
+    localStorage.setItem(PENDING_NATIVE_REDIRECT_KEY, safeRedirect);
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: NATIVE_AUTH_CALLBACK, skipBrowserRedirect: true },
+    });
+    if (error || !data?.url) {
+      localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+      return { data, error: error || new Error('Adresse Google invalide') };
+    }
+    try {
+      const { Browser } = await import('@capacitor/browser');
+      await Browser.open({ url: data.url, presentationStyle: 'popover' });
+      return { data, error: null };
+    } catch (openError) {
+      localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+      return { data: null, error: openError };
+    }
   }
   try {
-    const { Browser } = await import("@capacitor/browser");
-    await Browser.open({ url: data.url, presentationStyle: "popover" });
-    return { data, error: null };
-  } catch (openError) {
-    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
-    return { data: null, error: openError };
+    const SocialLogin = await loadNativeGooglePlugin();
+
+    const rawNonce = globalThis.crypto?.randomUUID?.();
+    if (!rawNonce || !globalThis.crypto?.subtle) throw new Error('La connexion sécurisée Google n’est pas disponible sur cet appareil.');
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce));
+    const nonce = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    const response = await SocialLogin.login({
+      provider: 'google',
+      options: { nonce, style: 'standard', filterByAuthorizedAccounts: false },
+    });
+    const idToken = response?.result?.responseType === 'online' ? response.result.idToken : null;
+    if (!idToken) throw new Error('Google n’a pas fourni de jeton de connexion. Réessaie ou utilise ton adresse e-mail.');
+
+    return await supabase.auth.signInWithIdToken({ provider: 'google', token: idToken, nonce: rawNonce });
+  } catch (nativeError) {
+    return { data: null, error: nativeError };
   }
 }
 

@@ -16,7 +16,25 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        xeraDebug {
+            def stableKeystore = project.findProperty("xeraDebugKeystore")
+            if (stableKeystore) {
+                storeFile file(stableKeystore)
+                storePassword project.findProperty("xeraDebugKeystorePassword")
+                keyAlias project.findProperty("xeraDebugKeyAlias")
+                keyPassword project.findProperty("xeraDebugKeyPassword")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            // Le workflow GitHub fournit une clé de test stable pour que Google
+            // reconnaisse la signature Android entre deux APK successifs.
+            if (project.hasProperty("xeraDebugKeystore")) {
+                signingConfig signingConfigs.xeraDebug
+            }
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
