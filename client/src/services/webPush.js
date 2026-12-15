@@ -32,7 +32,7 @@ const write = (key, value) => {
   }
 };
 
-/** 'off' : cette personne a refusé ou coupé les notifications sur cet appareil. */
+/** Sur cet appareil : 'asked' = déjà proposé, 'off' = refusé ou coupé. */
 export const readPushChoice = (userId) => read(`${CHOICE_KEY}:${userId}`);
 export const savePushChoice = (userId, choice) => write(`${CHOICE_KEY}:${userId}`, choice);
 
@@ -92,6 +92,7 @@ const sameKey = (subscription, key) => {
 
 /** Abonne ce navigateur si besoin, puis l'enregistre sur le serveur. */
 async function register() {
+  if (DEMO) return; // démonstration : pas de serveur
   const { enabled, publicKey } = await apiFetch('/api/push/config', { auth: false });
   if (!enabled || !publicKey) throw new Error('Les notifications push ne sont pas encore activées sur XERA1.');
   const key = keyBytes(publicKey);
@@ -115,6 +116,7 @@ export async function enableWebPush(userId) {
 }
 
 async function forgetDevice() {
+  if (DEMO) return;
   const { pushManager } = await registration();
   const subscription = await pushManager.getSubscription();
   if (!subscription) return;
@@ -155,7 +157,7 @@ export async function syncWebPush(userId) {
 /** Faut-il proposer les notifications ? 'ask', 'install' (iPhone) ou null. */
 export async function webPushInvitation(userId) {
   const support = webPushSupport();
-  if (support === 'unsupported' || readPushChoice(userId) === 'off') return null;
+  if (support === 'unsupported' || readPushChoice(userId)) return null;
   if (support === 'ok' && webPushPermission() !== 'default') return null;
   if (!DEMO && !(await apiFetch('/api/push/config', { auth: false })).enabled) return null;
   return support === 'install' ? 'install' : 'ask';

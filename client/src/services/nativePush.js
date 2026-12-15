@@ -197,7 +197,7 @@ export async function nativePushInvitation(userId) {
   const { PushNotifications } = await import('@capacitor/push-notifications');
   const { receive } = await PushNotifications.checkPermissions();
   if (receive === 'denied') return null;
-  if (receive !== 'granted' || localStorage.getItem(NATIVE_PUSH_ENABLED_KEY) === 'off') return 'ask';
+  if (receive !== 'granted' || localStorage.getItem(NATIVE_PUSH_ENABLED_KEY) === 'off') return readPushChoice(userId) ? null : 'ask';
   await requestNativePush(userId);
   return null;
 }

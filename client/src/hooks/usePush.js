@@ -50,7 +50,7 @@ export function usePush(userId) {
   const enable = () => run(async () => {
     const result = native ? await requestNativePush(userId) : await enableWebPush(userId);
     if (result.enabled) {
-      savePushChoice(userId, null);
+      savePushChoice(userId, 'asked');
       toast('success', 'Notifications activées', 'Vous serez prévenu même quand XERA1 est fermé.');
     }
     return result;

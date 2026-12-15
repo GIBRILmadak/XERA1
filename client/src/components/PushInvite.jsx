@@ -39,9 +39,10 @@ function SmilingBell({ calm }) {
 }
 
 /**
- * Invitation à activer les notifications, une fois la personne connectée.
+ * Invitation à activer les notifications, affichée une seule fois par compte et par
+ * appareil, y compris aux personnes déjà connectées avant cette nouveauté.
  * Le navigateur et le téléphone exigent un accord : on ne peut pas activer d'office.
- * Après un refus, un mot indique où les retrouver, puis la question ne revient plus.
+ * Après un refus, un mot indique où les retrouver.
  */
 export default function PushInvite({ userId }) {
   const push = usePush(userId);
@@ -54,7 +55,9 @@ export default function PushInvite({ userId }) {
     let active = true;
     const timer = setTimeout(async () => {
       const invitation = await (push.native ? nativePushInvitation(userId) : webPushInvitation(userId)).catch(() => null);
-      if (active && invitation) setStep((current) => current || invitation);
+      if (!active || !invitation) return;
+      savePushChoice(userId, 'asked'); // une seule fois, même sans réponse
+      setStep(invitation);
     }, DELAY_MS);
     return () => {
       active = false;
@@ -87,8 +90,8 @@ export default function PushInvite({ userId }) {
           </>
         ) : (
           <>
-            <h3 id="push-invite-title">On reste en contact ?</h3>
-            <p>Un encouragement, un message, un nouvel abonné : on vous prévient dès qu’il se passe quelque chose de bien.</p>
+            <h3 id="push-invite-title">Activez les notifications</h3>
+            <p>Un message, un encouragement, un nouvel abonné : on vous prévient tout de suite, même quand XERA1 est fermé.</p>
             {step === 'install' ? (
               <>
                 <p className="push-invite-note">Sur iPhone et iPad, ajoutez d’abord XERA1 à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ».</p>
@@ -96,7 +99,7 @@ export default function PushInvite({ userId }) {
               </>
             ) : (
               <>
-                <Button block variant="primary" icon="notifications_active" loading={push.busy} onClick={accept}>Oui, avec plaisir</Button>
+                <Button block variant="primary" icon="notifications_active" loading={push.busy} onClick={accept}>Activer les notifications</Button>
                 <Button block variant="ghost" disabled={push.busy} onClick={refuse}>Non merci</Button>
               </>
             )}

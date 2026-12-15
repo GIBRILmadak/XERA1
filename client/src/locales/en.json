@@ -2285,13 +2285,13 @@
  "Vous pouvez activer les notifications à tout moment dans les Réglages.": "You can turn on notifications at any time in Settings.",
  "C’est noté": "Got it",
  "J’ai compris": "Got it",
- "On reste en contact ?": "Shall we keep in touch?",
- "Un encouragement, un message, un nouvel abonné : on vous prévient dès qu’il se passe quelque chose de bien.": "An encouragement, a message, a new follower: we’ll let you know as soon as something good happens.",
- "Oui, avec plaisir": "Yes, with pleasure",
  "Non merci": "No thanks",
  "Affichage": "Display",
  "Thème": "Theme",
  "Connexion lente": "Slow connection",
  "Connexion instable": "Unstable connection",
- "Standard · 360p": "Standard · 360p"
+ "Standard · 360p": "Standard · 360p",
+ "Activez les notifications": "Turn on notifications",
+ "Un message, un encouragement, un nouvel abonné : on vous prévient tout de suite, même quand XERA1 est fermé.": "A message, an encouragement, a new follower: we’ll let you know right away, even when XERA1 is closed.",
+ "Activer les notifications": "Turn on notifications"
 }
