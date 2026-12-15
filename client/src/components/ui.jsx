@@ -135,7 +135,7 @@ export function Sheet({ open, onClose, title, children, labelledBy }) {
   if (!open) return null;
   return (
     <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={labelledBy ? undefined : title}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={labelledBy ? undefined : title} aria-labelledby={labelledBy}>
         <div className="sheet-handle" />
         {title && (
           <div className="sheet-head">

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
+import PushInvite from './PushInvite';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
 import { SUPABASE_WRITE_EVENT } from '../services/supabase';
 import { DEMO } from '../services/demo';
@@ -50,5 +51,5 @@ export default function PushRuntime() {
     return () => worker.removeEventListener('message', onMessage);
   }, [navigate, toast, user?.id]);
 
-  return null;
+  return user?.id ? <PushInvite key={user.id} userId={user.id} /> : null;
 }

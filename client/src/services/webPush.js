@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { lang } from '../lib/i18n';
 import { apiFetch } from './api';
+import { DEMO } from './demo';
 
 /*
  * Notifications push du navigateur. L'affichage se passe dans public/sw.js,
@@ -11,6 +12,9 @@ import { apiFetch } from './api';
 /** Compte pour lequel les push sont voulus sur ce navigateur. */
 const OWNER_KEY = 'xera1-web-push-user';
 const OPTIONS_KEY = 'xera1-push-options';
+const CHOICE_KEY = 'xera1-push-choice';
+/** L'état des notifications a changé sur cet appareil. */
+export const PUSH_CHANGED_EVENT = 'xera1:push-changed';
 
 const read = (key) => {
   try {
@@ -27,6 +31,10 @@ const write = (key, value) => {
     // Réglage non mémorisé : il sera demandé à nouveau.
   }
 };
+
+/** 'off' : cette personne a refusé ou coupé les notifications sur cet appareil. */
+export const readPushChoice = (userId) => read(`${CHOICE_KEY}:${userId}`);
+export const savePushChoice = (userId, choice) => write(`${CHOICE_KEY}:${userId}`, choice);
 
 /** Réglages de cet appareil : contenu des messages affiché, rappels reçus. */
 export function readPushOptions() {
@@ -128,11 +136,29 @@ export async function pauseWebPush() {
   if (webPushSupport() === 'ok' && read(OWNER_KEY)) await forgetDevice();
 }
 
-/** À l'ouverture : renouvelle l'abonnement, ou retire celui d'un autre compte. */
+/**
+ * À l'ouverture : les notifications sont actives par défaut dès que le navigateur
+ * les autorise, sauf si la personne les a coupées.
+ */
 export async function syncWebPush(userId) {
   if (webPushSupport() !== 'ok' || webPushPermission() !== 'granted') return;
-  if (isWebPushEnabled(userId)) await register();
-  else if (read(OWNER_KEY)) await disableWebPush();
+  if (readPushChoice(userId) === 'off') {
+    if (read(OWNER_KEY)) await disableWebPush();
+    return;
+  }
+  await register();
+  if (read(OWNER_KEY) === userId) return;
+  write(OWNER_KEY, userId);
+  window.dispatchEvent(new Event(PUSH_CHANGED_EVENT));
+}
+
+/** Faut-il proposer les notifications ? 'ask', 'install' (iPhone) ou null. */
+export async function webPushInvitation(userId) {
+  const support = webPushSupport();
+  if (support === 'unsupported' || readPushChoice(userId) === 'off') return null;
+  if (support === 'ok' && webPushPermission() !== 'default') return null;
+  if (!DEMO && !(await apiFetch('/api/push/config', { auth: false })).enabled) return null;
+  return support === 'install' ? 'install' : 'ask';
 }
 
 /** Retire de l'écran les notifications déjà lues dans l'application. */
@@ -146,8 +172,6 @@ export async function clearShownNotifications(tagPrefix) {
     // simple confort
   }
 }
-
-export const sendTestPush = () => apiFetch('/api/push/test', { method: 'POST', body: {} });
 
 // Actions qui préviennent quelqu'un. La base de données appelle déjà le serveur ;
 // cet appel fait partir le push même si cet envoi-là est indisponible.

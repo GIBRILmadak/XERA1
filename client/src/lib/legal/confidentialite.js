@@ -185,7 +185,7 @@ export default {
           'le challenge en cours et les actions qui attendent d’être envoyées.',
         ],
         'Vous pouvez tout effacer en supprimant les données du site dans votre navigateur. Vous devrez alors vous reconnecter.',
-        'Les notifications push sont désactivées au départ. Si vous les activez, elles peuvent afficher le nom d’un membre et le début de son message sur votre écran. Dans les [Réglages](/reglages), vous pouvez cacher cet aperçu ou tout désactiver.',
+        'Les notifications push demandent votre accord : XERA1 vous pose la question après la connexion. Elles peuvent afficher le nom d’un membre et le début de son message sur votre écran. Dans les [Réglages](/reglages), vous pouvez cacher cet aperçu ou tout désactiver.',
         'Les publicités du fil sont les mêmes pour tous. Nous comptons leurs vues et leurs clics sans les relier à votre compte.',
         'L’application Android demande l’accès à la caméra et au micro seulement pour les lives et les vidéos. Vous pouvez refuser.',
       ],

@@ -54,11 +54,42 @@ function Row({ to, href, icon, title, sub, onClick, trailing, danger }) {
   );
 }
 
-const LANGUAGES = [
-  { value: 'auto', label: 'Automatique' },
-  { value: 'fr', label: 'Français' },
-  { value: 'en', label: 'English' },
+const THEMES = [
+  { value: 'dark', label: 'Sombre', icon: 'dark_mode' },
+  { value: 'light', label: 'Clair', icon: 'light_mode' },
+  { value: 'system', label: 'Automatique', short: 'Auto' },
 ];
+
+const LANGUAGES = [
+  { value: 'auto', label: 'Automatique', short: 'Auto' },
+  { value: 'fr', label: 'Français', short: 'FR' },
+  { value: 'en', label: 'English', short: 'EN' },
+];
+
+/** Réglage sur une ligne : titre à gauche, choix à droite. */
+function Choice({ icon, title, options, value, onChange }) {
+  return (
+    <div className="list-item setting-choice">
+      <span className="lead-icon"><Icon name={icon} /></span>
+      <span className="grow title">{title}</span>
+      <div className="segments" role="radiogroup" aria-label={title}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={option.value === value}
+            aria-label={option.label}
+            title={option.label}
+            onClick={() => option.value !== value && onChange(option.value)}
+          >
+            {option.short || <Icon name={option.icon} />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const Switch = ({ on, label }) => <span className={`switch${on ? ' is-on' : ''}`} role="switch" aria-checked={on} aria-label={label} />;
 
@@ -95,7 +126,6 @@ function PushSettings({ userId }) {
             onClick={() => push.setOption('reminders', !push.options.reminders)}
             trailing={<Switch on={push.options.reminders} label="Rappels" />}
           />
-          <Row icon="send" title="Envoyer un essai" sub="Vérifier que tout arrive bien" onClick={push.test} />
         </>
       )}
     </section>
@@ -192,49 +222,9 @@ export default function Settings() {
         <SuspensionNotice user={user} />
 
         <section className="card settings-group">
-          <h2>Apparence</h2>
-          <p className="sub theme-preference-copy">Choisissez l’apparence de XERA1 sur cet appareil.</p>
-          <div className="theme-preference" role="radiogroup" aria-label="Thème de l’application">
-            {[
-              { value: 'dark', label: Capacitor.isNativePlatform() ? 'Graphite' : 'Sombre', icon: 'dark_mode' },
-              { value: 'light', label: 'Clair', icon: 'light_mode' },
-              { value: 'system', label: 'Automatique', icon: 'settings' },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={themePreference === option.value}
-                className={`theme-preference-option${themePreference === option.value ? ' is-selected' : ''}`}
-                onClick={() => setTheme(option.value)}
-              >
-                <Icon name={option.icon} />
-                <span>{option.label}</span>
-                {themePreference === option.value && <Icon name="check_circle" className="theme-preference-check" filled />}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="card settings-group">
-          <h2>Langue</h2>
-          <p className="sub theme-preference-copy">Automatique suit la langue de votre navigateur ou de votre téléphone.</p>
-          <div className="theme-preference" role="radiogroup" aria-label="Langue de l’application">
-            {LANGUAGES.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={langPreference() === option.value}
-                className={`theme-preference-option${langPreference() === option.value ? ' is-selected' : ''}`}
-                onClick={() => langPreference() !== option.value && setLangPreference(option.value)}
-              >
-                <Icon name="language" />
-                <span>{option.label}</span>
-                {langPreference() === option.value && <Icon name="check_circle" className="theme-preference-check" filled />}
-              </button>
-            ))}
-          </div>
+          <h2>Affichage</h2>
+          <Choice icon="dark_mode" title="Thème" options={THEMES} value={themePreference} onChange={setTheme} />
+          <Choice icon="language" title="Langue" options={LANGUAGES} value={langPreference()} onChange={setLangPreference} />
         </section>
 
         {user && <PushSettings userId={user.id} />}

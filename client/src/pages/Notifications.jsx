@@ -9,7 +9,6 @@ import { displayName, timeAgo } from '../lib/format';
 import { lang } from '../lib/i18n';
 import { notificationMessage, notificationTarget } from '../lib/notificationText.mjs';
 import { announceUnreadCountsChanged } from '../lib/unreadEvents';
-import { usePush } from '../hooks/usePush';
 import { clearShownNotifications } from '../services/webPush';
 import { fetchFollowing, fetchNotifications, markAllNotificationsRead, setFollow } from '../services/data';
 
@@ -54,46 +53,6 @@ function bucket(date) {
   if (d >= start.getTime()) return 'Aujourd’hui';
   if (d >= start.getTime() - 6 * 864e5) return 'Cette semaine';
   return 'Plus tôt';
-}
-
-const PROMPT_KEY = 'xera1-push-prompt-closed';
-
-/** Propose une fois les notifications push, sans jamais ouvrir la demande du navigateur d'office. */
-function PushPrompt({ userId }) {
-  const push = usePush(userId);
-  const [closed, setClosed] = useState(() => {
-    try {
-      return localStorage.getItem(PROMPT_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  if (closed || push.enabled || push.blocked || push.support === 'unsupported') return null;
-  const close = () => {
-    setClosed(true);
-    try {
-      localStorage.setItem(PROMPT_KEY, '1');
-    } catch {
-      /* fermé jusqu'au prochain passage */
-    }
-  };
-  return (
-    <section className="card push-prompt">
-      <span className="lead-icon"><Icon name="notifications_active" /></span>
-      <div className="grow">
-        <strong>Soyez prévenu quand XERA1 est fermé</strong>
-        <p className="sub">
-          {push.support === 'install'
-            ? 'Sur iPhone et iPad, ajoutez d’abord XERA1 à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ».'
-            : 'Nouveaux messages, abonnés, encouragements et soutiens, directement sur cet appareil.'}
-        </p>
-        <div className="row">
-          {push.support === 'ok' && <Button size="sm" loading={push.busy} onClick={push.toggle}>Activer</Button>}
-          <Button size="sm" variant="ghost" onClick={close}>Plus tard</Button>
-        </div>
-      </div>
-    </section>
-  );
 }
 
 export default function Notifications() {
@@ -174,7 +133,6 @@ export default function Notifications() {
         }
       />
       <main className="main">
-        <PushPrompt userId={user.id} />
         <div className="chip-row" role="tablist" aria-label="Filtrer les notifications" style={{ marginBottom: 12 }}>
           {[
             ['all', 'Toutes'],

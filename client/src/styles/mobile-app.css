@@ -341,53 +341,6 @@
 @keyframes native-home-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes native-skeleton { to { background-position: -220% 0; } }
 
-.theme-preference-copy {
-  display: block;
-  margin: -4px 0 12px;
-  padding: 0 12px;
-  color: var(--text-2);
-  font-size: 13.5px;
-}
-
-.theme-preference {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.theme-preference-option {
-  position: relative;
-  min-width: 0;
-  min-height: 76px;
-  padding: 10px 6px;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 5px;
-  color: var(--text-2);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  font-size: 12px;
-  font-weight: 600;
-  transition: border-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
-}
-
-.theme-preference-option > .icon:first-child { font-size: 21px; }
-.theme-preference-option.is-selected {
-  color: var(--text);
-  background: var(--violet-soft);
-  border-color: var(--violet);
-}
-
-.theme-preference-check {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  color: var(--violet);
-  font-size: 15px;
-}
-
 .mobile-feedback-settings .list-item { min-height: 68px; }
 .mobile-feedback-settings .list-item .sub {
   max-width: 100%;
@@ -503,8 +456,6 @@
 }
 
 @media (max-width: 360px) {
-  .theme-preference { gap: 5px; }
-  .theme-preference-option { font-size: 11px; }
   .network-notice { width: calc(100vw - 20px); }
   .native-home { padding-right: 14px; padding-left: 14px; gap: 18px; }
   .native-home__community { padding: 10px; gap: 7px; }

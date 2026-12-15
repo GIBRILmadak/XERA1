@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { apiFetch } from './api';
-import { pushDeviceInfo } from './webPush';
+import { pushDeviceInfo, readPushChoice } from './webPush';
 
 export const NATIVE_PUSH_ENABLED_KEY = 'xera1-native-push-enabled';
 export const NATIVE_PUSH_TOKEN_KEY = 'xera1-native-push-token';
@@ -191,8 +191,22 @@ export async function requestNativePush(userId) {
   }
 }
 
-export async function disableNativePush(userId) {
+/** Faut-il proposer les notifications ? Déjà autorisées par le téléphone, elles s'activent sans question. */
+export async function nativePushInvitation(userId) {
+  if (isNativePushEnabled() || readPushChoice(userId) === 'off') return null;
+  const { PushNotifications } = await import('@capacitor/push-notifications');
+  const { receive } = await PushNotifications.checkPermissions();
+  if (receive === 'denied') return null;
+  if (receive !== 'granted' || localStorage.getItem(NATIVE_PUSH_ENABLED_KEY) === 'off') return 'ask';
+  await requestNativePush(userId);
+  return null;
+}
+
+/** `pause` : simple déconnexion, l'appareil sera réactivé au retour du compte. */
+export async function disableNativePush(userId, { pause = false } = {}) {
+  const wasEnabled = isNativePushEnabled();
   saveEnabled(false);
+  if (pause && wasEnabled) localStorage.removeItem(NATIVE_PUSH_ENABLED_KEY);
   if (!Capacitor.isNativePlatform()) return { serverRevoked: true };
   const token = readToken();
   let serverRevoked = !token;

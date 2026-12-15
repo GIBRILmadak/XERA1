@@ -1,5 +1,6 @@
 {
     "liveServer.settings.port": 5503,
     "vscord.enable": false,
-    "discord.enabled": true
+    "discord.enabled": true,
+    "python.terminal.useEnvFile": true
 }

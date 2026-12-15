@@ -116,7 +116,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     if (!DEMO && user?.id) {
       try {
-        await Promise.all([disableNativePush(user.id), pauseWebPush()]);
+        await Promise.all([disableNativePush(user.id, { pause: true }), pauseWebPush()]);
       } catch {
         /* L'échec de désinscription push ne bloque pas la déconnexion. */
       }

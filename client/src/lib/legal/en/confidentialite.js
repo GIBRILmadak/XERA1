@@ -175,7 +175,7 @@ export default {
           'the current challenge and the actions waiting to be sent.',
         ],
         'You can erase everything by deleting the site’s data in your browser. You will then have to sign in again.',
-        'Push notifications are off by default. If you turn them on, they may show a member’s name and the start of their message on your screen. In [Settings](/reglages), you can hide this preview or turn everything off.',
+        'Push notifications need your consent: XERA1 asks you after you sign in. They may show a member’s name and the start of their message on your screen. In [Settings](/reglages), you can hide this preview or turn everything off.',
         'The ads in the feed are the same for everyone. We count their views and clicks without linking them to your account.',
         'The Android app asks for access to the camera and microphone only for live streams and videos. You can refuse.',
       ],
