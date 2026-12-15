@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
@@ -102,12 +102,14 @@ function Chat({ streamId, user, host, ended = false }) {
 
 export default function Live() {
   const { id } = useParams();
+  const location = useLocation();
+  const preparedRouteStream = location.state?.stream?.id === id ? location.state.stream : null;
   const { user, loading } = useAuth();
   const { toast } = useUi();
   const navigate = useNavigate();
   const video = useRef();
   const host = useRef({ media: null, signaling: null });
-  const [stream, setStream] = useState(undefined);
+  const [stream, setStream] = useState(preparedRouteStream || undefined);
   const [viewers, setViewers] = useState(0);
   const [, tick] = useState(0);
   const [locked, setLocked] = useState(false);
@@ -116,10 +118,14 @@ export default function Live() {
   const [muted, setMuted] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  const [signalState, setSignalState] = useState('connecting');
+  const [turnLimited, setTurnLimited] = useState(false);
+  const [connectionTimedOut, setConnectionTimedOut] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [viewerList, setViewerList] = useState(null);
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const [ending, setEnding] = useState(false);
+  const viewerSignal = useRef(null);
 
   const isHost = Boolean(user && stream && user.id === stream.user_id);
   const ownedLive = useRef(null);
@@ -144,10 +150,15 @@ export default function Live() {
   useEffect(() => {
     let active = true;
     getStream(id)
-      .then((s) => active && setStream(s || null))
+      .then((s) => {
+        if (!active) return;
+        setTurnLimited(false);
+        if (s) setStream((current) => current?.id === id ? { ...current, ...s } : s);
+        else if (!preparedRouteStream) setStream(null);
+      })
       .catch((error) => {
         if (!active) return;
-        setStream(null);
+        if (!preparedRouteStream) setStream(null);
         toast('error', 'Live indisponible', error.message || 'Impossible de récupérer le live.');
       });
     const stop = watchSession(id, (row) => setStream((s) => (s ? { ...s, ...row } : s)));
@@ -157,7 +168,7 @@ export default function Live() {
       stop();
       clearInterval(t);
     };
-  }, [id, toast]);
+  }, [id, preparedRouteStream, toast]);
 
   // ---------------- Hôte : diffusion
   useEffect(() => {
@@ -168,10 +179,17 @@ export default function Live() {
       let prepared = takePreparedStream();
       if (!prepared?.out) {
         try {
-          const cam = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(user), audio: { echoCancellation: true, noiseSuppression: true } });
+          const cam = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(user, 'user', stream.quality === 'hd' ? 'auto' : 'standard'), audio: { echoCancellation: true, noiseSuppression: true } });
           prepared = { camera: cam, out: cam };
-        } catch {
-          toast('error', 'Caméra indisponible', 'Autorisez la caméra et le micro pour reprendre le live.');
+        } catch (error) {
+          if (!cancelled) {
+            toast('error', 'Caméra indisponible', error?.name === 'NotAllowedError'
+              ? 'Autorise la caméra et le micro de XERA1 dans les réglages de ton appareil.'
+              : error?.message || 'Impossible de reprendre la caméra et le micro.');
+            void endSession(stream, user.id)
+              .then(() => setStream((current) => current ? { ...current, status: 'ended', ended_at: new Date().toISOString() } : current))
+              .catch(() => {});
+          }
           return;
         }
       }
@@ -179,7 +197,15 @@ export default function Live() {
       liveSession.media = prepared;
       setSharing(Boolean(prepared.screen));
       if (video.current) video.current.srcObject = prepared.out;
-      liveSession.signaling = hostSignaling(id, user.id, () => liveSession.media?.out);
+      setSignalState('connecting');
+      liveSession.signaling = hostSignaling(id, user.id, () => liveSession.media?.out, (status) => {
+        if (cancelled) return;
+        if (status === 'network-limited') {
+          setTurnLimited(true);
+          return;
+        }
+        setSignalState(status === 'SUBSCRIBED' ? 'ready' : ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status) ? 'error' : 'connecting');
+      });
       setWaiting(false);
     })();
     const stopPresence = startPresence(id, user.id, setViewers, { isHost: true });
@@ -203,6 +229,7 @@ export default function Live() {
     let sig = null;
     let stopPresence = () => {};
     let retry = null;
+    let connectionTimeout = null;
     let cancelled = false;
     setAccessChecked(false);
     (async () => {
@@ -229,13 +256,40 @@ export default function Live() {
       if (stream.status !== 'live') return;
       if (cancelled) return;
       const viewerId = user?.id || `invite-${Math.random().toString(36).slice(2, 10)}`;
+      setConnectionTimedOut(false);
+      setSignalState('connecting');
+      const startConnectionTimeout = () => {
+        clearTimeout(connectionTimeout);
+        connectionTimeout = setTimeout(() => !cancelled && setConnectionTimedOut(true), 18000);
+      };
+      startConnectionTimeout();
       sig = viewerSignaling(id, viewerId, (remote) => {
+        clearTimeout(connectionTimeout);
+        if (cancelled) return;
         if (video.current) {
           video.current.srcObject = remote;
           video.current.play().catch(() => {});
         }
+        setConnectionTimedOut(false);
+        setSignalState('connected');
         setWaiting(false);
+      }, (status) => {
+        if (cancelled) return;
+        if (status === 'network-limited') {
+          setTurnLimited(true);
+          return;
+        }
+        if (status === 'SUBSCRIBED') setSignalState('connecting');
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setSignalState('error');
+        else if (status === 'reconnecting') {
+          setSignalState(status);
+          setConnectionTimedOut(false);
+          if (video.current) video.current.srcObject = null;
+          setWaiting(true);
+          startConnectionTimeout();
+        } else if (status === 'connected' || status === 'connecting') setSignalState(status);
       });
+      viewerSignal.current = sig;
       // L'hôte n'a peut-être pas encore entendu notre arrivée : on la redit tant que rien n'arrive.
       retry = setInterval(() => {
         if (!video.current?.srcObject) sig?.rejoin();
@@ -244,7 +298,9 @@ export default function Live() {
     })();
     return () => {
       cancelled = true;
+      clearTimeout(connectionTimeout);
       clearInterval(retry);
+      if (viewerSignal.current === sig) viewerSignal.current = null;
       sig?.close();
       stopPresence();
     };
@@ -383,7 +439,7 @@ export default function Live() {
     );
 
   const ended = stream.status !== 'live';
-  const hostUser = stream.users || { id: stream.user_id };
+  const hostUser = stream.users || (isHost ? user : { id: stream.user_id });
 
   return (
     <>
@@ -410,8 +466,23 @@ export default function Live() {
                   <video ref={video} autoPlay playsInline muted={isHost || muted} className={isHost && !sharing ? 'is-mirror' : ''} />
                   {waiting && (
                     <div className="live-stage-empty">
-                      <span className="spinner" style={{ width: 28, height: 28 }} />
-                      <span>{isHost ? 'Préparation de la diffusion…' : 'Connexion au live…'}</span>
+                    {connectionTimedOut && !isHost ? (
+                      <>
+                        <Icon name="wifi_off" size={30} />
+                        <strong>Connexion lente</strong>
+                        <span>{turnLimited ? 'Le relais vidéo n’est pas disponible. Essaie un autre réseau ou vérifie la configuration TURN.' : 'Le réseau tarde à rejoindre ce live.'}</span>
+                        <button className="btn btn--sm" type="button" onClick={() => {
+                          setConnectionTimedOut(false);
+                          setSignalState('connecting');
+                          viewerSignal.current?.rejoin();
+                        }}>Réessayer</button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="spinner" style={{ width: 28, height: 28 }} />
+                        <span>{isHost ? 'Préparation de la diffusion…' : signalState === 'error' ? 'Reconnexion au live…' : 'Connexion au live…'}</span>
+                      </>
+                    )}
                     </div>
                   )}
                   {!isHost && !waiting && muted && (
@@ -426,6 +497,8 @@ export default function Live() {
                   <span className="live-badge">
                     <i /> EN DIRECT
                   </span>
+                  {isHost && signalState === 'error' && <span className="live-pill live-pill--warning"><Icon name="wifi_off" size={14} /> Connexion instable</span>}
+                  {turnLimited && <span className="live-pill live-pill--warning"><Icon name="wifi_off" size={14} /> Réseau limité</span>}
                   <span className="live-pill">{elapsed(stream.started_at || stream.created_at)}</span>
                   <button className="live-pill" onClick={isHost ? openViewers : undefined} disabled={!isHost}>
                     <Icon name="visibility" size={15} /> {viewers || stream.viewer_count || 0}

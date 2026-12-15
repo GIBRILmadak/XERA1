@@ -15,6 +15,21 @@ const SOURCES = [
   { id: 'pip', icon: 'picture_in_picture', label: 'Écran + caméra' },
 ];
 
+function mediaErrorMessage(error, source = 'camera') {
+  if ((source === 'screen' || source === 'pip') && error?.name === 'NotAllowedError') {
+    return 'Autorise le partage d’écran dans la boîte de dialogue système, puis réessaie.';
+  }
+  if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') {
+    return Capacitor.isNativePlatform()
+      ? 'Autorise la caméra et le micro pour XERA1 dans les réglages Android, puis réessaie.'
+      : 'Autorise la caméra et le micro dans les permissions du navigateur, puis réessaie.';
+  }
+  if (error?.name === 'NotFoundError' || error?.name === 'DevicesNotFoundError') return 'Aucune caméra ou aucun micro compatible n’a été détecté.';
+  if (error?.name === 'NotReadableError' || error?.name === 'TrackStartError') return 'La caméra est déjà utilisée par une autre application. Ferme-la puis réessaie.';
+  if (error?.name === 'SecurityError') return 'L’accès à la caméra est bloqué par le contexte de sécurité de cette page.';
+  return error?.message || 'Impossible d’accéder à la caméra ou au micro.';
+}
+
 export default function LiveCreate() {
   const { user } = useAuth();
   const { toast } = useUi();
@@ -25,6 +40,7 @@ export default function LiveCreate() {
   const prepareGeneration = useRef(0);
   const media = useRef({ camera: null, screen: null, composite: null, out: null });
   const [source, setSource] = useState('camera');
+  const [quality, setQuality] = useState('auto');
   const [cameras, setCameras] = useState([]);
   const [cameraId, setCameraId] = useState('');
   const [micOn, setMicOn] = useState(true);
@@ -143,7 +159,7 @@ export default function LiveCreate() {
     m.camera = m.screen = m.composite = m.out = null;
   }
 
-  async function prepare(nextSource = source, deviceId = cameraId) {
+  async function prepare(nextSource = source, deviceId = cameraId, nextQuality = quality) {
     const generation = ++prepareGeneration.current;
     const isStale = () => generation !== prepareGeneration.current;
     setError('');
@@ -158,7 +174,7 @@ export default function LiveCreate() {
       const audio = { echoCancellation: true, noiseSuppression: true };
       if (nextSource === 'camera' || nextSource === 'pip') {
         m.camera = await navigator.mediaDevices.getUserMedia({
-          video: deviceId ? { ...videoConstraints(user), deviceId: { exact: deviceId } } : videoConstraints(user),
+          video: deviceId ? { ...videoConstraints(user, 'user', nextQuality), deviceId: { exact: deviceId } } : videoConstraints(user, 'user', nextQuality),
           audio,
         });
         if (isStale()) {
@@ -222,7 +238,7 @@ export default function LiveCreate() {
     } catch (e) {
       if (!isStale()) {
         stopAll();
-        setError(e?.message || (e?.name === 'NotAllowedError' ? 'Autorisez l’accès à la caméra / au micro dans les réglages de votre appareil.' : 'Impossible d’accéder à la caméra ou à l’écran.'));
+        setError(mediaErrorMessage(e, nextSource));
       }
     } finally {
       if (!isStale()) setPreparing(false);
@@ -254,11 +270,11 @@ export default function LiveCreate() {
     if (!ready) return toast('error', 'Aperçu indisponible', 'Autorisez la caméra ou le partage d’écran.');
     setBusy(true);
     try {
-      const stream = await createSession(user, { title, description, private: isPrivate });
+      const stream = await createSession(user, { title, description, private: isPrivate, hd: quality !== 'standard' });
       notifyFollowers(user, stream).catch(() => {});
       media.current.launched = true;
       setPreparedStream({ ...media.current });
-      navigate(`/live/${stream.id}`, { replace: true });
+      navigate(`/live/${stream.id}`, { replace: true, state: { stream } });
     } catch (err) {
       toast('error', 'Live impossible', err.message);
       setBusy(false);
@@ -401,8 +417,27 @@ export default function LiveCreate() {
                     ))}
                   </select>
                 )}
-                <Badge tone={hasHD(user) ? 'gold' : undefined} icon="hd">
-                  {hasHD(user) ? 'HD 720p' : 'Qualité standard'}
+                <label className="live-quality-select">
+                  <span>Qualité vidéo</span>
+                  <select
+                    className="select"
+                    value={quality}
+                    disabled={preparing || source !== 'camera'}
+                    onChange={(event) => {
+                      const nextQuality = event.target.value;
+                      setQuality(nextQuality);
+                      prepare(source, cameraId, nextQuality);
+                    }}
+                    aria-label="Qualité de la vidéo en direct"
+                  >
+                    <option value="auto">Automatique</option>
+                    <option value="standard">Standard · 360p</option>
+                    <option value="hd" disabled={!hasHD(user)}>HD · 720p{!hasHD(user) ? ' · Pro' : ''}</option>
+                  </select>
+                  {source !== 'camera' && <small>La résolution suit la source vidéo sélectionnée.</small>}
+                </label>
+                <Badge tone={quality === 'hd' || (quality === 'auto' && hasHD(user)) ? 'gold' : undefined} icon="hd">
+                  {quality === 'hd' || (quality === 'auto' && hasHD(user)) ? 'Jusqu’à 720p' : 'Jusqu’à 360p'}
                 </Badge>
               </div>
             </section>

@@ -6,6 +6,20 @@ import { Capacitor } from '@capacitor/core';
 export const NATIVE_AUTH_CALLBACK = 'com.xera.app://auth-callback';
 export const AUTH_RETURN_BASE = Capacitor.isNativePlatform() ? 'https://xera1.xyz' : window.location.origin;
 export const PENDING_GOOGLE_CONSENT_KEY = 'xera-google-account-consent-v1';
+export const PENDING_NATIVE_REDIRECT_KEY = 'xera-native-auth-redirect-v1';
+
+function safeInternalRedirect(value) {
+  const path = String(value || '/');
+  if (!path.startsWith('/')) return '/';
+  try {
+    const destination = new URL(path, 'https://xera1.xyz');
+    return destination.origin === 'https://xera1.xyz'
+      ? `${destination.pathname}${destination.search}${destination.hash}`
+      : '/';
+  } catch {
+    return '/';
+  }
+}
 
 export function passwordRecoveryRedirectUrl() {
   return Capacitor.isNativePlatform()
@@ -37,6 +51,9 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     storage: rememberMe ? window.localStorage : window.sessionStorage,
     persistSession: true,
     autoRefreshToken: true,
+    // L'APK reprend la session avec un code temporaire via le deep link XERA1.
+    // Les jetons ne transitent donc pas dans le fragment d'URL visible dans Chrome.
+    flowType: Capacitor.isNativePlatform() ? 'pkce' : 'implicit',
   },
   global: { fetch: fetchAndAnnounce },
 });
@@ -142,24 +159,34 @@ export async function signOut() {
  *   navigateur du téléphone, et Supabase renvoie vers com.xera.app://auth-callback,
  *   que l'appli intercepte (voir handleNativeAuthCallback).
  */
-export async function signInWithGoogle(consent) {
+export async function signInWithGoogle(consent, redirectPath = '/') {
   if (consent?.accepted_terms !== true || consent?.accepted_privacy !== true) {
     return { data: null, error: new Error("Vous devez accepter les CGU et la Politique de confidentialité.") };
   }
   if (!Capacitor.isNativePlatform()) {
     return supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${AUTH_RETURN_BASE}/` },
+      options: { redirectTo: `${AUTH_RETURN_BASE}${safeInternalRedirect(redirectPath)}` },
     });
   }
+  const safeRedirect = safeInternalRedirect(redirectPath);
+  localStorage.setItem(PENDING_NATIVE_REDIRECT_KEY, safeRedirect);
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo: NATIVE_AUTH_CALLBACK, skipBrowserRedirect: true },
   });
-  if (error || !data?.url) return { data, error: error || new Error("Adresse Google invalide") };
-  const { Browser } = await import("@capacitor/browser");
-  await Browser.open({ url: data.url, presentationStyle: "popover" });
-  return { data, error: null };
+  if (error || !data?.url) {
+    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+    return { data, error: error || new Error("Adresse Google invalide") };
+  }
+  try {
+    const { Browser } = await import("@capacitor/browser");
+    await Browser.open({ url: data.url, presentationStyle: "popover" });
+    return { data, error: null };
+  } catch (openError) {
+    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+    return { data: null, error: openError };
+  }
 }
 
 /**
@@ -168,11 +195,16 @@ export async function signInWithGoogle(consent) {
  * ou un code (?code=…) si le flux PKCE est utilisé.
  */
 export async function handleNativeAuthCallback(url) {
-  if (!String(url || "").startsWith(NATIVE_AUTH_CALLBACK)) return { handled: false };
-  const parsed = new URL(url.replace(NATIVE_AUTH_CALLBACK, "https://callback.local/"));
-  const params = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+  let parsed;
+  try {
+    parsed = new URL(String(url || ''));
+  } catch {
+    return { handled: false };
+  }
+  if (parsed.protocol !== 'com.xera.app:' || parsed.hostname !== 'auth-callback') return { handled: false };
+  const params = new URLSearchParams(parsed.hash.replace(/^#/, ''));
   parsed.searchParams.forEach((v, k) => params.set(k, v));
-  const next = params.get('next') === 'reset' || params.get('type') === 'recovery' ? 'reset' : 'home';
+  const isRecovery = params.get('next') === 'reset' || params.get('type') === 'recovery';
   // Android ferme seul l'onglet de connexion quand le lien profond réouvre
   // l'activité. Browser.close() peut relancer le dernier Custom Tab et laisser
   // Chrome afficher ERR_UNKNOWN_URL_SCHEME. Sur iOS, le contrôleur reste ouvert.
@@ -183,16 +215,34 @@ export async function handleNativeAuthCallback(url) {
     /* navigateur déjà fermé */
   }
   const errorText = params.get("error_description") || params.get("error");
-  if (errorText) return { handled: true, error: errorText.replace(/\+/g, " ") };
+  if (errorText) {
+    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+    return { handled: true, error: errorText.replace(/\+/g, " ") };
+  }
   if (params.get("code")) {
     const { error } = await supabase.auth.exchangeCodeForSession(params.get("code"));
-    return { handled: true, error: error?.message, next };
+    if (error) {
+      localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+      return { handled: true, error: error.message };
+    }
+    const next = isRecovery ? 'reset' : safeInternalRedirect(localStorage.getItem(PENDING_NATIVE_REDIRECT_KEY));
+    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+    return { handled: true, next };
   }
   const access_token = params.get("access_token");
   const refresh_token = params.get("refresh_token");
-  if (!access_token || !refresh_token) return { handled: true, error: "Réponse de connexion incomplète." };
+  if (!access_token || !refresh_token) {
+    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+    return { handled: true, error: "Réponse de connexion incomplète." };
+  }
   const { error } = await supabase.auth.setSession({ access_token, refresh_token });
-  return { handled: true, error: error?.message, next };
+  if (error) {
+    localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+    return { handled: true, error: error.message };
+  }
+  const next = isRecovery ? 'reset' : safeInternalRedirect(localStorage.getItem(PENDING_NATIVE_REDIRECT_KEY));
+  localStorage.removeItem(PENDING_NATIVE_REDIRECT_KEY);
+  return { handled: true, next };
 }
 
 // =========================================================

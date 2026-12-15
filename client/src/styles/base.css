@@ -87,6 +87,15 @@ button {
   white-space: nowrap;
 }
 
+/* Police locale : les icônes restent disponibles dans l’APK hors réseau. */
+@font-face {
+  font-family: "Material Symbols Rounded";
+  src: url("/fonts/material-symbols-rounded.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: block;
+}
+
 /* Icônes Google Material Symbols (Rounded) */
 .icon {
   font-family: "Material Symbols Rounded";

@@ -144,7 +144,7 @@ export default function Login() {
     setError('');
     try {
       sessionStorage.setItem(PENDING_GOOGLE_CONSENT_KEY, JSON.stringify(consent));
-      const { error: err } = await signInWithGoogle(consent);
+      const { error: err } = await signInWithGoogle(consent, redirect);
       if (err) {
         sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
         throw err;
@@ -286,6 +286,10 @@ export default function Login() {
       {googleConsentOpen && (
         <div className="auth-consent-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setGoogleConsentOpen(false); }}>
           <section className="auth-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="google-consent-title">
+            <div className="auth-consent-brand" aria-label="XERA1">
+              <img src="/icons/logo.png" alt="" />
+              <strong>XERA1</strong>
+            </div>
             <h2 id="google-consent-title">Avant de continuer avec Google</h2>
             <p>Confirmez votre accord à ces textes avant de continuer. Cet accord est requis pour tout nouveau compte créé avec Google.</p>
             <label>

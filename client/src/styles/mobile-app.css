@@ -240,6 +240,39 @@
 .native-home__stats span { color: var(--text-3); font-size: 11px; }
 .native-home__feed-section { min-width: 0; display: grid; gap: 10px; }
 .feed--embedded { min-width: 0; width: 100%; max-width: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.native-home__feed-section,
+.feed--embedded,
+.feed--embedded .feed-head,
+.feed--embedded .feed-list { box-sizing: border-box; width: 100%; min-width: 0; }
+.feed--embedded .feed-head { display: grid; gap: 10px; }
+.feed--embedded .feed-filters {
+  position: static;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.feed--embedded .feed-filters .chip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  padding: 3px 1px 7px;
+  touch-action: pan-x;
+}
+.feed--embedded .feed-filters .chip-row::-webkit-scrollbar { display: none; }
+.feed--embedded .feed-filters .chip { flex: 0 0 auto; min-height: 38px; }
+.feed--embedded .feed-refresh { width: 38px; height: 38px; flex: 0 0 38px; }
+.feed--embedded .feed-hint { align-items: flex-start; font-size: 11.5px; line-height: 1.45; }
+.feed--embedded .feed-list { gap: 12px; }
+.feed--embedded .post { min-width: 0; border-radius: 16px; }
+.feed--embedded .post-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
 .feed--embedded .feed-head { margin-top: 0; }
 .feed--embedded .feed-composer { border-radius: 16px; }
 .feed--embedded .fata-strip { display: none; }

@@ -323,7 +323,13 @@ function NativeAuthReturn() {
     const processUrl = async (url) => {
       if (!active || !url || processed.has(url)) return;
       processed.add(url);
-      const res = await handleNativeAuthCallback(url);
+      let res;
+      try {
+        res = await handleNativeAuthCallback(url);
+      } catch (error) {
+        if (active) toast('error', 'Authentification impossible', error?.message || 'La réponse de connexion n’a pas pu être traitée.');
+        return;
+      }
       if (!res.handled) return;
       if (!active) return;
       if (res.error) toast('error', 'Authentification impossible', res.error);
@@ -333,7 +339,7 @@ function NativeAuthReturn() {
           navigate('/connexion?mode=nouveau', { replace: true });
         } else {
           toast('success', 'XERA1 est prêt');
-          navigate('/', { replace: true });
+          navigate(typeof res.next === 'string' && res.next.startsWith('/') && !res.next.startsWith('//') ? res.next : '/', { replace: true });
         }
       }
     };

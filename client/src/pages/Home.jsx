@@ -679,7 +679,7 @@ function Feed({ embedded = false }) {
       />}
       <FeedRoot className={`feed${embedded ? ' feed--embedded' : ' main'}`}>
         <div ref={topRef} className="feed-head">
-          <Composer user={user} />
+          {!embedded && <Composer user={user} />}
 
           <Link to="/fata" className="fata-strip">
             <img src="/icons/fata.webp" alt="" />
