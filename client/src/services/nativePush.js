@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { apiFetch } from './api';
 import { pushDeviceInfo, readPushChoice } from './webPush';
 
@@ -10,6 +10,7 @@ export const NATIVE_PUSH_ERROR_EVENT = 'xera1:native-push-error';
 export const NATIVE_PUSH_RECEIVED_EVENT = 'xera1:native-push-received';
 
 let activeRegistration = null;
+const NativeNotificationSettings = registerPlugin('XeraNotificationSettings');
 
 function emit(name, detail) {
   window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -177,7 +178,17 @@ export async function requestNativePush(userId) {
   if (permission.receive === 'prompt' || permission.receive === 'prompt-with-rationale') {
     permission = await PushNotifications.requestPermissions();
   }
-  if (permission.receive !== 'granted') return { enabled: false, reason: 'denied' };
+  if (permission.receive !== 'granted') {
+    if (Capacitor.getPlatform() === 'android') {
+      try {
+        await NativeNotificationSettings.openNotificationSettings();
+        return { enabled: false, reason: 'settings' };
+      } catch {
+        return { enabled: false, reason: 'denied' };
+      }
+    }
+    return { enabled: false, reason: 'denied' };
+  }
 
   saveEnabled(true);
   emit(NATIVE_PUSH_SETTING_EVENT);
@@ -196,10 +207,16 @@ export async function nativePushInvitation(userId) {
   if (isNativePushEnabled() || readPushChoice(userId) === 'off') return null;
   const { PushNotifications } = await import('@capacitor/push-notifications');
   const { receive } = await PushNotifications.checkPermissions();
-  if (receive === 'denied') return null;
+  if (receive === 'denied') return readPushChoice(userId) ? null : 'settings';
   if (receive !== 'granted' || localStorage.getItem(NATIVE_PUSH_ENABLED_KEY) === 'off') return readPushChoice(userId) ? null : 'ask';
   await requestNativePush(userId);
   return null;
+}
+
+export async function openNativeNotificationSettings() {
+  if (Capacitor.getPlatform() !== 'android') return false;
+  await NativeNotificationSettings.openNotificationSettings();
+  return true;
 }
 
 /** `pause` : simple déconnexion, l'appareil sera réactivé au retour du compte. */

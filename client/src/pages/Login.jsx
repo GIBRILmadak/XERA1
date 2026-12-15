@@ -150,8 +150,8 @@ export default function Login() {
         throw err;
       }
       setGoogleConsentOpen(false);
-    } catch {
-      setError('Connexion Google indisponible. Réessayez.');
+    } catch (err) {
+      setError(err?.message || 'Connexion Google indisponible. Réessayez.');
     } finally {
       setBusy(false);
     }
