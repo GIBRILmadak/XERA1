@@ -8,15 +8,15 @@ import AdCard from '../components/AdCard';
 import { Avatar, CardSkeleton, EmptyState, IconLink } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
-import { fetchEncouraged, fetchFeed, fetchFollowing } from '../services/data';
+import { fetchEncouraged, fetchFollowing } from '../services/data';
 import { useUnread } from '../hooks/useUnread';
 import Landing from './Landing';
 import LiveRail from '../components/LiveRail';
 import Announcements from '../components/Announcements';
 import { distributeFeed, rankFeedDetailed } from '../services/feedAlgo';
 import { loadBadgeSets } from '../services/badges';
-import { countNewer, feedPrefs, fetchActiveAds, fetchFeedByIds, fetchFeedPage, fetchFeedV2SnapshotPage, fetchForYouCandidates, fetchSavedContent, interleaveAds } from '../services/feed';
-import { FEED_ALGO_V2_ENABLED, getFeedEventId, getFeedSessionId, queueFeedEvent } from '../services/feedEvents';
+import { countNewer, feedPrefs, fetchActiveAds, fetchFeedByIds, fetchFeedPage, fetchForYouCandidates, fetchSavedContent, interleaveAds } from '../services/feed';
+import { getFeedEventId, queueFeedEvent, startFeedSession } from '../services/feedEvents';
 import { runFeedWithFallback } from '../services/feedFallback';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, readFeedScrollPosition, readFeedView, resumeFeedScrollTracking, saveFeedScrollPosition, saveFeedView } from '../services/feedViewState';
 import { displayName } from '../lib/format';
@@ -190,14 +190,6 @@ function FeedRows({ rows, contentCache, rowHeights, initialStart, restoreScrollT
   );
 }
 
-function rankCandidates(items, context) {
-  const result = rankFeedDetailed(items, context);
-  if (import.meta.env.DEV && import.meta.env.VITE_FEED_DEBUG === 'true') {
-    globalThis.__XERA1_FEED_SCORE_DETAILS__ = result.details;
-  }
-  return result.items;
-}
-
 const feedClock = () => globalThis.performance?.now?.() ?? Date.now();
 
 function recordFeedTiming(userId, sessionId, eventType, scope, startedAt) {
@@ -208,6 +200,22 @@ function recordFeedTiming(userId, sessionId, eventType, scope, startedAt) {
     event_id: getFeedEventId(userId, sessionId, eventType, scope),
     duration_ms: durationMs,
   });
+}
+
+function recordDelivered(userId, sessionId, contents) {
+  for (const content of contents) {
+    queueFeedEvent(userId, {
+      event_type: 'delivered',
+      content_id: content.id,
+      session_id: sessionId,
+      event_id: getFeedEventId(userId, sessionId, 'delivered', content.id),
+    });
+  }
+}
+
+/** Il reste des preuves classées, ou des preuves plus anciennes à charger ensuite. */
+function snapshotHasMore(snapshot) {
+  return snapshot.nextOffset < snapshot.order.length || Boolean(snapshot.recentCursor);
 }
 
 export default function Home() {
@@ -276,8 +284,6 @@ function Feed({ embedded = false }) {
   const [reload, setReload] = useState(0);
   const followed = useRef([]);
   const feedSnapshot = useRef(canRestoreView ? initialView.snapshot || null : null);
-  const v2Fallback = useRef(false);
-  const previousFilter = useRef(filter);
   const restoringView = useRef(canRestoreView ? initialView : null);
   const viewReady = useRef(canRestoreView);
   const sentinel = useRef();
@@ -403,10 +409,6 @@ function Feed({ embedded = false }) {
     if (restoringView.current && restoringView.current.filter === filter && reload === 0) return undefined;
     restoringView.current = null;
     viewReady.current = false;
-    if (previousFilter.current !== filter) {
-      previousFilter.current = filter;
-      v2Fallback.current = false;
-    }
     feedSnapshot.current = null;
     setContentCache({});
     setItems(null);
@@ -424,79 +426,44 @@ function Feed({ embedded = false }) {
           raw = followed.current.length ? await fetchFeedPage({ userIds: followed.current, limit: PAGE }) : [];
           list = visible(raw);
         } else if (filter === 'all') {
-          const loadLegacyForYou = async () => {
-            const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-            const [recent, follows, badgeSets, trending] = await Promise.all([
-              fetchFeedPage({ limit: 60 }),
-              userId ? fetchFollowing(userId) : [],
-              loadBadgeSets(),
-              fetchFeed({ order: 'top', since: weekAgo, limit: 30 }).catch(() => []),
-            ]);
-            const fromFollows = follows.length ? await fetchFeedPage({ userIds: follows.slice(0, 200), limit: 30 }).catch(() => []) : [];
-            followed.current = follows;
-            const pool = [...new Map([...recent, ...trending, ...fromFollows].map((content) => [content.id, content])).values()];
-            return { raw: recent, list: rankCandidates(visible(pool), { user, followedIds: new Set(follows), badgeSets }) };
-          };
-
-          if (FEED_ALGO_V2_ENABLED && !v2Fallback.current) {
-            const v2StartedAt = feedClock();
-            const sessionId = getFeedSessionId(userId, 'for_you', 'all');
-            const result = await runFeedWithFallback(async () => {
-              const candidatesStartedAt = feedClock();
-              const [candidatePool, badgeSets] = await Promise.all([fetchForYouCandidates({ userId, user }), loadBadgeSets()]);
-              recordFeedTiming(userId, sessionId, 'candidate_fetch', 'candidate-pool', candidatesStartedAt);
-              const follows = candidatePool.followingIds;
-              followed.current = follows;
-              const ranked = rankFeedDetailed(visible(candidatePool.items), {
-                user,
-                followedIds: new Set(follows),
-                followedPageIds: new Set(candidatePool.followingPageIds || []),
-                serverProfile: candidatePool.profile,
-                badgeSets,
-              });
-              if (import.meta.env.DEV && import.meta.env.VITE_FEED_DEBUG === 'true') {
-                globalThis.__XERA1_FEED_SCORE_DETAILS__ = ranked.details;
-              }
-              const distributed = distributeFeed(ranked.items, ranked.details, { sessionId });
-              const pageStartedAt = feedClock();
-              const page = await fetchFeedV2SnapshotPage({
-                sessionId,
-                mode: 'for_you',
-                filter: 'all',
-                candidateIds: distributed.items.map((content) => content.id),
-                offset: 0,
-                limit: PAGE,
-              });
-              const pageContent = await fetchFeedByIds(page.contentIds);
-              recordFeedTiming(userId, sessionId, 'snapshot_page', 'offset:0', pageStartedAt);
-              recordFeedTiming(userId, sessionId, 'feed_load', 'initial-load', v2StartedAt);
-              const pageList = visible(pageContent);
-              return {
-                raw: pageContent,
-                list: pageList,
-                snapshot: { sessionId, nextOffset: page.nextOffset, total: page.total, hasMore: page.hasMore },
-              };
-            }, loadLegacyForYou, (error) => {
-              console.warn('V2 feed snapshot unavailable; falling back to recent posts:', error?.message || 'RPC unavailable');
-              recordFeedTiming(userId, sessionId, 'feed_fallback', 'fallback', v2StartedAt);
-              feedSnapshot.current = null;
-              v2Fallback.current = true;
+          const startedAt = feedClock();
+          const sessionId = startFeedSession(userId);
+          const result = await runFeedWithFallback(async () => {
+            const [pool, badgeSets] = await Promise.all([fetchForYouCandidates({ userId, user }), loadBadgeSets()]);
+            recordFeedTiming(userId, sessionId, 'candidate_fetch', 'candidate-pool', startedAt);
+            followed.current = pool.followingIds;
+            const ranked = rankFeedDetailed(visible(pool.items), {
+              user,
+              followedIds: new Set(pool.followingIds),
+              followedPageIds: new Set(pool.followingPageIds),
+              serverProfile: pool.profile,
+              seenAtById: pool.seenAtById,
+              audienceById: pool.audienceById,
+              badgeSets,
             });
-            ({ raw, list } = result.value);
-            if (!result.usedFallback) {
-              feedSnapshot.current = result.value.snapshot;
-              for (const content of list) {
-                queueFeedEvent(userId, {
-                  event_type: 'delivered',
-                  content_id: content.id,
-                  session_id: sessionId,
-                  event_id: getFeedEventId(userId, sessionId, 'delivered', content.id),
-                });
-              }
+            const distributed = distributeFeed(ranked.items, ranked.details, { sessionId });
+            if (import.meta.env.DEV && import.meta.env.VITE_FEED_DEBUG === 'true') {
+              globalThis.__XERA1_FEED_SCORE_DETAILS__ = distributed.details;
             }
-          } else {
-            ({ raw, list } = await loadLegacyForYou());
-          }
+            recordFeedTiming(userId, sessionId, 'feed_load', 'initial-load', startedAt);
+            const order = distributed.items.map((content) => content.id);
+            return {
+              raw: pool.items,
+              // Déjà téléchargées avec la sélection : aucune requête de plus.
+              list: distributed.items.slice(0, PAGE),
+              snapshot: { sessionId, order, nextOffset: PAGE, recentCursor: pool.recentCursor },
+            };
+          }, async () => {
+            const recent = await fetchFeedPage({ limit: PAGE });
+            return { raw: recent, list: visible(recent), snapshot: null };
+          }, (error) => {
+            console.warn('Personalized feed unavailable; showing recent posts:', error?.message || 'network error');
+            recordFeedTiming(userId, sessionId, 'feed_fallback', 'fallback', startedAt);
+          });
+          if (!alive) return;
+          ({ raw, list } = result.value);
+          feedSnapshot.current = result.value.snapshot;
+          if (feedSnapshot.current) recordDelivered(userId, sessionId, list);
         } else {
           raw = await fetchFeedPage({ filter: filter === 'recent' ? 'all' : filter, limit: PAGE });
           list = visible(raw);
@@ -509,7 +476,7 @@ function Feed({ embedded = false }) {
         const oldest = timestamps.length ? timestamps.reduce((min, value) => (!min || value < min ? value : min), null) : null;
         newestAt.current = raw.reduce((m, c) => (!m || c.created_at > m ? c.created_at : m), null);
         setCursor(oldest);
-        setHasMore(filter !== 'saved' && (feedSnapshot.current ? feedSnapshot.current.hasMore : raw.length >= (filter === 'all' ? 60 : PAGE)));
+        setHasMore(filter !== 'saved' && (feedSnapshot.current ? snapshotHasMore(feedSnapshot.current) : raw.length >= PAGE));
         withEncouraged(list.slice(0, FEED_CONTENT_CACHE_SIZE));
       } catch {
         if (alive) {
@@ -531,36 +498,28 @@ function Feed({ embedded = false }) {
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore || (!cursor && !feedSnapshot.current)) return;
     setLoadingMore(true);
-    const v2StartedAt = feedClock();
-    const v2SessionId = feedSnapshot.current?.sessionId;
     try {
-      if (FEED_ALGO_V2_ENABLED && feedSnapshot.current) {
-        const snapshot = feedSnapshot.current;
-        const page = await fetchFeedV2SnapshotPage({
-          sessionId: snapshot.sessionId,
-          mode: 'for_you',
-          filter: 'all',
-          offset: snapshot.nextOffset,
-          limit: PAGE,
-        });
-        const raw = await fetchFeedByIds(page.contentIds);
-        recordFeedTiming(userId, snapshot.sessionId, 'snapshot_page', `offset:${snapshot.nextOffset}`, v2StartedAt);
+      const snapshot = feedSnapshot.current;
+      if (snapshot) {
+        const startedAt = feedClock();
+        const raw = await fetchFeedByIds(snapshot.order.slice(snapshot.nextOffset, snapshot.nextOffset + PAGE));
+        recordFeedTiming(userId, snapshot.sessionId, 'snapshot_page', `offset:${snapshot.nextOffset}`, startedAt);
+        if (feedSnapshot.current !== snapshot) return;
         const seen = new Set((items || []).map((content) => content.id));
         const next = visible(raw).filter((content) => !seen.has(content.id));
         setItems((prev) => [...(prev || []), ...next.map(feedReference)]);
         setContentCache((prev) => extendContentCache(prev, next));
-        const timestamps = [...(items || []), ...raw].map((content) => content.created_at).filter(Boolean);
-        setCursor(timestamps.length ? timestamps.reduce((min, value) => (!min || value < min ? value : min), null) : cursor);
-        feedSnapshot.current = { ...snapshot, nextOffset: page.nextOffset, total: page.total, hasMore: page.hasMore };
-        setHasMore(page.hasMore);
-        for (const content of next) {
-          queueFeedEvent(userId, {
-            event_type: 'delivered',
-            content_id: content.id,
-            session_id: snapshot.sessionId,
-            event_id: getFeedEventId(userId, snapshot.sessionId, 'delivered', content.id),
-          });
+        const advanced = { ...snapshot, nextOffset: snapshot.nextOffset + PAGE };
+        setHasMore(snapshotHasMore(advanced));
+        if (advanced.nextOffset < snapshot.order.length) {
+          feedSnapshot.current = advanced;
+        } else {
+          // Sélection épuisée : le fil continue avec les preuves plus anciennes.
+          feedSnapshot.current = null;
         }
+        // Change à chaque page : le défilement se relance même si elle est vide.
+        setCursor(advanced.nextOffset < snapshot.order.length ? `offset:${advanced.nextOffset}` : snapshot.recentCursor);
+        recordDelivered(userId, snapshot.sessionId, next);
         withEncouraged(next);
         return;
       }
@@ -573,18 +532,8 @@ function Feed({ embedded = false }) {
       setCursor(raw[raw.length - 1]?.created_at || null);
       setHasMore(raw.length >= PAGE);
       withEncouraged(next);
-    } catch (error) {
-      if (feedSnapshot.current) {
-        console.warn('V2 feed page unavailable; restarting with recent posts:', error?.message || 'RPC unavailable');
-        recordFeedTiming(userId, v2SessionId, 'feed_fallback', 'fallback', v2StartedAt);
-        feedSnapshot.current = null;
-        v2Fallback.current = true;
-        setItems(null);
-        setReload((value) => value + 1);
-        toast('info', 'Fil actualisé', 'La pagination personnalisée est indisponible ; les publications récentes sont affichées.');
-      } else {
-        toast('error', 'Chargement impossible', 'Réessayez dans un instant.');
-      }
+    } catch {
+      toast('error', 'Chargement impossible', 'Réessayez dans un instant.');
     } finally {
       setLoadingMore(false);
     }
@@ -622,12 +571,10 @@ function Feed({ embedded = false }) {
 
   function showFresh() {
     topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    v2Fallback.current = false;
     setReload((r) => r + 1);
   }
 
   function refreshFeed() {
-    v2Fallback.current = false;
     setReload((value) => value + 1);
   }
 
@@ -706,7 +653,7 @@ function Feed({ embedded = false }) {
               <Icon name="refresh" />
             </button>
           </div>
-          {meta.ranked && <p className="feed-hint"><Icon name="insights" size={15} /> Classé pour vous selon vos encouragements, vos abonnements et l’élan des projets.</p>}
+          {meta.ranked && <p className="feed-hint"><Icon name="insights" size={15} /> Classé pour vous selon ce que vous regardez, vos encouragements, vos abonnements et l’élan des projets.</p>}
         </div>
 
         {fresh > 0 && (

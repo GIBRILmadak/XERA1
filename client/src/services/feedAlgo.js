@@ -8,34 +8,49 @@ import { extractHashtags } from '../lib/hashtags.js';
 export const FEED_RANKING_CONFIG = Object.freeze({
   freshnessHalfLifeHours: 72,
   engagementEvidenceHalfLifeHours: 168,
-  preferenceHalfLifeHours: 72,
+  // Une semaine : un membre qui revient chaque week-end garde un fil à son goût.
+  preferenceHalfLifeHours: 168,
   preferenceUpdateIntervalHours: 3,
-  weights: Object.freeze({ affinity: 8, engagement: 6, proofQuality: 6, freshness: 4, regularity: 3 }),
+  weights: Object.freeze({ affinity: 12, engagement: 6, proofQuality: 4, freshness: 5, regularity: 2 }),
   maxPenalty: 6,
   seenPenalty: 1.5,
   ownPostPenalty: 1.5,
   explorationRate: 0.15,
   maxPostsPerAuthorWindow: 2,
   authorWindowSize: 10,
+  // Plans Pro, Pages vérifiées et badge Fata : au plus 5 publications sur 10 (CGU, « Visibilité »).
+  strongBoostMultiplier: 3,
+  maxBoostedPostsPerWindow: 5,
   candidateLimit: 200,
+  // Une preuve déjà vue repasse derrière tout ce qui ne l'a pas été.
+  seenCooldownHours: 14 * 24,
+  ownPostCooldownHours: 24,
 });
+const LEGACY_EVENT_HALF_LIFE_HOURS = 72;
 export const FATA_BOOST = 5;
 export const PAGE_BOOST = 5;
 export const PLAN_BOOST = Object.freeze({ pro: 3, medium: 1.5, standard: 1.125 });
+/**
+ * Force de chaque signal. Une simple apparition à l'écran (`view`) ne compte
+ * presque pas : c'est le temps réellement passé (`dwell`, `completion`) et les
+ * gestes volontaires qui révèlent un goût.
+ */
 export const FEED_SIGNAL_WEIGHTS = Object.freeze({
   follow: 8,
+  share: 7,
   bookmark: 6,
-  share: 6,
   comment: 5,
+  like: 4,
+  completion: 4,
   open: 3,
-  completion: 2,
-  watch: 1.25,
-  view: 2,
-  like: 1,
-  quick_skip: -2,
-  hide_post: -2,
-  hide_author: -2,
+  replay: 3,
+  dwell: 3,
   search_open: 3,
+  watch: 1,
+  view: 0.25,
+  quick_skip: -1.5,
+  hide_post: -6,
+  hide_author: -8,
 });
 const INVERSE_ACTION = { unlike: 'like', unbookmark: 'bookmark', unfollow: 'follow', unhide_post: 'hide_post', unhide_author: 'hide_author' };
 
@@ -84,7 +99,7 @@ function save(userId, prefs) {
   }
 }
 
-/** Charge les préférences et applique une décroissance configurable de 72 h. */
+/** Charge les préférences et applique la décroissance configurée. */
 export function loadPrefs(userId) {
   let prefs;
   let storedPrefs = null;
@@ -117,7 +132,7 @@ export function loadPrefs(userId) {
     // inactive toggle events are never used as ranking signals.
     if (!migrateEventDecay || event.active !== true) return [id, event];
     const ageAtLastDecayHours = Math.max(0, Math.min(90 * 24, (previousUpdatedAt - Number(event.at)) / 3600000));
-    const restoredWeight = Number(event.weight) * 2 ** (ageAtLastDecayHours / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
+    const restoredWeight = Number(event.weight) * 2 ** (ageAtLastDecayHours / LEGACY_EVENT_HALF_LIFE_HOURS);
     return [id, { ...event, weight: Math.max(-8, Math.min(8, restoredWeight)) }];
   }));
   const prefsNeedSave = Object.keys(prefs.events).length !== Object.keys(rawEvents).length || migrateEventDecay;
@@ -181,8 +196,23 @@ function eventWeightAt(event, now) {
   return finiteNumber(event?.weight, 0, -8, 8) * 0.5 ** (ageHours / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
 }
 
-/** Apprentissage : encouragement (« like »), vue prolongée (« view »). */
-export function recordInteraction(userId, content, action, { eventId, reverseEventId } = {}) {
+/**
+ * Intérêt révélé par le temps passé sur une carte, de 0 à 1. Le temps est comparé
+ * à celui qu'il faut pour la lire : un long texte n'est pas avantagé.
+ */
+export function dwellStrength(content, durationMs) {
+  const duration = finiteNumber(durationMs, 0, 0, 60000);
+  const textLength = Math.min(600, String(content?.description || '').trim().length);
+  const hasMedia = Boolean(content?.media_url || content?.media_urls?.length);
+  const expected = 2500 + textLength * 45 + (hasMedia ? 2000 : 0);
+  return clamp((duration / expected - 0.4) / 1.1);
+}
+
+/**
+ * Apprentissage : enregistre un signal une seule fois par `eventId`.
+ * `strength` (0 à 1) module les signaux graduels comme le temps de lecture.
+ */
+export function recordInteraction(userId, content, action, { eventId, reverseEventId, strength = 1 } = {}) {
   if (!userId || !content || !action) return false;
   const inverse = INVERSE_ACTION[action];
   if (content.user_id && content.user_id === userId && !inverse) return false;
@@ -202,8 +232,8 @@ export function recordInteraction(userId, content, action, { eventId, reverseEve
     const id = String(eventId || `${action}:${contentKey}`);
     const previous = prefs.events[id];
     if (previous?.active) return false;
-    const weight = Number(FEED_SIGNAL_WEIGHTS[action]);
-    if (!Number.isFinite(weight)) return false;
+    const weight = Number(FEED_SIGNAL_WEIGHTS[action]) * finiteNumber(strength, 0, 0, 1);
+    if (!Number.isFinite(weight) || Math.abs(weight) < 0.05) return false;
     const event = { action, weight, dimensions: interactionDimensions(content), active: true, at: now };
     applyContribution(prefs, event, 1);
     prefs.events[id] = event;
@@ -329,22 +359,56 @@ function finiteNumber(value, fallback = 0, min = -Infinity, max = Infinity) {
   const number = Number(value);
   return Number.isFinite(number) ? clamp(number, min, max) : fallback;
 }
-const normalizedPreference = (value, scale) => 0.5 + 0.5 * Math.tanh(finiteNumber(value, 0, -100, 100) / scale);
 
-function localContentSignal(prefs, contentId, now) {
-  let total = 0;
-  let quickSkipNet = 0;
-  for (const event of Object.values(prefs.events || {})) {
-    if (!event.active || event.dimensions?.content !== contentId) continue;
-    if (now - Number(event.at) > 90 * 864e5) continue;
-    const weight = eventWeightAt(event, now);
-    total += weight;
-    if (event.action === 'quick_skip') quickSkipNet += weight;
-  }
-  return { value: clamp(0.5 + total / 20), net: total, quickSkipNet };
+/**
+ * Échelle d'une famille de préférences. Elle grandit avec le goût le plus fort :
+ * chez un membre très actif, les préférences restent comparables entre elles au
+ * lieu d'être toutes au maximum.
+ */
+function preferenceScale(map, base) {
+  let strongest = 0;
+  for (const value of Object.values(map || {})) strongest = Math.max(strongest, Math.abs(finiteNumber(value, 0, -100, 100)));
+  return Math.max(base, strongest / 2);
 }
 
-function engagementScore(content, localSignal, ageHours) {
+/** Signaux déjà reçus par contenu, en un seul passage sur l'historique local. */
+function indexContentSignals(prefs, now) {
+  const index = new Map();
+  for (const event of Object.values(prefs.events || {})) {
+    const contentId = event.dimensions?.content;
+    if (!event.active || !contentId || now - Number(event.at) > 90 * 864e5) continue;
+    const weight = eventWeightAt(event, now);
+    const signal = index.get(contentId) || { net: 0, quickSkipNet: 0 };
+    signal.net += weight;
+    if (event.action === 'quick_skip') signal.quickSkipNet += weight;
+    index.set(contentId, signal);
+  }
+  return index;
+}
+
+/** Réaction de toute l'audience (0 à 1), lissée tant que peu de membres l'ont vue. */
+function audienceScore(stats) {
+  const viewers = finiteNumber(stats?.viewers, 0, 0, 1e9);
+  if (!viewers) return null;
+  const prior = 8;
+  const rate = (count, expected) => (finiteNumber(count, 0, 0, viewers) + expected * prior) / (viewers + prior);
+  const value = clamp(0.5
+    + 0.7 * (rate(stats.retained, 0.5) - 0.5)
+    + 0.5 * (rate(stats.completed, 0.2) - 0.2)
+    + 1.5 * (rate(stats.positive, 0.08) - 0.08)
+    - 4 * (rate(stats.negative, 0.01) - 0.01));
+  return { value, confidence: viewers / (viewers + prior) };
+}
+
+function engagementScore(content, localSignal, ageHours, stats) {
+  const counters = counterEngagement(content, localSignal, ageHours);
+  const audience = audienceScore(stats);
+  if (!audience) return counters;
+  // Le temps passé par l'audience est plus fiable que les compteurs publics.
+  return clamp(counters + audience.confidence * 0.65 * (audience.value - counters));
+}
+
+function counterEngagement(content, localSignal, ageHours) {
   const views = Math.floor(finiteNumber(content.views, 0, 0, 1e9));
   const rawEncouragements = Math.floor(finiteNumber(content.encouragements_count ?? content.encouragements, 0, 0, 1e9));
   if (views === 0 && rawEncouragements === 0) return 0.75 * 0.5 + 0.25 * localSignal.value;
@@ -387,40 +451,62 @@ function contentPageId(content) {
   return content?.page_id || content?.arcs?.page_id || null;
 }
 
-function affinityScore(content, prefs, followedIds, followedPageIds, role, coldStart) {
+/** Goûts du membre, préparés une fois pour tout le classement. */
+function prepareTastes(prefs) {
+  const signalFor = (map, base) => {
+    const scale = preferenceScale(map, base);
+    return (name) => (name ? Math.tanh(finiteNumber(map?.[name], 0, -100, 100) / scale) : 0);
+  };
+  const tags = { ...prefs.tags };
+  for (const [term, value] of Object.entries(prefs.queries || {})) tags[term] = (Number(tags[term]) || 0) + (Number(value) || 0);
+  const querySignal = signalFor(prefs.queries, 12);
+  return {
+    type: signalFor(prefs.types, 12),
+    state: signalFor(prefs.states, 12),
+    author: signalFor(prefs.users, 16),
+    page: signalFor(prefs.pages, 16),
+    arc: signalFor(prefs.arcs, 12),
+    tag: signalFor(tags, 12),
+    queries: Object.entries(prefs.queries || {})
+      .filter(([term, value]) => term.length >= 3 && Number.isFinite(Number(value)) && Number(value) !== 0)
+      .sort((a, b) => Math.abs(Number(b[1])) - Math.abs(Number(a[1])) || a[0].localeCompare(b[0]))
+      .slice(0, 20)
+      .map(([term]) => [term, querySignal(term)]),
+  };
+}
+
+/** Le signal le plus marqué domine, pour qu'une longue liste ne le dilue pas. */
+function strongestSignal(values) {
+  if (!values.length) return 0;
+  const strongest = values.reduce((best, value) => (Math.abs(value) > Math.abs(best) ? value : best), 0);
+  return 0.7 * strongest + 0.3 * (values.reduce((sum, value) => sum + value, 0) / values.length);
+}
+
+function affinityScore(content, prefs, tastes, followedIds, followedPageIds, role) {
   const tags = contentTags(content);
-  const tagValues = tags.map((tag) => normalizedPreference((Number(prefs.tags[tag]) || 0) + (Number(prefs.queries[tag]) || 0), 12));
   const text = `${String(content.title || '')} ${String(content.description || '')}`.toLowerCase().slice(0, 8000);
-  const queryEntries = Object.entries(prefs.queries || {})
-    .filter(([, value]) => Number.isFinite(Number(value)) && Number(value) !== 0)
-    .sort((a, b) => Math.abs(Number(b[1])) - Math.abs(Number(a[1])) || a[0].localeCompare(b[0]))
-    .slice(0, 20);
-  const queryValues = queryEntries.filter(([term]) => term.length >= 3 && (text.includes(term) || tags.includes(term))).map(([, value]) => normalizedPreference(value, 12));
-  const followed = Boolean(content.user_id && followedIds?.has?.(content.user_id));
-  const authorAffinity = normalizedPreference(prefs.users[content.user_id], 16);
   const pageId = contentPageId(content);
   const isPagePost = content.author_type === 'PAGE_PRO' || Boolean(pageId);
+  const followedUser = Boolean(content.user_id && followedIds?.has?.(content.user_id));
   const followedPage = Boolean(pageId && followedPageIds?.has?.(pageId));
-  const pagePreference = pageId ? normalizedPreference(prefs.pages[pageId], 16) : 0.5;
-  const pageAffinity = pageId ? 0.7 * pagePreference + 0.3 * (followedPage ? 1 : 0.5) : 0.5;
-  const affinity = [
-    [normalizedPreference(prefs.types[content.type], 12), 0.10],
-    [normalizedPreference(prefs.states[content.state], 12), 0.08],
-    [authorAffinity, coldStart ? 0.08 : isPagePost ? 0.12 : 0.18],
-    [pageAffinity, isPagePost ? 0.18 : 0.04],
-    [tagValues.length ? tagValues.reduce((a, b) => a + b, 0) / tagValues.length : 0.5, 0.20],
-    [normalizedPreference(prefs.arcs[content.arc_id], 12), 0.12],
-    [queryValues.length ? queryValues.reduce((a, b) => a + b, 0) / queryValues.length : 0.5, coldStart ? 0.08 : 0.10],
-    [followed ? 1 : 0.5, 0.10],
-    [roleAffinity(content, role), 0.05],
-  ];
-  const totalWeight = affinity.reduce((sum, [, weight]) => sum + weight, 0);
+  const author = tastes.author(content.user_id);
+  const page = tastes.page(pageId);
+  // Les signaux s'additionnent : ceux qui manquent sont neutres et ne diluent rien.
+  const evidence = author * (isPagePost ? 0.5 : 0.9)
+    + page * 0.9
+    + strongestSignal(tags.map(tastes.tag))
+    + tastes.arc(content.arc_id) * 0.6
+    + strongestSignal(tastes.queries.filter(([term]) => text.includes(term)).map(([, value]) => value)) * 0.5
+    + tastes.type(content.type) * 0.4
+    + tastes.state(content.state) * 0.25
+    + (followedUser || followedPage ? 0.7 : 0)
+    + (roleAffinity(content, role) - 0.5) * 0.8;
   return {
-    value: clamp(affinity.reduce((sum, [value, weight]) => sum + value * weight, 0) / totalWeight),
-    authorAffinity,
-    pageAffinity,
+    value: 0.5 + 0.5 * Math.tanh(evidence),
+    authorAffinity: 0.5 + 0.5 * author,
+    pageAffinity: pageId ? clamp(0.5 + 0.35 * page + (followedPage ? 0.15 : 0)) : 0.5,
     followedPage,
-    followedUser: followed,
+    followedUser,
     matchingTags: tags.filter((tag) => Number(prefs.tags[tag]) > 0).slice(0, 10),
   };
 }
@@ -431,24 +517,32 @@ function regularityScore(content) {
   return clamp((content.arc_id ? 0.35 : 0) + (day > 0 ? Math.min(0.4, Math.log1p(day) / Math.log1p(90) * 0.4) : 0) + momentum * 0.25);
 }
 
-function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, coldStart, now, user, badgeSets }) {
+function scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, audienceById, followedIds, followedPageIds, role, now, user, badgeSets }) {
   const createdAt = Date.parse(content.created_at || '');
   const ageHours = Number.isFinite(createdAt) ? Math.max(0, (now - createdAt) / 3600000) : Infinity;
   const freshness = Number.isFinite(ageHours) ? 0.5 ** (ageHours / FEED_RANKING_CONFIG.freshnessHalfLifeHours) : 0;
-  const localSignal = localContentSignal(prefs, content.id, now);
-  const affinityDetail = affinityScore(content, prefs, followedIds, followedPageIds, role, coldStart);
+  const signal = contentSignals.get(content.id) || { net: 0, quickSkipNet: 0 };
+  const localSignal = { ...signal, value: clamp(0.5 + signal.net / 20) };
+  const affinityDetail = affinityScore(content, prefs, tastes, followedIds, followedPageIds, role);
   const affinity = affinityDetail.value;
-  const engagement = engagementScore(content, localSignal, ageHours);
+  const engagement = engagementScore(content, localSignal, ageHours, audienceById?.get?.(content.id));
   const quality = proofQuality(content);
   const regularity = regularityScore(content);
-  const seenAt = finiteNumber(prefs.seen?.[content.id], NaN, 0, now + 60000);
-  const seenAgeHours = Number.isFinite(seenAt) && seenAt <= now ? (now - seenAt) / 3600000 : Infinity;
+  const seenAt = Math.max(
+    finiteNumber(prefs.seen?.[content.id], -1, -1, now + 60000),
+    finiteNumber(seenAtById?.get?.(content.id), -1, -1, now + 60000),
+  );
+  const seenAgeHours = seenAt >= 0 ? Math.max(0, now - seenAt) / 3600000 : Infinity;
   const seenPenalty = Number.isFinite(seenAgeHours)
     ? FEED_RANKING_CONFIG.seenPenalty * 0.5 ** (seenAgeHours / FEED_RANKING_CONFIG.freshnessHalfLifeHours)
     : 0;
-  const ownPenalty = user?.id && content.user_id === user.id ? FEED_RANKING_CONFIG.ownPostPenalty : 0;
+  const isOwn = Boolean(user?.id && content.user_id === user.id);
+  const alreadySeen = seenAgeHours < FEED_RANKING_CONFIG.seenCooldownHours
+    || (isOwn && ageHours >= FEED_RANKING_CONFIG.ownPostCooldownHours);
+  const ownPenalty = isOwn ? FEED_RANKING_CONFIG.ownPostPenalty : 0;
   const negativeSignalPenalty = Math.min(1.5, Math.max(0, -localSignal.net) / 8);
-  const quickSkipPenalty = Math.min(4, Math.max(0, -localSignal.quickSkipNet) * 2);
+  // Passée vite puis lue ou encouragée : le rejet est annulé.
+  const quickSkipPenalty = localSignal.net < 0 ? Math.min(4, Math.max(0, -localSignal.quickSkipNet) * 2) : 0;
   const penalties = Math.min(FEED_RANKING_CONFIG.maxPenalty, seenPenalty + ownPenalty + negativeSignalPenalty + quickSkipPenalty);
   const weights = FEED_RANKING_CONFIG.weights;
   const contributions = {
@@ -477,6 +571,7 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
     freshness,
     regularity,
     penalties,
+    alreadySeen,
     contributions,
     factors: { seenPenalty, ownPenalty, negativeSignalPenalty, quickSkipPenalty },
     signals: {
@@ -495,14 +590,19 @@ function scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, co
   };
 }
 
-/** Explainable, deterministic ranking for a bounded candidate array. */
-export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), serverProfile, badgeSets, now = Date.now() } = {}) {
+/**
+ * Explainable, deterministic ranking for a bounded candidate array.
+ * `audienceById` : réactions agrégées de l'audience ; `seenAtById` : preuves déjà
+ * vues sur un autre appareil. Les deux sont facultatifs.
+ */
+export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), serverProfile, audienceById, seenAtById, badgeSets, now = Date.now() } = {}) {
   if (!Array.isArray(items) || items.length === 0) return { items: [], details: [] };
   const prefs = mergeFeedPreferenceProfile(loadPrefs(user?.id), serverProfile);
   const role = viewerRole(user);
-  const coldStart = prefs.interactionCount < 15;
+  const tastes = prepareTastes(prefs);
+  const contentSignals = indexContentSignals(prefs, now);
   const scored = items.filter((content) => content && content.id && content.is_deleted !== true).map((content) => {
-    const detail = scoreBreakdown(content, { prefs, followedIds, followedPageIds, role, coldStart, now, user, badgeSets });
+    const detail = scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, audienceById, followedIds, followedPageIds, role, now, user, badgeSets });
     return { content, detail };
   });
   scored.sort((a, b) => b.detail.finalScore - a.detail.finalScore
@@ -530,84 +630,142 @@ function feedAuthorKey(content) {
   return content.user_id || `unknown:${content.id}`;
 }
 
-/** Session-seeded exploration and a strict rolling 2-per-10 author limit. */
-export function distributeFeed(items, details = [], { sessionId = 'cold-start', explorationRate = FEED_RANKING_CONFIG.explorationRate } = {}) {
+/** Publication portée par un boost fort (×3 ou plus). */
+function isStronglyBoosted(detail) {
+  const multiplier = finiteNumber(detail?.fataMultiplier, 1) * finiteNumber(detail?.planMultiplier, 1) * finiteNumber(detail?.pageMultiplier, 1);
+  return multiplier >= FEED_RANKING_CONFIG.strongBoostMultiplier;
+}
+
+/** Chance d'être testée auprès d'un nouveau public : élevée pour une preuve récente et peu vue. */
+function noveltyWeight(content, now) {
+  const ageDays = (now - Date.parse(content.created_at || '')) / 864e5;
+  const recency = Number.isFinite(ageDays) && ageDays > 7 ? 0.2 : 1;
+  return recency / (1 + finiteNumber(content.views, 0, 0, 1e9) / 50);
+}
+
+/** 0 : à découvrir ; 1 : déjà vue ; 2 : passée rapidement. Rien n'est supprimé du fil. */
+function feedTier(detail) {
+  if (finiteNumber(detail?.factors?.quickSkipPenalty, 0) >= 1) return 2;
+  return detail?.alreadySeen ? 1 : 0;
+}
+
+/**
+ * Compose le fil : d'abord ce qui n'a pas été vu, environ 15 % de découverte, et
+ * deux preuves au plus par auteur sur dix. S'il n'y a pas assez d'auteurs, la
+ * règle s'assouplit au lieu de raccourcir le fil. Les boosts forts occupent au plus
+ * cinq places sur dix, tant qu'il reste d'autres preuves à montrer.
+ */
+export function distributeFeed(items, details = [], { sessionId = 'cold-start', explorationRate = FEED_RANKING_CONFIG.explorationRate, now = Date.now() } = {}) {
   if (!Array.isArray(items) || items.length === 0) return { items: [], details: [], exploratoryIds: [] };
   const rate = clamp(finiteNumber(explorationRate, FEED_RANKING_CONFIG.explorationRate), 0, 0.5);
   const detailById = new Map((Array.isArray(details) ? details : []).map((detail) => [detail.contentId, detail]));
-  const ranked = items.filter((content) => content?.id).map((content, index) => ({
-    content,
-    detail: detailById.get(content.id) || { contentId: content.id, finalScore: items.length - index },
-    index,
-  })).filter(({ detail }) => finiteNumber(detail?.factors?.quickSkipPenalty, 0) < 1);
-  const exploreCount = Math.floor(ranked.length * rate);
-  const exploreStart = Math.floor(ranked.length * 0.25);
-  const exploration = ranked.slice(exploreStart).sort((a, b) =>
-    stableHash(`${sessionId}:${a.content.id}`) - stableHash(`${sessionId}:${b.content.id}`)
-      || String(a.content.id).localeCompare(String(b.content.id)),
-  ).slice(0, exploreCount);
-  const explorationIds = new Set(exploration.map(({ content }) => content.id));
-  const explorationPool = [...exploration];
-  const rankingPool = ranked.filter(({ content }) => !explorationIds.has(content.id));
+  const tiers = [[], [], []];
+  items.filter((content) => content?.id).forEach((content, index) => {
+    const detail = detailById.get(content.id) || { contentId: content.id, finalScore: items.length - index };
+    tiers[feedTier(detail)].push({ content, author: feedAuthorKey(content), score: finiteNumber(detail.finalScore, 0), boosted: isStronglyBoosted(detail) });
+  });
+
+  // Tirage pondéré et reproductible pour une même session.
+  const [unseen] = tiers;
+  const explorationPool = unseen.slice(Math.floor(unseen.length * 0.25))
+    .map((entry) => {
+      const draw = (stableHash(`${sessionId}:${entry.content.id}`) + 1) / 4294967297;
+      return { entry, order: -Math.log(draw) / noveltyWeight(entry.content, now) };
+    })
+    .sort((a, b) => a.order - b.order || String(a.entry.content.id).localeCompare(String(b.entry.content.id)))
+    .slice(0, Math.floor(unseen.length * rate))
+    .map(({ entry }) => entry);
+  const explorationIds = new Set(explorationPool.map(({ content }) => content.id));
+  tiers[0] = unseen.filter(({ content }) => !explorationIds.has(content.id));
+
   const out = [];
   const exploratoryIds = [];
-
-  const canAdd = (entry) => {
-    const authorId = feedAuthorKey(entry.content);
-    const lookback = FEED_RANKING_CONFIG.authorWindowSize - 1;
-    return out.slice(-lookback).filter((item) => feedAuthorKey(item) === authorId).length < FEED_RANKING_CONFIG.maxPostsPerAuthorWindow;
+  const authorCounts = () => {
+    const counts = new Map();
+    for (const { author } of out.slice(1 - FEED_RANKING_CONFIG.authorWindowSize)) counts.set(author, (counts.get(author) || 0) + 1);
+    return counts;
   };
-  const takeBest = (pool) => {
-    const eligible = pool.filter(canAdd);
+  const boostCapReached = () => out.slice(1 - FEED_RANKING_CONFIG.authorWindowSize)
+    .filter(({ boosted }) => boosted).length >= FEED_RANKING_CONFIG.maxBoostedPostsPerWindow;
+  const variation = ({ content }) => [
+    out.slice(-2).filter((item) => item.content.type === content.type).length >= 2 ? 1 : 0,
+    content.state && out.slice(-4).filter((item) => item.content.state === content.state).length >= 3 ? 1 : 0,
+    content.arc_id && out.slice(-5).filter((item) => item.content.arc_id === content.arc_id).length >= 3 ? 1 : 0,
+  ];
+  const takeBest = (pool, counts) => {
+    const eligible = pool.filter(({ author }) => (counts.get(author) || 0) < FEED_RANKING_CONFIG.maxPostsPerAuthorWindow);
     if (!eligible.length) return null;
-    const bestEntry = eligible.reduce((best, entry) =>
-      finiteNumber(entry.detail.finalScore, 0) > finiteNumber(best.detail.finalScore, 0) ? entry : best,
-    );
-    const bestScore = finiteNumber(bestEntry.detail.finalScore, 0);
-    const diversityMargin = Math.max(0.75, Math.abs(bestScore) * 0.08);
-    const variationScore = (content) => [
-      out.slice(-2).filter((item) => item.type === content.type).length >= 2 ? 1 : 0,
-      content.state && out.slice(-4).filter((item) => item.state === content.state).length >= 3 ? 1 : 0,
-      content.arc_id && out.slice(-5).filter((item) => item.arc_id === content.arc_id).length >= 3 ? 1 : 0,
-    ];
-    const typeVaried = eligible.filter(({ content, detail }) => variationScore(content)[0] === 0
-      && bestScore - finiteNumber(detail.finalScore, 0) <= diversityMargin);
-    const choices = typeVaried.length ? typeVaried : [bestEntry];
-    let selected = choices[0];
-    let selectedScore = variationScore(selected.content);
-    for (const entry of choices.slice(1)) {
-      const score = variationScore(entry.content);
-      if (score[0] < selectedScore[0]
-        || (score[0] === selectedScore[0] && score[1] < selectedScore[1])
-        || (score[0] === selectedScore[0] && score[1] === selectedScore[1] && score[2] < selectedScore[2])
-        || (score[0] === selectedScore[0] && score[1] === selectedScore[1] && score[2] === selectedScore[2]
-          && finiteNumber(entry.detail.finalScore, 0) > finiteNumber(selected.detail.finalScore, 0))) {
-        selected = entry;
-        selectedScore = score;
+    const best = eligible.reduce((top, entry) => (entry.score > top.score ? entry : top));
+    const margin = Math.max(0.75, Math.abs(best.score) * 0.08);
+    let selected = best;
+    let selectedVariation = variation(best);
+    if (selectedVariation.some(Boolean)) {
+      // Trop de cartes semblables à la suite : on varie, à pertinence presque égale.
+      const varied = eligible.filter((entry) => best.score - entry.score <= margin);
+      for (const entry of varied) {
+        const score = variation(entry);
+        const difference = score[0] - selectedVariation[0] || score[1] - selectedVariation[1] || score[2] - selectedVariation[2];
+        if (difference < 0 || (difference === 0 && entry.score > selected.score)) {
+          selected = entry;
+          selectedVariation = score;
+        }
       }
     }
-    pool.splice(pool.indexOf(selected), 1);
     return selected;
   };
+  /** Trop peu d'auteurs : celui qu'on a le moins vu récemment, jamais deux fois de suite si possible. */
+  const takeRelaxed = (pool, counts) => {
+    const lastAuthor = out[out.length - 1]?.author;
+    const cost = (entry) => (counts.get(entry.author) || 0) + (entry.author === lastAuthor ? 10 : 0);
+    return pool.reduce((top, entry) => {
+      if (!top) return entry;
+      const difference = cost(entry) - cost(top);
+      return difference < 0 || (difference === 0 && entry.score > top.score) ? entry : top;
+    }, null);
+  };
+  const add = (pool, entry) => {
+    pool.splice(pool.indexOf(entry), 1);
+    out.push(entry);
+    if (explorationIds.has(entry.content.id)) exploratoryIds.push(entry.content.id);
+  };
 
-  while (out.length < ranked.length) {
-    const position = out.length;
-    const explorationSlot = Math.floor((position + 1) * rate) > Math.floor(position * rate);
-    const preferredPool = explorationSlot ? explorationPool : rankingPool;
-    const otherPool = explorationSlot ? rankingPool : explorationPool;
-    const selected = (explorationSlot && takeBest(explorationPool))
-      || takeBest(rankingPool)
-      || takeBest(explorationPool)
-      || takeBest(preferredPool)
-      || takeBest(otherPool);
-    if (!selected) break;
-    out.push(selected.content);
-    if (explorationIds.has(selected.content.id)) exploratoryIds.push(selected.content.id);
+  for (const pool of tiers) {
+    const exploration = pool === tiers[0] ? explorationPool : [];
+    while (pool.length || exploration.length) {
+      const counts = authorCounts();
+      const capped = boostCapReached();
+      const withinCap = (entries) => (capped ? entries.filter(({ boosted }) => !boosted) : entries);
+      const best = takeBest(withinCap(pool), counts);
+      const position = out.length;
+      if (exploration.length && Math.floor((position + 1) * rate) > Math.floor(position * rate)) {
+        const allowed = withinCap(exploration).filter(({ author }) => (counts.get(author) || 0) < FEED_RANKING_CONFIG.maxPostsPerAuthorWindow);
+        // Une découverte ne doit pas allonger une suite de cartes du même format.
+        const discovery = allowed.find((entry) => variation(entry)[0] === 0)
+          || (best && variation(best)[0] === 0 ? null : allowed[0]);
+        if (discovery) {
+          add(exploration, discovery);
+          continue;
+        }
+      }
+      if (best) {
+        add(pool, best);
+        continue;
+      }
+      const discovery = takeBest(withinCap(exploration), counts);
+      if (discovery) {
+        add(exploration, discovery);
+        continue;
+      }
+      // Plus rien d'autre à montrer : la limite des boosts cède avant celle des auteurs.
+      const overCap = capped && takeBest(pool, counts);
+      if (overCap) add(pool, overCap);
+      else add(pool.length ? pool : exploration, takeRelaxed(pool.length ? pool : exploration, counts));
+    }
   }
 
   return {
-    items: out,
-    details: out.map((content) => ({
+    items: out.map(({ content }) => content),
+    details: out.map(({ content }) => ({
       ...(detailById.get(content.id) || { contentId: content.id }),
       exploratory: explorationIds.has(content.id),
     })),

@@ -103,7 +103,7 @@ export default {
       id: 'classement',
       title: 'Ranking and talent search',
       blocks: [
-        'Automatic calculations decide the order of the feed. They use what you follow, open, encourage or hide, the quality and date of posts, how regularly their author posts and the benefits described in the [Terms](/cgu#visibilite). Some of these preferences stay on your device.',
+        'Automatic calculations decide the order of the feed. They use what you follow, open, encourage or hide, how long you spend on a post, the reactions of other members, including those who like the same content as you, the quality and date of posts, how regularly their author posts and the benefits described in the [Terms](/cgu#visibilite). Some of these preferences stay on your device.',
         'Elite subscribers can search for profiles with Talent Explorer. Results are ranked by a “momentum score”, calculated from your regularity and your proofs. A Pro Page can also compare public profiles with its recruitment needs.',
         'None of these calculations makes a decision for you or for a recruiter. To stop appearing in these searches, turn off “Appear in searches and suggestions” in [Edit my profile](/reglages/profil).',
       ],

@@ -84,6 +84,19 @@ export function getFeedSessionId(userId, mode = 'for_you', filter = 'all') {
   return id;
 }
 
+/** Nouvelle session : chaque chargement du fil est reclassé avec les derniers signaux. */
+export function startFeedSession(userId, mode = 'for_you', filter = 'all') {
+  const scope = `${userId || 'guest'}:${mode}:${filter}`;
+  sessionIds.delete(scope);
+  try {
+    sessionStorage.removeItem(`xera1-feed-session:${scope}`);
+    sessionStorage.removeItem(`xera1-feed-session:${scope}:created-at`);
+  } catch {
+    /* stockage indisponible : la session reste en mémoire */
+  }
+  return getFeedSessionId(userId, mode, filter);
+}
+
 /** Stable id for a session-scoped signal, persisted only for this browser tab. */
 export function getFeedEventId(viewerId, sessionId, eventType, referenceId) {
   const scope = `${viewerId}:${sessionId}:${eventType}:${referenceId || ''}`;

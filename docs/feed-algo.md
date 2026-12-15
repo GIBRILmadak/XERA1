@@ -1,4 +1,41 @@
-# XERA1 — Feed algorithm V2
+# XERA1 — Feed algorithm
+
+## Current behaviour (2026-12-15)
+
+This section describes the code as it is now and prevails over the dated phase
+notes below.
+
+- **Everyone gets the ranked pipeline.** `VITE_FEED_ALGO_V2=true` no longer
+  selects the algorithm; it only enables the server signals: event recording,
+  cross-device profile and seen history, audience reactions and similar tastes.
+  On 2026-12-15 the production bundle was built with the flag off. Every server
+  signal is optional: if one fails, the others and the local signals are used.
+- **Real time spent.** A card reports its duration when it is left, the tab is
+  hidden or the page closes. `dwellStrength` compares it to the reading time. A
+  mere appearance on screen (`view`) is worth 0.25. A card counts as visible at
+  60 %, or when it fills half the screen.
+- **Score.** Affinity 12, engagement 6, freshness 5, proof quality 4, regularity
+  2. Affinity signals add up, so missing ones do not dilute the others. Interest
+  half-life is 7 days. Business multipliers are unchanged.
+- **Order.** Unseen posts first, then posts seen in the last 14 days and the
+  viewer's own posts older than a day, then quickly skipped posts. Nothing is
+  dropped. The two-per-ten author limit relaxes when there are too few authors.
+- **Boost cap.** Posts with a combined multiplier of ×3 or more take at most 5 of
+  any 10 consecutive slots while other eligible unseen posts remain. The Terms
+  state this rule: change both together.
+- **Discovery.** About 15 % of slots, drawn in favour of recent, little-viewed
+  posts.
+- **Sessions and paging.** Each load or refresh starts a new session and ranks
+  again. Pages are read from the order kept in memory, then the feed continues
+  chronologically. `feed_v2_snapshots` and `xera1_get_feed_v2_page` are no longer
+  called.
+- **Migration.** `supabase/migrations/20261215120000_feed_relevance_signals.sql`
+  updates the profile and adds `xera1_feed_audience_stats` (at least 5 viewers)
+  and `xera1_feed_similar_taste` (at least 2 similar members). It was executed on
+  an in-memory PostgreSQL, not on production. Keep its event weights equal to
+  `FEED_SIGNAL_WEIGHTS`; a test checks it.
+
+# History
 
 ## Status and activation
 

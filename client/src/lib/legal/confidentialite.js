@@ -113,7 +113,7 @@ export default {
       id: 'classement',
       title: 'Classement et recherche de talents',
       blocks: [
-        'Des calculs automatiques décident de l’ordre du fil. Ils utilisent ce que vous suivez, ouvrez, encouragez ou masquez, la qualité et la date des publications, la régularité de leur auteur et les avantages décrits dans les [CGU](/cgu#visibilite). Une partie de ces préférences reste sur votre appareil.',
+        'Des calculs automatiques décident de l’ordre du fil. Ils utilisent ce que vous suivez, ouvrez, encouragez ou masquez, le temps que vous passez sur une publication, les réactions des autres membres, dont ceux qui aiment les mêmes contenus que vous, la qualité et la date des publications, la régularité de leur auteur et les avantages décrits dans les [CGU](/cgu#visibilite). Une partie de ces préférences reste sur votre appareil.',
         'Les abonnés Elite peuvent chercher des profils avec Talent Explorer. Les résultats sont classés selon un « score d’élan », calculé à partir de votre régularité et de vos preuves. Une page professionnelle peut aussi comparer les profils publics avec ses besoins de recrutement.',
         'Aucun de ces calculs ne prend de décision à votre place ni à la place d’un recruteur. Pour ne plus apparaître dans ces recherches, désactivez « Apparaître dans les recherches et suggestions » dans [Modifier mon profil](/reglages/profil).',
       ],

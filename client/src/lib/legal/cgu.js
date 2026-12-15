@@ -212,6 +212,7 @@ export default {
             ],
           },
         },
+        'Pour garder un fil varié, les publications dont le score est multiplié par 3 ou plus occupent au plus 5 places sur 10 dans « Pour vous ». Cette limite ne s’applique plus quand il ne reste pas assez d’autres publications à vous montrer.',
         'Un score plus élevé ne garantit aucun nombre de vues.',
         'Les publicités portent la mention « Sponsorisé ». Vous pouvez les masquer.',
       ],

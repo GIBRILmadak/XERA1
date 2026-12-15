@@ -16,12 +16,14 @@ import {
 import {
   FEED_RANKING_CONFIG,
   FATA_BOOST,
+  FEED_SIGNAL_WEIGHTS,
   PLAN_BOOST,
   getFeedInterestSeeds,
   loadPrefs,
   mergeFeedCandidates,
   mergeFeedPreferenceProfile,
   distributeFeed,
+  dwellStrength,
   rankFeedDetailed,
   recordInteraction,
   recordSearch,
@@ -46,7 +48,7 @@ const localOutboxStorage = {
 test('records the same interaction only once and fully reverses a removed encouragement', () => {
   assert.equal(recordInteraction(viewer, post, 'like', { eventId: 'encouragement:post-1' }), true);
   assert.equal(recordInteraction(viewer, post, 'like', { eventId: 'encouragement:post-1' }), false);
-  assert.equal(loadPrefs(viewer).users['author-1'], 1);
+  assert.equal(loadPrefs(viewer).users['author-1'], FEED_SIGNAL_WEIGHTS.like);
 
   assert.equal(recordInteraction(viewer, post, 'unlike', { reverseEventId: 'encouragement:post-1' }), true);
   assert.equal(recordInteraction(viewer, post, 'unlike', { reverseEventId: 'encouragement:post-1' }), false);
@@ -85,7 +87,7 @@ test('bookmark and follow removal reverse their weights; repeated views with a s
 
   assert.equal(recordInteraction(viewer, post, 'view', { eventId: 'view:tab-1:post-1' }), true);
   assert.equal(recordInteraction(viewer, post, 'view', { eventId: 'view:tab-1:post-1' }), false);
-  assert.equal(loadPrefs(viewer).users['author-1'], 2);
+  assert.equal(loadPrefs(viewer).users['author-1'], FEED_SIGNAL_WEIGHTS.view);
 });
 
 test('rejects invalid preference values loaded from local storage', () => {
@@ -111,7 +113,9 @@ test('event signals decay once and upgrades previously double-decayed local even
     user: { id: 'legacy-decay' },
     now,
   });
-  assert.equal(ranked.details[0].signals.recentContentInteractionNet, 4);
+  const decay = 0.5 ** (72 / FEED_RANKING_CONFIG.preferenceHalfLifeHours);
+  const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01, `${actual} != ${expected}`);
+  closeTo(ranked.details[0].signals.recentContentInteractionNet, 8 * decay);
 
   storage.set('immersive_prefs_v1:single-decay', JSON.stringify({
     updatedAt: now,
@@ -122,13 +126,13 @@ test('event signals decay once and upgrades previously double-decayed local even
   const current = loadPrefs('single-decay');
   assert.equal(current.events.current.weight, 6);
   const currentRank = rankFeedDetailed([{ ...post, id: 'single-decay-target' }], { user: { id: 'single-decay' }, now });
-  assert.equal(currentRank.details[0].signals.recentContentInteractionNet, 3);
+  closeTo(currentRank.details[0].signals.recentContentInteractionNet, 6 * decay);
 });
 
 test('page preferences decay at the configured half-life', () => {
   const now = Date.now();
   storage.set('immersive_prefs_v1:page-decay', JSON.stringify({
-    updatedAt: now - 72 * 3600000,
+    updatedAt: now - FEED_RANKING_CONFIG.preferenceHalfLifeHours * 3600000,
     eventDecayVersion: 2,
     pages: { 'old-page': 16 },
   }));
@@ -290,7 +294,7 @@ test('uses age-aware engagement confidence and preserves Fata and plan multiplie
   assert.ok(details.old.engagement < details.fresh.engagement);
   assert.equal(details['fata-pro'].fataMultiplier, FATA_BOOST);
   assert.equal(details['fata-pro'].planMultiplier, 3);
-  assert.equal(details['fata-pro'].finalScore, details['fata-pro'].baseScore * 15);
+  assert.ok(Math.abs(details['fata-pro'].finalScore - details['fata-pro'].baseScore * 15) < 1e-9);
   assert.equal(Object.values(details.fresh.contributions).reduce((sum, value) => sum + value, 0), details.fresh.baseScore);
   assert.equal(FEED_RANKING_CONFIG.freshnessHalfLifeHours, 72);
   assert.equal(FEED_RANKING_CONFIG.engagementEvidenceHalfLifeHours, 168);
@@ -386,13 +390,13 @@ test('distribution caps every rolling ten-card window at two posts per author an
     }
     assert.ok(Math.max(...counts.values()) <= 2);
   }
-  let typeRun = 1;
-  let maxTypeRun = 1;
-  for (let index = 1; index < distributed.items.length; index += 1) {
-    typeRun = distributed.items[index - 1].type === distributed.items[index].type ? typeRun + 1 : 1;
-    maxTypeRun = Math.max(maxTypeRun, typeRun);
+  // Des preuves de pertinence proche, comme dans un vrai fil : la variété doit tenir
+  // pour toutes les sessions, tant qu'il reste d'autres formats à proposer.
+  const closeScores = candidates.map((content, index) => ({ contentId: content.id, finalScore: 20 - index * 0.02 }));
+  for (let session = 0; session < 50; session += 1) {
+    const types = distributeFeed(candidates, closeScores, { sessionId: `variety-${session}` }).items.slice(0, 60).map((content) => content.type);
+    assert.ok(types.every((type, index) => index < 3 || types.slice(index - 3, index).some((previous) => previous !== type)));
   }
-  assert.ok(maxTypeRun < 4);
   assert.ok(new Set(distributed.items.slice(0, 20).map((content) => content.state)).size > 1);
   assert.ok(new Set(distributed.items.slice(0, 20).map((content) => content.arc_id)).size > 1);
 
@@ -552,4 +556,122 @@ test('snapshot card fetching restores page order while tolerating content hidden
   ];
   assert.deepEqual(combined.map((content) => content.id), ['a', 'b', 'c', 'd']);
   assert.deepEqual(restoreSnapshotOrder(['a', 'hidden', 'a'], [{ id: 'a' }]).map((content) => content.id), ['a']);
+});
+
+test('time spent is compared to reading time, and a flick followed by a real read is forgiven', () => {
+  const short = { description: 'Court.' };
+  const long = { description: 'x'.repeat(600) };
+  assert.equal(dwellStrength(short, 500), 0);
+  assert.equal(dwellStrength(short, 60000), 1);
+  assert.ok(dwellStrength(short, 4000) > 0);
+  assert.equal(dwellStrength(long, 4000), 0);
+  assert.equal(dwellStrength(short, NaN), 0);
+
+  const reader = 'dwell-viewer';
+  const read = { ...post, id: 'dwell-read', user_id: 'dwell-author' };
+  assert.equal(recordInteraction(reader, read, 'dwell', { eventId: 'dwell-none', strength: 0 }), false);
+  recordInteraction(reader, read, 'quick_skip', { eventId: 'dwell-skip' });
+  const penalty = () => rankFeedDetailed([read], { user: { id: reader }, now: Date.now() + 10 }).details[0].factors.quickSkipPenalty;
+  assert.ok(penalty() > 1);
+  recordInteraction(reader, read, 'dwell', { eventId: 'dwell-full', strength: 1 });
+  assert.equal(penalty(), 0);
+});
+
+test('already seen, own and skipped posts come after unseen ones, whatever their boost', () => {
+  const me = 'seen-viewer';
+  const now = Date.now() + 1000;
+  const make = (id, extra) => ({ ...post, id, user_id: `${id}-author`, created_at: new Date(now - 48 * 3600000).toISOString(), ...extra });
+  const seen = make('seen-here', { user_id: 'fata-author' });
+  const seenElsewhere = make('seen-elsewhere', { user_id: 'fata-author-2' });
+  const own = make('own', { user_id: me, users: { plan: 'pro', plan_status: 'active' } });
+  const skipped = make('skipped');
+  recordInteraction(me, seen, 'view', { eventId: 'seen-view' });
+  recordInteraction(me, skipped, 'quick_skip', { eventId: 'seen-skip' });
+  const ranked = rankFeedDetailed([seen, seenElsewhere, own, skipped, make('unseen-a'), make('unseen-b')], {
+    user: { id: me },
+    now,
+    badgeSets: { fata: new Set(['fata-author', 'fata-author-2']) },
+    seenAtById: new Map([['seen-elsewhere', now - 3600000]]),
+  });
+  const order = distributeFeed(ranked.items, ranked.details, { now }).items.map((content) => content.id);
+  assert.deepEqual(order.slice(0, 2).sort(), ['unseen-a', 'unseen-b']);
+  assert.equal(order.at(-1), 'skipped');
+  assert.equal(order.length, 6);
+});
+
+test('a small community keeps its whole feed and alternates authors', () => {
+  const items = Array.from({ length: 30 }, (_, index) => ({ id: `small-${index}`, user_id: `small-author-${index % 3}` }));
+  const { items: feed } = distributeFeed(items, [], { sessionId: 'small' });
+  assert.equal(new Set(feed.map((content) => content.id)).size, 30);
+  const repeats = feed.slice(0, 20).filter((content, index) => index && feed[index - 1].user_id === content.user_id).length;
+  assert.equal(repeats, 0);
+});
+
+test('audience reactions move the score, with more weight as the audience grows', () => {
+  const now = Date.now();
+  const items = ['loved', 'rejected', 'barely-tested', 'unknown'].map((id) => ({ ...post, id, created_at: new Date(now).toISOString() }));
+  const audienceById = new Map([
+    ['loved', { viewers: 200, retained: 180, completed: 120, positive: 40, negative: 0 }],
+    ['rejected', { viewers: 200, retained: 20, completed: 2, positive: 0, negative: 20 }],
+    ['barely-tested', { viewers: 5, retained: 5, completed: 3, positive: 1, negative: 0 }],
+  ]);
+  const { details } = rankFeedDetailed(items, { user: { id: 'audience-viewer' }, audienceById, now });
+  const engagement = Object.fromEntries(details.map((detail) => [detail.contentId, detail.engagement]));
+  assert.ok(engagement.loved > engagement['barely-tested']);
+  assert.ok(engagement['barely-tested'] > engagement.unknown);
+  assert.ok(engagement.unknown > engagement.rejected);
+});
+
+test('discovery slots favour recent posts that few people have seen', () => {
+  const now = Date.now();
+  const items = Array.from({ length: 100 }, (_, index) => ({
+    id: `novel-${index}`,
+    user_id: `novel-author-${index}`,
+    views: index % 2 ? 5000 : 0,
+    created_at: new Date(now - 3600000).toISOString(),
+  }));
+  const { exploratoryIds } = distributeFeed(items, [], { sessionId: 'novelty', now });
+  assert.equal(exploratoryIds.length, 15);
+  assert.ok(exploratoryIds.filter((id) => Number(id.split('-')[1]) % 2 === 0).length >= 13);
+});
+
+test('relevance migration protects privacy, matches client weights and has a rollback', () => {
+  const sql = fs.readFileSync(new URL('../supabase/migrations/20261215120000_feed_relevance_signals.sql', import.meta.url), 'utf8');
+  assert.match(sql, /HAVING count\(\*\) >= 5/);
+  assert.match(sql, /HAVING count\(\*\) >= 2/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.xera1_feed_audience_stats\(uuid\[\]\) FROM PUBLIC, anon/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.xera1_feed_similar_taste\(integer\) FROM PUBLIC, anon/);
+  const names = { encouragement: 'like', bookmark: 'bookmark', share: 'share', follow: 'follow', video_completion: 'completion', video_replay: 'replay', quick_skip: 'quick_skip', hide_post: 'hide_post', hide_author: 'hide_author' };
+  for (const [event, signal] of Object.entries(names)) {
+    const weight = Number(sql.match(new RegExp(`WHEN '${event}' THEN (-?[\\d.]+)`))[1]);
+    assert.equal(weight, FEED_SIGNAL_WEIGHTS[signal], event);
+  }
+  assert.match(sql, new RegExp(`/ ${FEED_RANKING_CONFIG.preferenceHalfLifeHours * 3600}\\.0`));
+  const rollback = fs.readFileSync(new URL('../sql/20261215120000_feed_relevance_signals.down.sql', import.meta.url), 'utf8');
+  assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_feed_similar_taste/);
+  assert.match(rollback, /DROP FUNCTION IF EXISTS public\.xera1_feed_audience_stats/);
+});
+
+test('strong boosts take at most five of any ten places while other posts remain', () => {
+  const now = Date.now();
+  const make = (kind, count) => Array.from({ length: count }, (_, index) => ({
+    ...post, id: `${kind}-${index}`, user_id: `${kind}-author-${index}`, created_at: new Date(now - index * 60000).toISOString(),
+  }));
+  const isBoosted = (content) => content.id.startsWith('boosted');
+  const compose = (items, sessionId) => {
+    const badgeSets = { fata: new Set(items.filter(isBoosted).map((content) => content.user_id)) };
+    const ranked = rankFeedDetailed(items, { user: { id: 'cap-viewer' }, badgeSets, now });
+    return distributeFeed(ranked.items, ranked.details, { sessionId, now }).items;
+  };
+  for (let session = 0; session < 20; session += 1) {
+    const feed = compose([...make('boosted', 60), ...make('regular', 60)], `cap-${session}`);
+    assert.equal(feed.length, 120);
+    assert.ok(feed.slice(0, 10).filter(isBoosted).length >= 4, 'boosts keep a clear advantage');
+    for (let index = 0; index + 10 <= 100; index += 1) {
+      assert.ok(feed.slice(index, index + 10).filter(isBoosted).length <= 5);
+    }
+  }
+  assert.equal(compose(make('boosted', 30), 'only-boosted').length, 30);
+  const terms = fs.readFileSync(new URL('../client/src/lib/legal/cgu.js', import.meta.url), 'utf8');
+  assert.match(terms, new RegExp(`multiplié par ${FEED_RANKING_CONFIG.strongBoostMultiplier} ou plus occupent au plus ${FEED_RANKING_CONFIG.maxBoostedPostsPerWindow} places sur ${FEED_RANKING_CONFIG.authorWindowSize}`));
 });

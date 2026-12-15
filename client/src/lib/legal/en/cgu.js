@@ -199,6 +199,7 @@ export default {
             ],
           },
         },
+        'To keep the feed varied, posts whose score is multiplied by 3 or more take at most 5 places out of 10 in “For you”. This limit no longer applies when there are not enough other posts to show you.',
         'A higher score does not guarantee any number of views.',
         'Ads are marked “Sponsored”. You can hide them.',
       ],

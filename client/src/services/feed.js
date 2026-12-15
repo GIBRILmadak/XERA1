@@ -5,7 +5,8 @@
 import { supabase } from './supabase';
 import { DEMO, demoContent } from './demo';
 import { fetchFeed } from './data';
-import { getFeedInterestSeeds, getViewerRole, mergeFeedCandidates } from './feedAlgo';
+import { FEED_ALGO_V2_ENABLED } from './feedEvents';
+import { FEED_RANKING_CONFIG, getFeedInterestSeeds, getViewerRole, mergeFeedCandidates } from './feedAlgo';
 import { restoreSnapshotOrder } from './feedOrder';
 
 // ---------------------------------------------------------------- Pagination
@@ -35,7 +36,7 @@ const FEED_PROFILE_FIELDS = Object.freeze({
 export async function fetchFeedV2Profile() {
   const profile = { authors: {}, pages: {}, arcs: {}, types: {}, states: {}, tags: {} };
   if (DEMO) return profile;
-  const { data, error } = await supabase.rpc('xera1_get_feed_v2_profile', { p_limit: 500 });
+  const { data, error } = await supabase.rpc('xera1_get_feed_v2_profile', { p_limit: 1000 });
   if (error) throw error;
   for (const row of Array.isArray(data) ? data : []) {
     const name = FEED_PROFILE_FIELDS[row?.feature_type];
@@ -47,14 +48,60 @@ export async function fetchFeedV2Profile() {
   return profile;
 }
 
-/** Bounded, batched candidate pool for the V2 personalized feed. */
+/** Preuves déjà vues par le membre, sur tous ses appareils. */
+async function fetchSeenHistory(userId) {
+  const since = new Date(Date.now() - FEED_RANKING_CONFIG.seenCooldownHours * 3600000).toISOString();
+  const { data, error } = await supabase
+    .from('feed_v2_events')
+    .select('content_id, created_at')
+    .eq('viewer_id', userId)
+    .in('event_type', ['engaged_view', 'quick_skip'])
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) throw error;
+  const seen = new Map();
+  for (const row of data || []) if (row.content_id && !seen.has(row.content_id)) seen.set(row.content_id, Date.parse(row.created_at));
+  return seen;
+}
+
+/** Preuves appréciées par des membres aux goûts proches. */
+async function fetchSimilarTasteContent() {
+  const { data, error } = await supabase.rpc('xera1_feed_similar_taste', { p_limit: 40 });
+  if (error) throw error;
+  const ids = (data || []).map((row) => row.content_id).filter(Boolean);
+  return ids.length ? restoreSnapshotOrder(ids, await fetchFeed({ ids, limit: ids.length })) : [];
+}
+
+const AUDIENCE_TIMEOUT_MS = 1500;
+
+/** Réactions de l'audience par preuve. Facultatif : le fil n'attend pas un serveur lent. */
+async function fetchAudienceStats(items) {
+  if (!FEED_ALGO_V2_ENABLED || !items.length) return new Map();
+  const request = supabase
+    .rpc('xera1_feed_audience_stats', { p_content_ids: items.map((content) => content.id) })
+    .then(({ data, error }) => new Map(error ? [] : (data || []).map((row) => [row.content_id, row])));
+  const timeout = new Promise((resolve) => { setTimeout(() => resolve(new Map()), AUDIENCE_TIMEOUT_MS); });
+  return Promise.race([request, timeout]).catch(() => new Map());
+}
+
+const RECENT_CANDIDATES = 80;
+
+/**
+ * Bounded, batched candidate pool for the personalized feed. Seules les preuves
+ * récentes sont indispensables ; toute autre source en panne est ignorée.
+ */
 export async function fetchForYouCandidates({ userId, user } = {}) {
   if (DEMO) return {
     items: mergeFeedCandidates([demoContent], 200),
     followingIds: ['u2', 'u3'],
     followingPageIds: [],
-    profile: { authors: {}, pages: {}, arcs: {}, types: {}, states: {}, tags: {} },
+    profile: null,
+    seenAtById: new Map(),
+    audienceById: new Map(),
+    recentCursor: null,
   };
+  const serverSignals = Boolean(FEED_ALGO_V2_ENABLED && userId);
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const role = getViewerRole(user);
   const allowedIntents = role === 'recruiter'
@@ -63,8 +110,8 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       ? ['cherche_investissement', 'cherche_collab']
       : [];
 
-  const [recentResult, trendResult, followResult, intentArcResult, pageFollowResult, profileResult] = await Promise.allSettled([
-    fetchFeedPage({ limit: 80 }),
+  const [recentResult, trendResult, followResult, intentArcResult, pageFollowResult, profileResult, seenResult, similarResult] = await Promise.allSettled([
+    fetchFeedPage({ limit: RECENT_CANDIDATES }),
     fetchFeed({ order: 'top', since: weekAgo, limit: 35 }),
     userId ? supabase.from('followers').select('following_id').eq('follower_id', userId).order('created_at', { ascending: false }).limit(200).then(({ data, error }) => {
       if (error) throw error;
@@ -78,12 +125,13 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       if (error) throw error;
       return (data || []).map((row) => row.page_id).filter(Boolean);
     }) : Promise.resolve([]),
-    fetchFeedV2Profile(),
+    serverSignals ? fetchFeedV2Profile() : Promise.resolve(null),
+    serverSignals ? fetchSeenHistory(userId) : Promise.resolve(new Map()),
+    serverSignals ? fetchSimilarTasteContent() : Promise.resolve([]),
   ]);
 
   if (recentResult.status === 'rejected') throw recentResult.reason;
-  if (profileResult.status === 'rejected') throw profileResult.reason;
-  const profile = profileResult.value;
+  const profile = profileResult.status === 'rejected' ? null : profileResult.value;
   const interests = getFeedInterestSeeds(userId, { serverProfile: profile });
   const followingIds = followResult.status === 'fulfilled' ? followResult.value : [];
   const followingPageIds = pageFollowResult.status === 'fulfilled' ? [...new Set(pageFollowResult.value)] : [];
@@ -98,6 +146,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
   ]);
   const optionalResults = [
     trendResult,
+    similarResult,
     ...followedContentResults,
     ...professionalContentResults,
     ...pageContentResults,
@@ -105,45 +154,21 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
     ...arcContentResults,
   ];
   const optionalGroups = optionalResults.flatMap((result) => result.status === 'fulfilled' ? [result.value || []] : []);
+  const recent = recentResult.value || [];
+  const items = mergeFeedCandidates([recent, ...optionalGroups], FEED_RANKING_CONFIG.candidateLimit);
+  // Point de reprise chronologique une fois la sélection épuisée : juste après la
+  // dernière preuve récente retenue, pour n'en sauter aucune.
+  const selected = new Set(items.map((content) => content.id));
+  const firstLeftOut = recent.findIndex((content) => !selected.has(content.id));
+  const lastKept = firstLeftOut > 0 ? recent[firstLeftOut - 1] : recent.length >= RECENT_CANDIDATES ? recent[recent.length - 1] : null;
   return {
-    items: mergeFeedCandidates([recentResult.value || [], ...optionalGroups], 200),
+    items,
     followingIds,
     followingPageIds,
     profile,
-  };
-}
-
-/** Create/reuse the immutable V2 order and return one bounded cursor page. */
-export async function fetchFeedV2SnapshotPage({ sessionId, mode = 'for_you', filter = 'all', candidateIds = null, offset = 0, limit = 20 } = {}) {
-  if (!sessionId || !Number.isInteger(offset) || offset < 0 || offset > 200 || !Number.isInteger(limit) || limit < 1 || limit > 20) {
-    throw new Error('Invalid feed snapshot page request.');
-  }
-  if (mode !== 'for_you' || filter !== 'all') throw new Error('Unsupported feed snapshot scope.');
-  if (candidateIds !== null && !Array.isArray(candidateIds)) throw new Error('Invalid feed snapshot candidate order.');
-  if (DEMO) {
-    const start = Math.max(0, offset);
-    const contentIds = demoContent.slice(start, start + Math.min(20, limit)).map((content) => content.id);
-    const nextOffset = start + contentIds.length;
-    return { contentIds, total: demoContent.length, nextOffset, hasMore: nextOffset < demoContent.length };
-  }
-  if (!Array.isArray(candidateIds) && offset === 0) throw new Error('Feed snapshot requires an initial candidate order.');
-  if (candidateIds && candidateIds.length > 200) throw new Error('Feed snapshot candidate limit exceeded.');
-  const { data, error } = await supabase.rpc('xera1_get_feed_v2_page', {
-    p_session_id: sessionId,
-    p_feed_mode: mode,
-    p_filter: filter,
-    p_candidate_ids: candidateIds,
-    p_offset: offset,
-    p_limit: limit,
-  });
-  if (error) throw error;
-  const result = Array.isArray(data) ? data[0] : data;
-  if (!result || !Array.isArray(result.content_ids)) throw new Error('Invalid feed snapshot response.');
-  return {
-    contentIds: result.content_ids.filter((id) => typeof id === 'string'),
-    total: Math.max(0, Number(result.total) || 0),
-    nextOffset: Math.max(0, Number(result.next_offset) || 0),
-    hasMore: result.has_more === true,
+    seenAtById: seenResult.status === 'fulfilled' ? seenResult.value : new Map(),
+    audienceById: await fetchAudienceStats(items),
+    recentCursor: lastKept?.created_at || null,
   };
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { recordInteraction } from '../services/feedAlgo';
+import { dwellStrength, recordInteraction } from '../services/feedAlgo';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import MentionField from './MentionField';
@@ -35,6 +35,16 @@ export function StateBadge({ state }) {
 
 /** Hashtags d'état de l'ADN XERA (ancienne interface : #Victoire, #Bloqué, #Pause). */
 const STATE_TAG = { success: '#Victoire', failure: '#Bloqué', pause: '#Pause' };
+
+const ENGAGED_AFTER_MS = 1500;
+const QUICK_SKIP_MIN_MS = 250;
+const VISIBILITY_STEPS = Array.from({ length: 21 }, (_, index) => index / 20);
+
+/** Carte lue : 60 % visible, ou elle remplit la moitié de l'écran (cartes plus hautes que lui). */
+function isReadable(entry) {
+  return entry.isIntersecting
+    && (entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= window.innerHeight * 0.5);
+}
 
 /** Vidéo du fil : se lance en muet quand elle est visible, se met en pause sinon. */
 function FeedVideo({ src, poster, onOpen, onPlaybackEvent }) {
@@ -281,57 +291,61 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     if (!user || !cardRef.current || !('IntersectionObserver' in window)) return undefined;
     let timer;
     let visibleAt = null;
-    let engaged = false;
+    let readable = false;
+    let skipReported = false;
+    let engagedReported = false;
     const sessionId = getFeedSessionId(user.id);
-    const io = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting && visibleAt === null) {
-          visibleAt = Date.now();
-          queueFeedEvent(user.id, {
-            event_id: getFeedEventId(user.id, sessionId, 'visible', content.id),
-            session_id: sessionId,
-            event_type: 'visible',
-            content_id: content.id,
-            target_user_id: content.user_id,
-          });
-          timer = setTimeout(() => {
-            engaged = true;
-            countView(content.id);
-            const eventId = getFeedEventId(user.id, sessionId, 'engaged_view', content.id);
-            recordInteraction(user.id, content, 'view', { eventId });
-            queueFeedEvent(user.id, {
-              event_id: eventId,
-              session_id: sessionId,
-              event_type: 'engaged_view',
-              content_id: content.id,
-              target_user_id: content.user_id,
-              duration_ms: Date.now() - visibleAt,
-            });
-          }, 1500);
-        } else if (!e.isIntersecting && visibleAt !== null) {
-          clearTimeout(timer);
-          const duration = Date.now() - visibleAt;
-          if (!engaged && duration >= 250) {
-            const eventId = getFeedEventId(user.id, sessionId, 'quick_skip', content.id);
-            recordInteraction(user.id, content, 'quick_skip', { eventId });
-            queueFeedEvent(user.id, {
-              event_id: eventId,
-              session_id: sessionId,
-              event_type: 'quick_skip',
-              content_id: content.id,
-              target_user_id: content.user_id,
-              duration_ms: duration,
-            });
-          }
-          visibleAt = null;
-        }
-      },
-      { threshold: 0.6 },
-    );
-    io.observe(cardRef.current);
-    return () => {
+    const send = (eventType, metrics) => queueFeedEvent(user.id, {
+      event_id: getFeedEventId(user.id, sessionId, eventType, content.id),
+      session_id: sessionId,
+      event_type: eventType,
+      content_id: content.id,
+      target_user_id: content.user_id,
+      ...metrics,
+    });
+    const start = () => {
+      if (visibleAt !== null || !readable || document.hidden) return;
+      visibleAt = Date.now();
+      send('visible');
+      timer = setTimeout(() => {
+        countView(content.id);
+        recordInteraction(user.id, content, 'view', { eventId: getFeedEventId(user.id, sessionId, 'engaged_view', content.id) });
+      }, ENGAGED_AFTER_MS);
+    };
+    // La durée n'est connue qu'au départ : carte quittée, onglet masqué ou page fermée.
+    const stop = () => {
+      if (visibleAt === null) return;
       clearTimeout(timer);
+      const duration = Date.now() - visibleAt;
+      visibleAt = null;
+      if (engagedReported || duration < QUICK_SKIP_MIN_MS) return;
+      if (duration >= ENGAGED_AFTER_MS) {
+        engagedReported = true;
+        send('engaged_view', { duration_ms: duration });
+        recordInteraction(user.id, content, 'dwell', {
+          eventId: getFeedEventId(user.id, sessionId, 'dwell', content.id),
+          strength: dwellStrength(content, duration),
+        });
+      } else if (!skipReported && !document.hidden) {
+        skipReported = true;
+        send('quick_skip', { duration_ms: duration });
+        recordInteraction(user.id, content, 'quick_skip', { eventId: getFeedEventId(user.id, sessionId, 'quick_skip', content.id) });
+      }
+    };
+    const onVisibilityChange = () => (document.hidden ? stop() : start());
+    const io = new IntersectionObserver((entries) => {
+      readable = isReadable(entries[entries.length - 1]);
+      if (readable) start();
+      else stop();
+    }, { threshold: VISIBILITY_STEPS });
+    io.observe(cardRef.current);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', stop);
+    return () => {
+      stop();
       io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', stop);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, content.id]);
@@ -581,15 +595,17 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
                 queueFeedEvent(user?.id, { event_id: eventId, event_type: 'open_post', content_id: content.id, target_user_id: content.user_id });
               }}
               onPlaybackEvent={(eventType, metrics) => {
-                if (!user?.id) return;
+                // Une vidéo laissée en boucle ne compte pas plus d'un revisionnage.
+                if (!user?.id || metrics.cycle > 1) return;
                 if (eventType === 'video_progress') {
                   recordInteraction(user.id, content, 'watch', {
-                    eventId: `video-progress:${content.id}:${metrics.cycle}:${metrics.threshold}`,
+                    eventId: `video-progress:${content.id}:${metrics.threshold}`,
                   });
                   return;
                 }
                 const eventId = getFeedEventId(user.id, feedSessionId, eventType, `${content.id}:${metrics.cycle}`);
-                if (eventType === 'video_completion') recordInteraction(user.id, content, 'completion', { eventId });
+                if (eventType === 'video_completion') recordInteraction(user.id, content, 'completion', { eventId: `completion:${content.id}` });
+                if (eventType === 'video_replay') recordInteraction(user.id, content, 'replay', { eventId: `replay:${content.id}` });
                 queueFeedEvent(user.id, {
                   event_id: eventId,
                   event_type: eventType,
