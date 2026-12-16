@@ -54,6 +54,23 @@ jobs:
         if: ${{ env.ANDROID_FIREBASE_CONFIG_BASE64 != '' }}
         run: printf '%s' "$ANDROID_FIREBASE_CONFIG_BASE64" | base64 --decode > android/app/google-services.json
 
+      # Maven Central refuse parfois les serveurs de GitHub (erreur 429) :
+      # on télécharge depuis sa copie officielle, hébergée par Google.
+      - name: Miroir Maven Central
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle <<'GRADLE'
+          def useMirror = { repo ->
+              if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+                  repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+              }
+          }
+          allprojects {
+              buildscript.repositories.all(useMirror)
+              repositories.all(useMirror)
+          }
+          GRADLE
+
       - name: Version
         run: echo "APP_VERSION=1.0.${{ github.run_number }}" >> "$GITHUB_ENV"
 
