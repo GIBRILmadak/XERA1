@@ -5118,15 +5118,8 @@ body {
   .app {
     background-attachment: scroll;
   }
-  /* La barre du haut / recherche / filtres défilent avec la page sur mobile
-     au lieu de rester bloqués au-dessus du contenu pendant le scroll */
-  .app:not(.is-chat) .topbar {
-    position: relative;
-    top: auto;
-    transform: none !important;
-    opacity: 1 !important;
-    pointer-events: auto !important;
-  }
+  /* La barre du haut se cache en descendant et revient en remontant (TopBar) ;
+     les filtres, eux, défilent avec la page. */
   .app:not(.is-chat) .feed-filters {
     position: static;
     margin: 0;
@@ -5137,7 +5130,7 @@ body {
     -webkit-backdrop-filter: none;
   }
   .app:not(.is-chat) .feed-fresh {
-    top: calc(var(--safe-top) + 12px);
+    top: calc(var(--topbar-offset) + var(--safe-top) + 12px);
   }
   .app .post-media {
     max-height: 340px;

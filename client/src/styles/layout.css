@@ -51,6 +51,19 @@
   white-space: nowrap;
 }
 
+.menu-button { position: relative; flex: 0 0 auto; }
+.menu-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--failure);
+  border: 2px solid var(--bg);
+  pointer-events: none;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;

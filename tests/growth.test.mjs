@@ -212,3 +212,17 @@ test('le propriétaire d’un projet est toujours demandé par sa relation exact
     }
   }
 });
+
+test('la pastille du menu s’éteint à l’ouverture et revient plus tard', async () => {
+  const { hideMenuDot, showMenuDot } = await import('../client/src/lib/menuDot.js');
+  const storage = memory();
+  assert.equal(showMenuDot(undefined, 0, storage), false);
+  assert.equal(showMenuDot('u1', 100 * DAY, storage), true);
+  hideMenuDot('u1', false, 100 * DAY, storage);
+  assert.equal(showMenuDot('u1', 106 * DAY, storage), false);
+  assert.equal(showMenuDot('u1', 107 * DAY, storage), true);
+  hideMenuDot('u1', true, 107 * DAY, storage);
+  hideMenuDot('u1', false, 108 * DAY, storage);
+  assert.equal(showMenuDot('u1', 130 * DAY, storage), false);
+  assert.equal(showMenuDot('u1', 137 * DAY, storage), true);
+});

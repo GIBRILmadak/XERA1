@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import Icon from './Icon';
 import Medal from './Medal';
 import ShareImageSheet from './ShareImageSheet';
 import { Button, Sheet } from './ui';
-import { displayName } from '../lib/format';
+import { ambassadorPoints } from '../lib/ambassador';
+import { compact, displayName, initials } from '../lib/format';
 import { locale } from '../lib/i18n';
 import { drawMedalStory } from '../lib/medalImage';
+import { drawProfileStory } from '../lib/profileImage';
 import { closestReward, markRewardsSeen, newRewards } from '../lib/rewards';
 import { PUBLIC_SITE } from '../services/api';
 import { REPLIES_CHANGED } from '../services/community';
@@ -58,19 +61,41 @@ export function RewardBar({ ratio, label }) {
 }
 
 /** Médailles sur le profil. Le membre voit aussi sa prochaine ; chaque médaille ouvre son parcours. */
-export function RewardShelf({ userId, isMe }) {
+export function RewardShelf({ userId, isMe, profile }) {
   const rewards = useRewards(userId);
+  const shelf = useRef(null);
+  const [sharing, setSharing] = useState(false);
   if (!rewards) return null;
   const shown = rewards.families.filter((family) => family.current || isMe);
   if (!shown.length) return null;
   const closest = isMe ? closestReward(rewards) : null;
+  const won = rewards.families.filter((family) => family.current);
+  const drawCard = () => {
+    const proofs = rewards.families.find((family) => family.key === 'parcours').progress;
+    const points = ambassadorPoints(rewards.families.find((family) => family.key === 'ambassadeur')?.progress);
+    const followers = rewards.families[0].followers;
+    return drawProfileStory({
+      name: displayName(profile),
+      title: profile.title,
+      avatar: profile.avatar,
+      initials: initials(profile.name),
+      heading: won.length > 1 ? 'Mes médailles' : 'Ma médaille',
+      medals: won.map((family) => ({ svg: shelf.current.querySelector(`[data-family="${family.key}"] svg.medal`), label: family.current.label })),
+      numbers: [
+        [compact(proofs), proofs > 1 ? 'preuves' : 'preuve'],
+        followers > 0 && [compact(followers), followers > 1 ? 'abonnés' : 'abonné'],
+        points > 0 && [compact(points), 'points d’ambassadeur'],
+      ].filter(Boolean),
+      link: 'xera1.xyz',
+    });
+  };
   return (
     <section className="profile-badges reward-shelf" aria-label="Médailles">
-      <div className="reward-medals">
+      <div className="reward-medals" ref={shelf}>
         {shown.map((family) => {
           const level = family.current || family.next;
           return (
-            <Link key={family.key} to={rewardsUrl(userId, family.key)} className="reward-medal">
+            <Link key={family.key} data-family={family.key} to={rewardsUrl(userId, family.key)} className="reward-medal">
               <Medal family={family} level={level} size={54} />
               <span>{level.label}</span>
             </Link>
@@ -85,6 +110,15 @@ export function RewardShelf({ userId, isMe }) {
           </span>
           <Icon name="chevron_right" />
         </Link>
+      )}
+      {isMe && won.length > 0 && (
+        <>
+          <Button block icon="ios_share" onClick={() => setSharing(true)}>Partager mon profil en image</Button>
+          {createPortal(
+            <ShareImageSheet open={sharing} onClose={() => setSharing(false)} title="Mon profil en image" draw={drawCard} fileName="xera1-profil.jpg" link={`${PUBLIC_SITE}/i/${userId}`} />,
+            document.body,
+          )}
+        </>
       )}
     </section>
   );

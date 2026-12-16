@@ -414,7 +414,7 @@ export default function Profile() {
         )}
         {gifting && <GiftSheet open onClose={() => setGifting(false)} member={profile} />}
         <ProfileBadges user={profile} />
-        {!hiddenForMe && <RewardShelf userId={id} isMe={isMe} />}
+        {!hiddenForMe && <RewardShelf userId={id} isMe={isMe} profile={{ ...profile, avatar: visibleAvatar }} />}
         {certs.length > 0 && (
           <div className="profile-badges">
             {certs.map((c) => (

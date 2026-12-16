@@ -1,9 +1,10 @@
-import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar, Button, IconButton, Sheet } from './ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUnread } from '../hooks/useUnread';
+import { hideMenuDot, showMenuDot } from '../lib/menuDot';
 import FataCelebration from './FataCelebration';
 import { RewardCelebration } from './Rewards';
 import { BonusCelebration } from './BonusNews';
@@ -34,7 +35,7 @@ const MENU = [
   { to: '/reglages', icon: 'settings', label: 'Réglages' },
 ];
 
-const OpenMenuContext = createContext(null);
+const OpenMenuContext = createContext(null); // { open, dot }
 
 export function Brand({ compact = false }) {
   return (
@@ -48,7 +49,7 @@ export function Brand({ compact = false }) {
 /** Barre du haut : titre de page, retour éventuel et actions à droite. Sans retour, le téléphone y trouve aussi le menu. */
 export function TopBar({ title, back, actions, brand = false, menu = !back }) {
   const navigate = useNavigate();
-  const openMenu = useContext(OpenMenuContext);
+  const menuButton = useContext(OpenMenuContext);
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState(false);
   const topbarRef = useRef(null);
@@ -60,12 +61,13 @@ export function TopBar({ title, back, actions, brand = false, menu = !back }) {
 
     const updateScrollState = () => {
       frame = 0;
-      const currentY = Math.max(0, window.scrollY);
+      // Le rebond en bout de page (iPhone) n'est pas un défilement.
+      const currentY = Math.min(Math.max(0, window.scrollY), Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
       const delta = currentY - previousY;
       previousY = currentY;
       setScrolled(currentY > 4);
 
-      if (currentY <= 18 || topbarRef.current?.contains(document.activeElement)) {
+      if (currentY <= 18 || topbarRef.current?.querySelector(':focus-visible')) {
         direction = 0;
         distance = 0;
         setHidden(false);
@@ -124,7 +126,12 @@ export function TopBar({ title, back, actions, brand = false, menu = !back }) {
       )}
       {brand && <div className="page-title desktop-only">{title}</div>}
       {actions}
-      {menu && openMenu && <IconButton icon="apps" label="Menu" className="mobile-only" onClick={openMenu} />}
+      {menu && menuButton && (
+        <span className="menu-button mobile-only">
+          <IconButton icon="apps" label={menuButton.dot ? 'Menu, un cadeau à découvrir' : 'Menu'} onClick={menuButton.open} />
+          {menuButton.dot && <i className="menu-dot" aria-hidden="true" />}
+        </span>
+      )}
     </header>
   );
 }
@@ -197,7 +204,14 @@ export default function Shell() {
   const unread = useUnread(user);
   const [createOpen, setCreateOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const openMenu = useCallback(() => setMenuOpen(true), []);
+  const [menuDot, setMenuDot] = useState(false);
+  const userId = user?.id;
+  const openMenu = useCallback(() => {
+    setMenuOpen(true);
+    if (userId) hideMenuDot(userId);
+    setMenuDot(false);
+  }, [userId]);
+  const menuButton = useMemo(() => ({ open: openMenu, dot: menuDot }), [openMenu, menuDot]);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const meHref = user ? `/u/${user.id}` : '/connexion';
   const previousPath = useRef(location.pathname);
@@ -211,6 +225,11 @@ export default function Shell() {
     previousPath.current = location.pathname;
     if (location.pathname !== '/') window.scrollTo({ top: 0 });
   }, [location.pathname, user?.id]);
+
+  useEffect(() => {
+    if (userId && location.pathname === '/inviter') hideMenuDot(userId, true);
+    setMenuDot(showMenuDot(userId));
+  }, [location.pathname, userId]);
 
   const requireAuth = (fn) => () => (user ? fn() : null);
 
@@ -316,7 +335,7 @@ export default function Shell() {
           )}
         >
           {location.pathname === '/' && <div className="main suspension-slot"><SuspensionNotice user={user} /></div>}
-          <OpenMenuContext.Provider value={openMenu}>
+          <OpenMenuContext.Provider value={menuButton}>
             <Outlet />
           </OpenMenuContext.Provider>
         </Suspense>

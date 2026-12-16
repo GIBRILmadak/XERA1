@@ -3,7 +3,7 @@ import { CARD_W, H, loadImage, startStory, toJpeg, W, wrap } from './starterStor
 const ACCENTS = { copper: '#5a2512', bronze: '#55300c', silver: '#2b3646', gold: '#5c3a02', emerald: '#04402d', ruby: '#5b0a1c', sapphire: '#0c2c68', amethyst: '#32126e', onyx: '#3a2a08', diamond: '#2b2f7a' };
 
 /** La médaille affichée à l'écran devient une image : mêmes dégradés, même gravure. */
-function medalPicture(svg) {
+export function medalPicture(svg) {
   const copy = svg.cloneNode(true);
   copy.querySelectorAll('.medal-shine').forEach((node) => node.remove());
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
