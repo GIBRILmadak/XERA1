@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { displayName, initials } from '../lib/format';
+import { lockScroll } from '../lib/scrollLock';
 import { NameBadges } from './Badges';
 import Art from './Illustrations';
 import MotionIllustration from './MotionIllustration';
@@ -125,11 +126,10 @@ export function Sheet({ open, onClose, title, children, labelledBy }) {
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockScroll();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      unlockScroll();
     };
   }, [open, onClose]);
   if (!open) return null;

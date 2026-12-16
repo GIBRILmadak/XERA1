@@ -184,14 +184,22 @@
     position: sticky;
     top: 0;
     height: 100dvh;
+    /* Petit écran : le menu défile seul, sans quitter sa place. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
     padding: 22px 14px;
     border-right: 1px solid var(--border);
   }
   .sidebar .brand {
     padding: 4px 12px 22px;
   }
+  .sidebar > * {
+    flex-shrink: 0;
+  }
   .sidebar nav {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
   .side-link {

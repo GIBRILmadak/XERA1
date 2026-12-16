@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar } from './ui';
 import { compact } from '../lib/format';
+import { lockScroll } from '../lib/scrollLock';
 import LinkifiedText from './LinkifiedText';
 
 /** Visionneuse immersive partagée par le feed et les couvertures de parcours. */
@@ -41,11 +42,10 @@ export default function MediaViewer({
       if (event.key === 'ArrowRight') handlersRef.current.onNavigate?.((mediaIndex + 1) % mediaItems.length);
     };
     document.addEventListener('keydown', onKey);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockScroll();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
     };
   }, [src, canNavigate, mediaIndex, mediaItems.length]);
 

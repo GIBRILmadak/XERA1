@@ -10,6 +10,8 @@ const { canUseProStyle } = await import('../client/src/lib/planEntitlements.js')
 const { normalizePrefs } = await import('../client/src/lib/profilePrefs.js');
 const { notificationMessage } = await import('../client/src/lib/notificationText.mjs');
 
+const { lockScroll } = await import('../client/src/lib/scrollLock.js');
+
 const DAY = 864e5;
 const FRIEND = '00000000-0000-4000-8000-000000000001';
 
@@ -225,4 +227,16 @@ test('la pastille du menu s’éteint à l’ouverture et revient plus tard', as
   hideMenuDot('u1', false, 108 * DAY, storage);
   assert.equal(showMenuDot('u1', 130 * DAY, storage), false);
   assert.equal(showMenuDot('u1', 137 * DAY, storage), true);
+});
+
+test('deux fenêtres qui se chevauchent rendent le défilement, dans tous les ordres de fermeture', () => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const root = { style: { overflow: '' } };
+    const unlock = [lockScroll(root), lockScroll(root)];
+    unlock[order[0]]();
+    unlock[order[0]]();
+    assert.equal(root.style.overflow, 'hidden');
+    unlock[order[1]]();
+    assert.equal(root.style.overflow, '');
+  }
 });
