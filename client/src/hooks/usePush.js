@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useUi } from '../contexts/UiContext';
-import { disableNativePush, isNativePushEnabled, requestNativePush, resyncNativePush } from '../services/nativePush';
+import { disableNativePush, isNativePushEnabled, openNativeNotificationSettings, requestNativePush, resyncNativePush } from '../services/nativePush';
 import {
   disableWebPush,
   enableWebPush,
@@ -68,6 +68,9 @@ export function usePush(userId) {
     if (enabled) return disable();
     const result = await enable();
     if (!result || result.enabled) return undefined;
+    if (native && result.reason === 'settings') {
+      return toast('info', 'Autorisation nécessaire', 'Activez les notifications XERA1 dans les réglages Android, puis revenez ici.');
+    }
     return toast('info', 'Autorisation nécessaire', native
       ? 'Autorisez les notifications de XERA1 dans les réglages du téléphone.'
       : 'Autorisez les notifications de ce site dans les réglages du navigateur.');
@@ -80,5 +83,5 @@ export function usePush(userId) {
     await (native ? resyncNativePush(userId) : syncWebPush(userId));
   });
 
-  return { native, support, enabled, busy, options, enable, toggle, setOption, blocked: !native && support === 'ok' && webPushPermission() === 'denied' };
+  return { native, support, enabled, busy, options, enable, toggle, openNativeNotificationSettings, setOption, blocked: !native && support === 'ok' && webPushPermission() === 'denied' };
 }

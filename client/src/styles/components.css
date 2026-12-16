@@ -844,31 +844,31 @@
   overflow: visible;
 }
 .art .art-bob {
-  animation: art-bob 5s ease-in-out infinite;
+  animation: art-bob 5s ease-in-out 1 forwards;
   transform-box: fill-box;
 }
 .art .art-pop {
-  animation: art-pop 3.6s ease-in-out infinite;
+  animation: art-pop 3.6s ease-in-out 1 forwards;
   transform-box: fill-box;
   transform-origin: center;
 }
 .art .art-twinkle {
-  animation: art-twinkle 2.6s ease-in-out infinite;
+  animation: art-twinkle 2.6s ease-in-out 1 forwards;
   transform-box: fill-box;
   transform-origin: center;
 }
 .art .art-flame {
-  animation: art-flame 0.5s ease-in-out infinite alternate;
+  animation: art-flame 0.5s ease-in-out 1 alternate forwards;
   transform-box: fill-box;
   transform-origin: top;
 }
 .art .art-grow {
-  animation: art-grow 2.8s var(--ease-out) infinite alternate;
+  animation: art-grow 2.8s var(--ease-out) 1 alternate forwards;
   transform-box: fill-box;
   transform-origin: bottom;
 }
 .art .art-flap {
-  animation: art-bob 3.2s ease-in-out infinite;
+  animation: art-bob 3.2s ease-in-out 1 forwards;
   transform-box: fill-box;
 }
 @keyframes art-bob {
@@ -905,34 +905,34 @@
   margin-bottom: 4px;
 }
 .art .art-breathe {
-  animation: art-breathe 6s ease-in-out infinite;
+  animation: art-breathe 6s ease-in-out 1 forwards;
   transform-origin: 50% 100%;
   transform-box: fill-box;
 }
 .art .art-fly {
-  animation: art-fly 3.4s ease-in-out infinite;
+  animation: art-fly 3.4s ease-in-out 1 forwards;
   transform-box: fill-box;
 }
 .art .art-rise {
-  animation: art-rise 2.4s ease-out infinite;
+  animation: art-rise 2.4s ease-out 1 forwards;
   transform-box: fill-box;
 }
 .art .art-confetti {
-  animation: art-confetti 2.8s ease-in-out infinite;
+  animation: art-confetti 2.8s ease-in-out 1 forwards;
   transform-box: fill-box;
   transform-origin: center;
 }
 .art .art-wave {
-  animation: art-wave 2.4s ease-in-out infinite;
+  animation: art-wave 2.4s ease-in-out 1 forwards;
   transform-box: fill-box;
   transform-origin: 0% 100%;
 }
 .art .art-launch {
-  animation: art-launch 4s ease-in-out infinite;
+  animation: art-launch 4s ease-in-out 1 forwards;
   transform-box: fill-box;
 }
 .art .art-door {
-  animation: art-door 4s ease-in-out infinite;
+  animation: art-door 4s ease-in-out 1 forwards;
   transform-box: fill-box;
   transform-origin: 0% 50%;
 }
@@ -960,7 +960,7 @@
   }
   100% {
     transform: translateY(-50px);
-    opacity: 0;
+    opacity: 1;
   }
 }
 @keyframes art-confetti {
@@ -1289,7 +1289,7 @@
   overflow: visible;
 }
 .ill .ill-float {
-  animation: ill-float 6s ease-in-out infinite;
+  animation: ill-float 6s ease-in-out 1 forwards;
   transform-box: fill-box;
 }
 @keyframes ill-float {

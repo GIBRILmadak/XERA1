@@ -187,7 +187,7 @@ async function attachValidated(arcs) {
   return arcs.map((a) => ({ ...a, validated: byArc[a.id]?.size || 0 }));
 }
 
-export async function fetchUserArcs(userId) {
+export async function fetchUserArcs(userId, { limit, includeValidations = true } = {}) {
   if (DEMO) {
     const owned = demoArcs.filter((a) => a.user_id === userId).map((a) => ({ ...a, _collabRole: 'owner' }));
     const shared = demoArcCollaborations
@@ -198,36 +198,69 @@ export async function fetchUserArcs(userId) {
       .map((a) => ({ ...a, _collabRole: 'collaborator' }));
     return [...owned, ...shared];
   }
-  const owned =
-    unwrap(
-      await supabase
-        .from('arcs')
-        .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false }),
-    ) || [];
-  const collaborations = unwrap(
-    await supabase
-      .from('arc_collaborations')
-      .select('arc_id')
-      .eq('collaborator_id', userId)
-      .eq('status', 'accepted'),
-  ) || [];
+  const maxRows = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : null;
+  let ownedQuery = supabase
+    .from('arcs')
+    .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (maxRows) ownedQuery = ownedQuery.limit(maxRows);
+  const owned = unwrap(await ownedQuery) || [];
+  let collaborationsQuery = supabase
+    .from('arc_collaborations')
+    .select('arc_id')
+    .eq('collaborator_id', userId)
+    .eq('status', 'accepted');
+  if (maxRows) collaborationsQuery = collaborationsQuery.limit(maxRows);
+  const collaborations = unwrap(await collaborationsQuery) || [];
   const sharedIds = [...new Set(collaborations.map((c) => c.arc_id).filter(Boolean))]
     .filter((arcId) => !owned.some((a) => a.id === arcId));
-  const shared = sharedIds.length
-    ? unwrap(
-        await supabase
-          .from('arcs')
-          .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
-          .in('id', sharedIds)
-          .order('created_at', { ascending: false }),
-      ) || []
+  const idsToFetch = maxRows ? sharedIds.slice(0, maxRows) : sharedIds;
+  const shared = idsToFetch.length
+    ? unwrap(await supabase
+      .from('arcs')
+      .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
+      .in('id', idsToFetch)
+      .order('created_at', { ascending: false })) || []
     : [];
-  return attachValidated([
+  const combined = [
     ...owned.map((arc) => ({ ...arc, _collabRole: 'owner' })),
     ...shared.map((arc) => ({ ...arc, _collabRole: 'collaborator' })),
+  ];
+  const limited = maxRows ? combined.slice(0, maxRows) : combined;
+  return includeValidations ? attachValidated(limited) : limited;
+}
+
+/** Chargement léger et borné des données affichées sur l'accueil mobile connecté. */
+export async function fetchNativeHomeData(userId) {
+  if (DEMO) {
+    const arcs = await fetchUserArcs(userId, { limit: 40, includeValidations: false });
+    const content = demoContent.filter((item) => item.user_id === userId).slice(0, 60);
+    const follows = await fetchFollowCounts(userId);
+    return { arcs, content, followers: Number(follows?.followers || 0) };
+  }
+
+  const [arcsResult, contentResult, followsResult] = await Promise.allSettled([
+    fetchUserArcs(userId, { limit: 40, includeValidations: false }),
+    supabase
+      .from('content')
+      .select('id, title, state, created_at, arc_id, arcs(title)')
+      .eq('user_id', userId)
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: false })
+      .limit(60)
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return data || [];
+      }),
+    fetchFollowCounts(userId),
   ]);
+
+  return {
+    arcs: arcsResult.status === 'fulfilled' ? arcsResult.value || [] : [],
+    content: contentResult.status === 'fulfilled' ? contentResult.value || [] : [],
+    followers: followsResult.status === 'fulfilled' ? Number(followsResult.value?.followers || 0) : 0,
+  };
 }
 
 export async function fetchArcCollaborationStatus(arcId, userId) {

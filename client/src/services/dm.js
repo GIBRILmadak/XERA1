@@ -9,6 +9,7 @@ import { compressImage } from '../lib/compress';
 import { supabase } from './supabase';
 import { USER_BADGE_COLUMNS } from './badges';
 import { DEMO, demoInbox, demoMessages } from './demo';
+import { isGiphyMediaUrl } from './giphy';
 
 export const DM_MEDIA_BUCKET = 'dm-media';
 export const DM_MEDIA_MAX_BYTES = 50 * 1024 * 1024;
@@ -33,7 +34,6 @@ const MESSAGE_COLUMNS =
   'id, conversation_id, sender_id, body, message_kind, metadata, media_url, media_path, media_type, media_name, media_size_bytes, reply_to_id, created_at, edited_at, deleted_at';
 const PAGE = 50;
 const DM_AUDIO_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/wav'];
-const GIPHY_MEDIA_URL = /^https:\/\/(?:media\d*|i)\.giphy\.com\/media\/[A-Za-z0-9_-]+\/.+\.(?:gif|webp|png)(?:\?.*)?$/i;
 
 const ERRORS = {
   DM_PRIVACY_RESTRICTED: "Cet utilisateur n'accepte pas de nouveaux messages de votre part.",
@@ -166,7 +166,7 @@ export async function sendMessage({ conversationId, senderId, body, replyToId, f
   if (text.length > DM_MAX_LENGTH) throw new Error(ERRORS.DM_MESSAGE_TOO_LONG);
   if (!['text', 'media', 'gif', 'sticker', 'location', 'voice'].includes(kind)) throw new Error('Type de message non pris en charge.');
   const safeMetadata = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
-  if (['gif', 'sticker'].includes(kind) && (!GIPHY_MEDIA_URL.test(String(safeMetadata.url || '')) || !String(safeMetadata.giphy_id || '').trim())) {
+  if (['gif', 'sticker'].includes(kind) && (!isGiphyMediaUrl(safeMetadata.url) || !String(safeMetadata.giphy_id || '').trim())) {
     throw new Error(ERRORS.DM_GIPHY_CONTENT_INVALID);
   }
   if (kind === 'location' && (!Number.isFinite(safeMetadata.latitude) || !Number.isFinite(safeMetadata.longitude)

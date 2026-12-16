@@ -22,6 +22,7 @@ jobs:
     env:
       KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_FIREBASE_CONFIG_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+      DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
     defaults:
       run:
         working-directory: client
@@ -58,10 +59,24 @@ jobs:
 
       # APK de test, non signé pour le Play Store (installable directement).
       - name: APK debug
+        env:
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: xera1-debug
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD }}
         working-directory: client/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon -PversionName="$APP_VERSION" -PversionCode="${{ github.run_number }}"
+          if [ -n "$DEBUG_KEYSTORE" ]; then
+            echo "$DEBUG_KEYSTORE" | base64 -d > "$RUNNER_TEMP/xera-debug.keystore"
+            ./gradlew assembleDebug --no-daemon -PversionName="$APP_VERSION" -PversionCode="${{ github.run_number }}" \
+              -PxeraDebugKeystore="$RUNNER_TEMP/xera-debug.keystore" \
+              -PxeraDebugKeystorePassword="$ANDROID_DEBUG_KEYSTORE_PASSWORD" \
+              -PxeraDebugKeyAlias="$ANDROID_DEBUG_KEY_ALIAS" \
+              -PxeraDebugKeyPassword="$ANDROID_DEBUG_KEY_PASSWORD"
+            rm -f "$RUNNER_TEMP/xera-debug.keystore"
+          else
+            ./gradlew assembleDebug --no-daemon -PversionName="$APP_VERSION" -PversionCode="${{ github.run_number }}"
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/XERA1-$APP_VERSION-debug.apk"
 
       # APK signé : seulement quand les secrets de signature sont ajoutés au dépôt

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import Icon from './Icon';
 import { Button, Sheet } from './ui';
 import { usePush } from '../hooks/usePush';
 import { nativePushInvitation } from '../services/nativePush';
 import { savePushChoice, webPushInvitation } from '../services/webPush';
+import { useUi } from '../contexts/UiContext';
 
 // Écrans où une fenêtre dérangerait : direct, création, connexion.
 const BUSY_SCREEN = /^\/(live|stream|create-stream|creer|connexion|login|share|bienvenue|mes-debuts)(\/|$)/;
@@ -46,8 +48,10 @@ function SmilingBell({ calm }) {
  */
 export default function PushInvite({ userId }) {
   const push = usePush(userId);
+  const { toast } = useUi();
   const { pathname } = useLocation();
-  const [step, setStep] = useState(null); // 'ask', 'install' (iPhone) ou 'later'
+  const android = Capacitor.getPlatform() === 'android';
+  const [step, setStep] = useState(null); // 'ask', 'settings', 'install' (iPhone) ou 'later'
   const busyScreen = BUSY_SCREEN.test(pathname);
 
   useEffect(() => {
@@ -73,8 +77,22 @@ export default function PushInvite({ userId }) {
   };
   const accept = async () => {
     const result = await push.enable();
-    if (result && !result.enabled) refuse();
+    if (result?.reason === 'settings') setStep('settings');
+    else if (result && !result.enabled) setStep('settings');
     else setStep(null);
+  };
+  const continueFromSettings = async () => {
+    const result = await push.enable();
+    if (result?.enabled) setStep(null);
+    else if (result) toast('info', 'Notifications toujours désactivées', 'Autorisez XERA1 dans les réglages Android, puis réessayez.');
+  };
+  const openSettings = async () => {
+    try {
+      const opened = await push.openNativeNotificationSettings();
+      if (!opened) toast('info', 'Réglages du téléphone', 'Ouvrez Réglages > XERA1 > Notifications pour autoriser les alertes.');
+    } catch {
+      toast('error', 'Réglages indisponibles', 'Ouvrez Réglages > Applications > XERA1 > Notifications.');
+    }
   };
   const close = () => (step === 'later' ? setStep(null) : refuse());
 
@@ -87,6 +105,16 @@ export default function PushInvite({ userId }) {
             <h3 id="push-invite-title">Pas de souci !</h3>
             <p>Vous pouvez activer les notifications à tout moment dans les Réglages.</p>
             <Button block variant="primary" onClick={close}>C’est noté</Button>
+          </>
+        ) : step === 'settings' ? (
+          <>
+            <h3 id="push-invite-title">Autorisez les notifications</h3>
+            <p>{android
+              ? 'Autorisez les notifications de XERA1 dans les réglages Android, revenez dans l’app, puis confirmez.'
+              : 'Autorisez les notifications de XERA1 dans les réglages de votre téléphone, revenez dans l’app, puis confirmez.'}</p>
+            <Button block variant="primary" icon="notifications_active" loading={push.busy} onClick={continueFromSettings}>J’ai activé, continuer</Button>
+            <Button block variant="ghost" onClick={openSettings}>{android ? 'Ouvrir les réglages Android' : 'Comment ouvrir les réglages'}</Button>
+            <Button block variant="ghost" disabled={push.busy} onClick={() => setStep(null)}>Plus tard</Button>
           </>
         ) : (
           <>
