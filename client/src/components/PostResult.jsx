@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
+import PostGrowth from './PostGrowth';
 import { compact } from '../lib/format';
 import { starterProgress } from '../lib/starterPath';
 import { fetchStarterPosts, replyCount } from '../services/community';
@@ -32,6 +33,8 @@ export default function PostResult({ content }) {
         {replies !== null && <span><strong>{compact(replies)}</strong>{replies > 1 ? 'réponses' : 'réponse'}</span>}
       </div>
       {views === 0 && <p className="muted">Votre preuve vient d’arriver dans le fil. Revenez demain pour voir les premiers chiffres.</p>}
+      {next && !next.step && <PostGrowth content={content} />}
+      {next && !next.step && <Link to="/inviter" className="btn btn--ghost btn--block"><Icon name="group_add" /> Invitez un ami, gagnez une récompense</Link>}
       {next?.step && (
         <Link to={`/creer/preuve?etape=${next.step.number}`} className="btn btn--block">
           <Icon name="rocket_launch" /> {`Étape ${next.step.number} sur 3 : ${next.step.question}`}

@@ -16,17 +16,35 @@ function memory() {
 }
 
 test('la série compte des semaines du lundi au dimanche, pas des jours', () => {
-  assert.deepEqual(weeklyStreak([], NOW), { best: 0, current: 0, doneThisWeek: false });
-  assert.deepEqual(weeklyStreak([weeksAgo(0), weeksAgo(0), weeksAgo(1), weeksAgo(2)], NOW), { best: 3, current: 3, doneThisWeek: true });
+  assert.deepEqual(weeklyStreak([], NOW), { best: 0, current: 0, doneThisWeek: false, jokerHolds: false });
+  assert.deepEqual(weeklyStreak([weeksAgo(0), weeksAgo(0), weeksAgo(1), weeksAgo(2)], NOW), { best: 3, current: 3, doneThisWeek: true, jokerHolds: false });
   // Dimanche soir puis lundi matin : deux semaines différentes.
   assert.equal(weeklyStreak(['2026-12-13T23:00:00Z', '2026-12-14T01:00:00Z'], NOW).current, 2);
 });
 
 test('la série reste ouverte jusqu’à la fin de la semaine, puis repart de zéro sans retirer la médaille', () => {
-  assert.deepEqual(weeklyStreak([weeksAgo(1), weeksAgo(2)], NOW), { best: 2, current: 2, doneThisWeek: false });
-  const rhythm = family(computeRewards(stats({ dates: [2, 3, 4, 5].map(weeksAgo) }), NOW), 'regularite');
+  assert.deepEqual(weeklyStreak([weeksAgo(1), weeksAgo(2)], NOW), { best: 2, current: 2, doneThisWeek: false, jokerHolds: false });
+  const rhythm = family(computeRewards(stats({ dates: [3, 4, 5, 6].map(weeksAgo) }), NOW), 'regularite');
   assert.equal(rhythm.current.key, 'w4');
   assert.equal(rhythm.missing, 8);
+});
+
+test('un joker par mois sauve une semaine manquée, sans l’ajouter à la série', () => {
+  // Semaine du 7 décembre manquée : le joker de décembre tient la série.
+  assert.deepEqual(weeklyStreak([weeksAgo(2), weeksAgo(3)], NOW), { best: 2, current: 2, doneThisWeek: false, jokerHolds: true });
+  assert.equal(weeklyStreak([weeksAgo(0), weeksAgo(2), weeksAgo(3)], NOW).current, 3);
+  // Deux semaines manquées de suite : la série s'arrête.
+  assert.equal(weeklyStreak([weeksAgo(0), weeksAgo(3)], NOW).current, 1);
+  // 9 et 23 novembre manquées : un seul joker en novembre.
+  assert.equal(weeklyStreak(['2026-11-03', '2026-11-17', '2026-12-01'], Date.parse('2026-12-02')).current, 1);
+  // Novembre puis décembre : un joker chacun.
+  assert.equal(weeklyStreak(['2026-11-17', '2026-12-01', '2026-12-15'], NOW).current, 3);
+});
+
+test('la famille Ambassadeur compte les amis qui ont publié', () => {
+  assert.equal(family(computeRewards(stats({ invited: null }), NOW), 'ambassadeur'), undefined);
+  assert.equal(family(computeRewards(stats({ invited: 0 }), NOW), 'ambassadeur').current, null);
+  assert.ok(family(computeRewards(stats({ invited: 1 }), NOW), 'ambassadeur').current);
 });
 
 test('les paliers de preuves et d’abonnés existants sont conservés', () => {

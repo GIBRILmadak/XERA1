@@ -2,6 +2,7 @@
 import { supabase } from './supabase';
 import { DEMO, demoContent, demoReplies } from './demo';
 import { fetchFollowCounts } from './data';
+import { fetchReferralCount } from './growth';
 import { computeRewards } from '../lib/rewards';
 
 const CACHE_MS = 60_000;
@@ -32,15 +33,16 @@ function demoStats(userId) {
   const past = userId === 'u1' ? 18 : 6;
   const dates = Array.from({ length: past }, (_, index) => new Date(Date.now() - (2 + index * 2.4) * 864e5).toISOString());
   const helped = demoReplies.filter((reply) => reply.user_id === userId && !mine.some((content) => content.id === reply.content_id)).length;
-  return { dates: [...dates, ...mine.map((content) => content.created_at)], followers: 1284, encouragements: 182, helped: helped + (userId === 'u1' ? 0 : 12) };
+  return { dates: [...dates, ...mine.map((content) => content.created_at)], followers: 1284, encouragements: 182, helped: helped + (userId === 'u1' ? 0 : 12), invited: userId === 'u1' ? 2 : 0 };
 }
 
 async function load(userId) {
   if (DEMO) return computeRewards(demoStats(userId));
-  const [{ data, error }, counts, helped] = await Promise.all([
+  const [{ data, error }, counts, helped, invited] = await Promise.all([
     supabase.from('content').select('created_at, encouragements_count').eq('user_id', userId).eq('is_deleted', false).order('created_at', { ascending: false }).limit(1000),
     fetchFollowCounts(userId),
     loadHelped(userId),
+    fetchReferralCount(userId),
   ]);
   if (error) throw error;
   return computeRewards({
@@ -48,6 +50,7 @@ async function load(userId) {
     followers: counts.followers,
     encouragements: (data || []).reduce((total, row) => total + (Number(row.encouragements_count) || 0), 0),
     helped,
+    invited,
   });
 }
 

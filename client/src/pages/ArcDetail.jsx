@@ -4,6 +4,7 @@ import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ContentCard from '../components/ContentCard';
 import MediaViewer from '../components/MediaViewer';
+import ProjectCircle from '../components/ProjectCircle';
 import { Avatar, Badge, Button, CardSkeleton, EmptyState, IconLink, Sheet, UserName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
@@ -519,6 +520,8 @@ export default function ArcDetail() {
             </div>
           </section>
         )}
+
+        {!arc.page_id && <ProjectCircle arc={arc} user={user} isOwner={isOwner} />}
 
         {collaborators.length > 0 && (
           <section className="stack" aria-label="Collaborateurs" style={{ marginTop: 18 }}>

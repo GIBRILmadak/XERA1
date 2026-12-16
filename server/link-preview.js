@@ -154,7 +154,7 @@ const loaders = {
     async arc(db, id) {
         if (!UUID.test(id)) return null;
         const arc = await read(
-            db.from("arcs").select("id, title, goal, description, media_url, user_id, created_at, users(id, name, avatar)").eq("id", id).maybeSingle(),
+            db.from("arcs").select("id, title, goal, description, media_url, user_id, created_at, users!arcs_user_id_fkey(id, name, avatar)").eq("id", id).maybeSingle(),
         );
         if (!arc) return null;
         const author = arc.users?.name || "un membre";

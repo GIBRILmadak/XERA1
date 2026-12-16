@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import Confetti from './Confetti';
 import Icon from './Icon';
 import { Button, Sheet } from './ui';
 import { acknowledgeCelebration, getStatus } from '../services/fata';
 import { DEMO } from '../services/demo';
-
-const COLORS = ['#f5c451', '#8b5cf6', '#ffffff', '#10b981'];
 
 /** Annonce de réussite du challenge officiel, affichée une fois puis acquittée côté serveur. */
 export default function FataCelebration() {
@@ -26,19 +25,6 @@ export default function FataCelebration() {
     };
   }, []);
 
-  const pieces = useMemo(
-    () =>
-      Array.from({ length: 36 }, (_, i) => ({
-        left: `${2 + Math.random() * 96}%`,
-        background: COLORS[i % COLORS.length],
-        '--x': `${Math.round((Math.random() - 0.5) * 160)}px`,
-        '--d': `${3 + Math.random() * 2}s`,
-        '--delay': `${Math.random()}s`,
-        '--r': `${Math.round(240 + Math.random() * 720)}deg`,
-      })),
-    [],
-  );
-
   function close(goFeed) {
     setQ(null);
     acknowledgeCelebration().catch(() => {});
@@ -49,11 +35,7 @@ export default function FataCelebration() {
   return (
     <Sheet open={Boolean(q)} onClose={() => close(false)} title="">
       <div className="celebration">
-        <div className="confetti" aria-hidden="true">
-          {pieces.map((style, i) => (
-            <i key={i} style={style} />
-          ))}
-        </div>
+        <Confetti />
         <div className="trophy">
           <Icon name="emoji_events" filled />
         </div>

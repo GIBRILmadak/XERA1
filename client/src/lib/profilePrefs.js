@@ -7,6 +7,15 @@ export const PROFILE_THEMES = {
   mono: { label: 'Mono', accent: '#e5e7eb', secondary: '#71717a' },
 };
 
+/** Cadres animés autour de la photo, réservés à Pro et Elite. */
+export const PROFILE_FRAMES = [
+  ['none', 'Sans cadre'],
+  ['or', 'Or'],
+  ['nebuleuse', 'Nébuleuse'],
+  ['braise', 'Braise'],
+  ['emeraude', 'Émeraude'],
+];
+
 /** Réseaux proposés par l'ancienne interface (clés de users.social_links). */
 export const SOCIALS = [
   ['site', 'Site web', 'https://…'],
@@ -52,7 +61,7 @@ export function hasProfileColors(appearance, uiTheme = 'dark') {
     || String(appearance.secondary || '').toLowerCase() !== base;
 }
 
-export function normalizePrefs(raw = {}, { allowAdvanced = true, uiTheme = 'dark' } = {}) {
+export function normalizePrefs(raw = {}, { allowAdvanced = true, allowPro = true, uiTheme = 'dark' } = {}) {
   const ap = raw?.appearance || {};
   const pr = raw?.privacy || {};
   const enabled = allowAdvanced
@@ -85,6 +94,7 @@ export function normalizePrefs(raw = {}, { allowAdvanced = true, uiTheme = 'dark
       bannerStyle: enabled ? pick(activeAppearance.bannerStyle, ['cover', 'contain', 'soft'], 'cover') : 'cover',
       panelStyle: enabled ? pick(activeAppearance.panelStyle, ['glass', 'solid', 'minimal'], 'glass') : 'glass',
       githubGraphStyle: enabled ? pick(activeAppearance.githubGraphStyle, ['square', 'rounded', 'compact'], 'square') : 'square',
+      frame: enabled && allowPro ? pick(activeAppearance.frame, PROFILE_FRAMES.map(([key]) => key), 'none') : 'none',
     },
     privacy: {
       visibility: pick(pr.visibility, ['public', 'followers', 'private'], 'public'),

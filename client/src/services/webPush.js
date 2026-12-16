@@ -177,7 +177,7 @@ export async function clearShownNotifications(tagPrefix) {
 
 // Actions qui préviennent quelqu'un. La base de données appelle déjà le serveur ;
 // cet appel fait partir le push même si cet envoi-là est indisponible.
-const NOTIFYING = /\/rest\/v1\/(dm_messages|followers|page_followers|streaming_sessions|content|arc_[a-z_]+|rpc\/(toggle_courage|send_dm[a-z_]*))(\?|$)/;
+const NOTIFYING = /\/rest\/v1\/(dm_messages|followers|page_followers|streaming_sessions|content|arc_[a-z_]+|rpc\/(toggle_courage|xera1_claim_referral|xera1_accept_project_invite|send_dm[a-z_]*))(\?|$)/;
 let dispatchTimer = null;
 
 export function dispatchAfter(url, method = 'GET') {

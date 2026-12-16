@@ -14,9 +14,11 @@ import { timeAgo } from '../lib/format';
 import AdCard from '../components/AdCard';
 import MediaPicker from '../components/MediaPicker';
 import { AD_THEMES } from '../services/feed';
+import { fetchGrowthReport } from '../services/value';
 
 const TABS = [
   ['pulse', 'monitoring', 'Vue d’ensemble'],
+  ['growth', 'trending_up', 'Nouveaux membres'],
   ['payments', 'payments', 'Paiements'],
   ['withdrawals', 'account_balance_wallet', 'Retraits'],
   ['codes', 'sell', 'Codes promo'],
@@ -1436,7 +1438,38 @@ function Email() {
   );
 }
 
-const PANELS = { pulse: Pulse, payments: Payments, withdrawals: Withdrawals, codes: Codes, partners: Partners, 'partner-api': PartnerApi, ads: Ads, announcements: Announcements, badges: Badges, moderation: Moderation, reports: MessageReports, bots: Bots, feedback: Feedback, email: Email };
+/** Par semaine d'inscription : publier vite, publier trois fois, rester. */
+function Growth() {
+  const { data, error } = useLoad(fetchGrowthReport, []);
+  if (error) return <ErrorLine error={error} />;
+  if (!data) return <Skeleton height={220} radius={12} />;
+  if (!data.length) return <EmptyState art="empty" title="Aucune inscription sur la période" />;
+  const share = (count, total) => (count === null ? <span className="muted">en cours</span> : <><strong>{`${Math.round((count / total) * 100)} %`}</strong> <span className="muted">{count}</span></>);
+  return (
+    <section className="card card--pad growth-report">
+      <p className="muted">Une ligne par semaine d’inscription, sans les bots. « En cours » : la période à mesurer n’est pas terminée.</p>
+      <div className="growth-report-scroll">
+        <table>
+          <thead><tr><th scope="col">Semaine du</th><th scope="col">Inscrits</th><th scope="col">Invités par un ami</th><th scope="col">Une preuve en 24 h</th><th scope="col">3 preuves en 14 jours</th><th scope="col">Publient en 4e semaine</th></tr></thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.week}>
+                <th scope="row">{new Date(`${row.week}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</th>
+                <td><strong>{row.signups}</strong></td>
+                <td>{row.invited}</td>
+                <td>{share(row.posted_24h, row.signups)}</td>
+                <td>{share(row.three_in_14_days, row.signups)}</td>
+                <td>{share(row.active_week_4, row.signups)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+const PANELS = { pulse: Pulse, growth: Growth, payments: Payments, withdrawals: Withdrawals, codes: Codes, partners: Partners, 'partner-api': PartnerApi, ads: Ads, announcements: Announcements, badges: Badges, moderation: Moderation, reports: MessageReports, bots: Bots, feedback: Feedback, email: Email };
 
 export default function Admin({ initialTab = 'pulse' }) {
   const { user } = useAuth();

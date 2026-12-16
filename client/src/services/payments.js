@@ -3,6 +3,7 @@
  * (vendor/mobile-money-modal.js → window.XeraMobileMoney), qui appelle /api/payments/*.
  */
 import { API_BASE, getAccessToken } from './api';
+import { BOOST, GIFT_DAYS } from '../lib/offers';
 
 let loading = null;
 
@@ -63,6 +64,44 @@ export async function openSubscription({ planId, planName, billingCycle, userId,
     onSuccess,
   });
 }
+
+/** Achat unique : le serveur fixe le prix et vérifie que l'achat est possible. */
+async function openExtra({ title, amountLabel, amountUsd, creatorName, payload, onSuccess }) {
+  await loadModule();
+  if (!window.XeraMobileMoney?.openCheckout) throw new Error('Module de paiement indisponible.');
+  const accessToken = await getAccessToken();
+  const me = window.currentUser || null;
+  window.XeraMobileMoney.openCheckout({
+    type: 'extra',
+    title,
+    amountLabel,
+    amountUsd,
+    creatorName,
+    customerName: me?.name || me?.user_metadata?.full_name || me?.user_metadata?.name || '',
+    customerEmail: me?.email || '',
+    returnPath: `${window.location.pathname}${window.location.search}`,
+    payload,
+    accessToken,
+    onSuccess,
+  });
+}
+
+export const openBoost = ({ contentId, onSuccess }) => openExtra({
+  title: 'Mettre en avant',
+  amountLabel: `${BOOST.days} jours · paiement unique`,
+  amountUsd: BOOST.usd,
+  payload: { extra: 'boost', content_id: contentId },
+  onSuccess,
+});
+
+export const openGift = ({ member, name, plan, onSuccess }) => openExtra({
+  title: `${plan.name} en cadeau`,
+  amountLabel: `${GIFT_DAYS} jours · paiement unique`,
+  amountUsd: plan.usd,
+  creatorName: name,
+  payload: { extra: 'gift', to_user_id: member.id, plan: plan.id },
+  onSuccess,
+});
 
 /** Opérateurs acceptés par le serveur (SUPPORTED_MOBILE_MONEY_PROVIDERS). */
 export const MOBILE_MONEY_PROVIDERS = [

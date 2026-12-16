@@ -17,9 +17,9 @@ import { updateProfile } from '../services/data';
 import { setBlocked } from '../services/dm';
 import { USER_BADGE_COLUMNS, fataBadge, verificationBadge } from '../services/badges';
 import { useBadgeSets } from '../components/Badges';
-import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
+import { canUseAdvancedProfileCustomization, canUseProfileGifs, canUseProStyle, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { DEMO } from '../services/demo';
-import { getProfileThemeColors, hasProfileColors, profileBaseBorder, PROFILE_THEMES, SOCIALS, normalizePrefs, safeProfileAccent } from '../lib/profilePrefs';
+import { getProfileThemeColors, hasProfileColors, profileBaseBorder, PROFILE_FRAMES, PROFILE_THEMES, SOCIALS, normalizePrefs, safeProfileAccent } from '../lib/profilePrefs';
 import { defaultLocationVisibility, locationFieldsForSave } from '../lib/profileLocation';
 
 const SECTIONS = [
@@ -78,7 +78,10 @@ export default function ProfileSettings() {
   const { toast, theme: uiTheme } = useUi();
   const navigate = useNavigate();
   const location = useLocation();
-  const [tab, setTab] = useState('identity');
+  const [tab, setTab] = useState(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    return SECTIONS.some(([key]) => key === asked) ? asked : 'identity';
+  });
   const [giphyTarget, setGiphyTarget] = useState(null);
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -94,6 +97,7 @@ export default function ProfileSettings() {
   const [vreq, setVreq] = useState(null);
   const userId = user?.id;
   const advancedCustomizationEnabled = canUseAdvancedProfileCustomization(user);
+  const proStyle = canUseProStyle(user);
 
   useEffect(() => {
     if (!userId || DEMO) return undefined;
@@ -547,7 +551,7 @@ export default function ProfileSettings() {
                   <div className="ps-appearance-preview-banner">
                     {visibleBannerMedia?.url && <img src={visibleBannerMedia.url} alt="" />}
                   </div>
-                  <Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={58} />
+                  <span className={`avatar-frame is-${proStyle && customizationEnabled ? a.frame : 'none'}`}><Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={58} /></span>
                   <div className="ps-appearance-preview-name">
                     <strong>{f.name || 'Votre nom'}</strong>
                     <span className="muted">{f.title || 'Votre titre'}</span>
@@ -591,6 +595,15 @@ export default function ProfileSettings() {
                     <div className="field"><label htmlFor="ps-acc">Couleur principale</label><input id="ps-acc" type="color" className="input ps-color" value={a.accent} onChange={(e) => setPref('appearance', 'accent', e.target.value)} /></div>
                     <div className="field"><label htmlFor="ps-sec">Couleur secondaire</label><input id="ps-sec" type="color" className="input ps-color" value={a.secondary} onChange={(e) => setPref('appearance', 'secondary', e.target.value)} /></div>
                   </div>
+                  <span className="field-label">Cadre de la photo · Pro et Elite</span>
+                  {proStyle ? (
+                    <Choice value={a.frame} onChange={(v) => setPref('appearance', 'frame', v)} options={PROFILE_FRAMES} />
+                  ) : (
+                    <div className="frame-samples">
+                      {PROFILE_FRAMES.slice(1).map(([key, label]) => <span key={key}><span className={`avatar-frame is-${key}`}><Avatar user={{ name: f.name, avatar: visibleAvatarMedia?.url }} size={44} /></span>{label}</span>)}
+                      <Link className="btn btn--sm" to="/abonnements">Voir Pro</Link>
+                    </div>
+                  )}
                   <span className="field-label">Mise en page</span>
                   <Choice value={a.layout} onChange={(v) => setPref('appearance', 'layout', v)} options={[['balanced', 'Équilibrée'], ['showcase', 'Vitrine'], ['compact', 'Compacte']]} />
                   <span className="field-label">Bannière</span>

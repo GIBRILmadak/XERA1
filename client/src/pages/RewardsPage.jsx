@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Medal from '../components/Medal';
-import { levelCondition, missingText, RewardBar } from '../components/Rewards';
-import { CardSkeleton, EmptyState } from '../components/ui';
+import { levelCondition, missingText, RewardBar, ShareMedalSheet } from '../components/Rewards';
+import { Button, CardSkeleton, EmptyState } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchRewards } from '../services/rewards';
 
@@ -13,6 +13,7 @@ const ACTIONS = {
   regularite: { to: '/creer/preuve', icon: 'add_photo_alternate', label: 'Publier ma preuve de la semaine' },
   entraide: { to: '/encourager', icon: 'chat_bubble', label: 'Répondre à un bâtisseur' },
   elan: { to: '/creer/preuve', icon: 'add_photo_alternate', label: 'Publier une preuve' },
+  ambassadeur: { to: '/inviter', icon: 'group_add', label: 'Inviter des amis' },
 };
 
 function Level({ family, level, isMe }) {
@@ -37,6 +38,7 @@ export default function RewardsPage() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [rewards, setRewards] = useState(undefined);
+  const [sharing, setSharing] = useState(false);
   const isMe = user?.id === id;
 
   useEffect(() => {
@@ -51,6 +53,12 @@ export default function RewardsPage() {
   const family = rewards?.families.find((item) => item.key === params.get('famille')) || rewards?.families[0];
   const action = family && ACTIONS[family.key];
   const hero = family && (family.current || family.next);
+  const tabs = useRef(null);
+  useEffect(() => {
+    // Cinq familles : sur téléphone, l'onglet choisi peut être hors de l'écran.
+    const tab = tabs.current?.querySelector('[aria-selected="true"]');
+    if (tab) tabs.current.scrollLeft = tab.offsetLeft - (tabs.current.clientWidth - tab.offsetWidth) / 2;
+  }, [family?.key]);
   return (
     <>
       <TopBar back={`/u/${id}`} title={isMe ? 'Mes récompenses' : 'Récompenses'} />
@@ -59,7 +67,7 @@ export default function RewardsPage() {
           <EmptyState art="connection" title="Récompenses indisponibles" text="Vérifiez votre connexion puis réessayez." />
         ) : (
           <>
-            <div className="chip-row" role="tablist" aria-label="Familles de médailles">
+            <div className="chip-row" role="tablist" ref={tabs} aria-label="Familles de médailles">
               {rewards.families.map((item) => (
                 <button key={item.key} role="tab" aria-selected={item === family} className={`chip${item === family ? ' is-active' : ''}`} onClick={() => setParams({ famille: item.key }, { replace: true })}>
                   {item.title}
@@ -79,15 +87,17 @@ export default function RewardsPage() {
               {isMe && family.key === 'regularite' && (
                 <p className="reward-week">
                   <Icon name={rewards.streak.doneThisWeek ? 'check_circle' : 'schedule'} size={17} />{' '}
-                  {rewards.streak.doneThisWeek ? 'Votre preuve de cette semaine est publiée.' : 'Rien de publié cette semaine : vous avez jusqu’à dimanche soir.'}
+                  {rewards.streak.doneThisWeek ? 'Votre preuve de cette semaine est publiée.' : rewards.streak.jokerHolds ? 'Votre joker du mois a sauvé votre série. Publiez avant dimanche soir pour la garder.' : 'Rien de publié cette semaine : vous avez jusqu’à dimanche soir.'}
                 </p>
               )}
               {isMe && family.next && !(family.key === 'regularite' && rewards.streak.doneThisWeek) && <Link to={action.to} className="btn btn--primary btn--block"><Icon name={action.icon} /> {action.label}</Link>}
+              {isMe && family.current && <Button block icon="ios_share" onClick={() => setSharing(true)}>Partager ma médaille</Button>}
               {!isMe && <Link to={user ? `/u/${user.id}/recompenses?famille=${family.key}` : '/connexion?mode=inscription'} className="btn btn--block">{user ? 'Voir mes récompenses' : 'Gagner mes médailles'}</Link>}
             </section>
             <ol className="reward-path">
               {family.levels.map((level) => <Level key={level.key} family={family} level={level} isMe={isMe} />)}
             </ol>
+            {isMe && <ShareMedalSheet user={user} medal={sharing && family.current ? { family, level: family.current } : null} from=".reward-hero" onClose={() => setSharing(false)} />}
           </>
         )}
       </main>

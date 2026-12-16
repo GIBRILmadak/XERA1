@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { PENDING_GOOGLE_CONSENT_KEY, passwordRecoveryRedirectUrl, signIn, signInWithGoogle, signUp, supabase } from '../services/supabase';
 import MotionIllustration from '../components/MotionIllustration';
+import { pendingInviter } from '../lib/invite';
 
 function GoogleLogo() {
   return (
@@ -108,7 +109,7 @@ export default function Login() {
       if (mode === 'login') sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);
       const res = mode === 'login'
         ? await signIn(email, password)
-        : await signUp(email, password, username, consent);
+        : await signUp(email, password, username, { ...consent, ...(pendingInviter() ? { referred_by: pendingInviter() } : {}) });
       if (!res.success) throw new Error(res.error);
       if (mode === 'signup' && !res.session) {
         setSent(true);

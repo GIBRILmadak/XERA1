@@ -61,6 +61,10 @@
             "destination": "/api/page?kind=profile&id=:id"
         },
         {
+            "source": "/i/:id",
+            "destination": "/api/page?kind=profile&id=:id"
+        },
+        {
             "source": "/share/profile/:id",
             "destination": "/api/page?kind=profile&id=:id"
         },

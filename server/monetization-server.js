@@ -26,6 +26,7 @@ const {
 } = require("./recommendation-engine");
 const { registerPaymentRoutes } = require("./payment/routes");
 const { createPaymentOrchestrator } = require("./payment/orchestrator");
+const { createPaymentExtras } = require("./payment/extras");
 const {
     canViewContributionCalendar,
     fetchGitHubContributionCalendar,
@@ -954,6 +955,21 @@ function subscriptionCycleMonths(value) {
     return normalizeBillingCycle(value) === "annual" ? 12 : 1;
 }
 
+/** Jours offerts (parrainage, médaille, cadeau) qui se terminent à cette date. */
+async function isOfferedPeriod(userId, planEndsAt) {
+    const endMs = Date.parse(planEndsAt || "");
+    if (!userId || !Number.isFinite(endMs)) return false;
+    const { data, error } = await supabase
+        .from("plan_bonuses")
+        .select("id")
+        .eq("user_id", userId)
+        .gte("ends_at", new Date(endMs - 60 * 1000).toISOString())
+        .lte("ends_at", new Date(endMs + 60 * 1000).toISOString())
+        .limit(1);
+    // Table absente tant que la migration n'est pas passée.
+    return !error && Boolean(data?.length);
+}
+
 async function quoteSubscriptionPayment({
     userId,
     plan,
@@ -1048,6 +1064,10 @@ async function quoteSubscriptionPayment({
         };
     }
 
+    // Jours offerts : un autre plan s'achète au prix normal, pour une période complète.
+    const offered = active && !currentSubscription && normalizedPlan !== currentPlan &&
+        await isOfferedPeriod(userId, currentPeriodEnd);
+
     let action = "new";
     let amountUsd = fullCycleUsd;
     let periodStart = nowDate;
@@ -1055,7 +1075,7 @@ async function quoteSubscriptionPayment({
     let effectiveAt = nowDate;
     let prorated = false;
 
-    if (active && Number.isFinite(currentEndMs)) {
+    if (active && !offered && Number.isFinite(currentEndMs)) {
         const currentRank = SUBSCRIPTION_PLAN_RANK[currentPlan];
         const targetRank = SUBSCRIPTION_PLAN_RANK[normalizedPlan];
         const endDate = new Date(currentEndMs);
@@ -3022,8 +3042,15 @@ async function sweepExpiredSubscriptions() {
                 })
                 .in("id", userIds);
 
+            const { data: keptBadges } = await supabase
+                .from("plan_bonuses")
+                .select("user_id, kept_badge")
+                .in("user_id", userIds)
+                .not("kept_badge", "is", null);
             const badgeIds = actuallyExpiredUsers
                 .filter((row) => shouldClearBadge(row.badge))
+                // Badge obtenu avant les jours offerts : il n'en dépend pas.
+                .filter((row) => !(keptBadges || []).some((kept) => kept.user_id === row.id && kept.kept_badge === row.badge))
                 .map((row) => row.id)
                 .filter(Boolean);
             if (badgeIds.length > 0) {
@@ -3266,6 +3293,11 @@ async function activateSubscription({
         // Ignore profile read errors; continue with default badge
     }
     const isMonetized = ["medium", "pro", "elite"].includes(normalizedPlan);
+    const keepsOfferedDays =
+        activeAtActivationIsCurrent &&
+        !activeAtActivation &&
+        activePlanAtActivation !== normalizedPlan &&
+        (await isOfferedPeriod(userId, activationUser?.plan_ends_at));
 
     let insertedSubscription = null;
     const currentSubscriptionId = quote?.currentSubscriptionId || null;
@@ -3351,6 +3383,11 @@ async function activateSubscription({
         .select("*")
         .single();
     if (updateUserError) throw updateUserError;
+
+    if (keepsOfferedDays) {
+        const { error: bonusError } = await supabase.rpc("xera1_return_unused_bonus_days", { p_user_id: userId });
+        if (bonusError) console.warn("Offered days warning:", bonusError.message);
+    }
 
     if (normalizedPlan === "page_verification") {
         try {
@@ -3672,6 +3709,22 @@ async function notifySubscriptionActivation({
     return notification;
 }
 
+async function notifyOfferedDaysEnding(user) {
+    const ended = Date.parse(user.plan_ends_at) <= Date.now();
+    const plan = String(user.plan || "").toUpperCase();
+    const notification = await createUniqueSubscriptionNotification({
+        userId: user.id,
+        type: ended ? "plan_bonus_ended" : "plan_bonus_ending",
+        message: ended
+            ? `Vos jours ${plan} offerts sont terminés. Rien ne vous est facturé. Voyez ce qu'ils ont changé.`
+            : `Vos jours ${plan} offerts se terminent le ${new Date(user.plan_ends_at).toLocaleDateString("fr-FR")}. Rien ne vous sera facturé.`,
+        planEndsAt: user.plan_ends_at,
+        link: "/mon-essai",
+    });
+    if (notification) await pushService.notifyNow(notification);
+    return notification;
+}
+
 async function notifySubscriptionExpiryReminder(user, daysRemaining) {
     const expiryLabel = new Date(user.plan_ends_at).toLocaleDateString("fr-FR");
     const alreadyExpired = Date.parse(user.plan_ends_at) <= Date.now();
@@ -3745,6 +3798,11 @@ async function notifyUpcomingSubscriptionExpiries() {
             : remainingMs >= -DAY_MS ? 0 : null;
         if (![7, 3, 1, 0].includes(daysRemaining)) continue;
         try {
+            if (await isOfferedPeriod(user.id, user.plan_ends_at)) {
+                // Jours offerts : un mot la veille, un autre à la fin, sans e-mail.
+                if (daysRemaining <= 1 && (await notifyOfferedDaysEnding(user))) sentCount++;
+                continue;
+            }
             if (await notifySubscriptionExpiryReminder(user, daysRemaining)) sentCount++;
         } catch (reminderError) {
             console.warn("Subscription expiry reminder warning:", reminderError?.message || reminderError);
@@ -5053,6 +5111,10 @@ function selectPushReminder(user, context, now) {
     if (quietDays >= 7 && !isSentRecently(user.last_inactive_reminder_sent_at, 7 * DAY_MS, now)) {
         return { type: "inactive_week", data: { project: arc.title, url: `/arc/${arc.id}` } };
     }
+    // Le rendez-vous de la semaine remplace le rappel habituel.
+    if (now.getUTCDay() === 5) {
+        return { type: "friday", data: { project: arc.title, url: "/vendredi" } };
+    }
     if (
         context.socialSignal &&
         !isSentRecently(user.last_social_progress_email_sent_at, 7 * DAY_MS, now)
@@ -5213,8 +5275,16 @@ function startReminderScheduler() {
 
 // ==================== MAISHAPAY PAYMENT MODULE ====================
 
+const paymentExtras = createPaymentExtras({
+    supabase,
+    plans: SUBSCRIPTION_PLANS,
+    convertAmount: convertSubscriptionAmount,
+    notify: (notification) => pushService.notifyNow(notification),
+});
+
 const paymentOrchestrator = createPaymentOrchestrator({
     supabase,
+    ...paymentExtras,
     activateSubscription,
     confirmSupportPayment,
     createPendingSubscriptionPayment,
@@ -5238,6 +5308,7 @@ const paymentOrchestrator = createPaymentOrchestrator({
 
 registerPaymentRoutes(app, {
     supabase,
+    ...paymentExtras,
     orchestrator: paymentOrchestrator,
     resolveRequestUser,
     computeSubscriptionAmount,
@@ -6690,6 +6761,15 @@ app.all(["/api/cron/daily", "/api/cron/master"], async (req, res) => {
         results.postResults = err?.message || "error";
     }
 
+    // « Votre bilan de novembre est prêt… » (du 1er au 3 du mois)
+    try {
+        const { data, error } = await supabase.rpc("xera1_send_monthly_recaps");
+        if (error) throw error;
+        results.monthlyRecaps = { sent: Number(data) || 0 };
+    } catch (err) {
+        results.monthlyRecaps = err?.message || "error";
+    }
+
     // 1. Reminders
     try {
         await sendScheduledReturnReminders();
@@ -6704,6 +6784,24 @@ app.all(["/api/cron/daily", "/api/cron/master"], async (req, res) => {
         results.sweepSubscriptions = "ok";
     } catch (err) {
         results.sweepSubscriptions = err?.message || "error";
+    }
+
+    // Jours offerts gardés en réserve : ils démarrent quand l'autre plan est terminé.
+    try {
+        const { data, error } = await supabase.rpc("xera1_apply_waiting_bonuses");
+        if (error) throw error;
+        results.planBonuses = { started: Number(data) || 0 };
+    } catch (err) {
+        results.planBonuses = err?.message || "error";
+    }
+
+    // Visites de profil : gardées 90 jours.
+    try {
+        const { data, error } = await supabase.rpc("xera1_purge_profile_views");
+        if (error) throw error;
+        results.profileViews = { removed: Number(data) || 0 };
+    } catch (err) {
+        results.profileViews = err?.message || "error";
     }
 
     // 3. Sweep KPay Payouts

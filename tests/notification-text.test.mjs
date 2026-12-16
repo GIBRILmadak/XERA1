@@ -104,7 +104,7 @@ test('l’aperçu masqué ne laisse passer ni message, ni mot de soutien, ni mot
 });
 
 test('les rappels existent dans les deux langues', () => {
-  for (const type of ['daily_post', 'inactive_week', 'no_project', 'social_progress', 'starter_1', 'starter_2', 'starter_3']) {
+  for (const type of ['daily_post', 'friday', 'inactive_week', 'no_project', 'social_progress', 'starter_1', 'starter_2', 'starter_3']) {
     const data = { project: 'Four solaire', author: 'Amani', title: 'Soudure', url: '/creer/preuve' };
     const fr = buildReminderPush(type, data, 'fr');
     const english = buildReminderPush(type, data, 'en');

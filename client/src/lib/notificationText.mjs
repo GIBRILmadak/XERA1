@@ -25,6 +25,19 @@ const TITLES = {
   collaboration: ['Collaboration', 'Collaboration'],
   arc_follow: ['Projet suivi', 'Project followed'],
   post_result: ['Votre preuve a été vue', 'Your proof was seen'],
+  artisan_reward: ['Médaille Artisan', 'Artisan medal'],
+  gift_received: ['Un cadeau pour vous', 'A gift for you'],
+  gift_sent: ['Cadeau envoyé', 'Gift sent'],
+  boost_started: ['Preuve mise en avant', 'Proof promoted'],
+  monthly_recap: ['Votre bilan du mois', 'Your monthly recap'],
+  witness_update: ['Un projet que vous suivez avance', 'A project you witness is moving'],
+  witness_joined: ['Nouveau témoin', 'New witness'],
+  team_joined: ['Votre équipe s’agrandit', 'Your team is growing'],
+  referral_joined: ['Votre ami est arrivé', 'Your friend has joined'],
+  referral_welcome: ['Un cadeau vous attend', 'A gift is waiting for you'],
+  referral_reward: ['Invitation réussie', 'Successful invitation'],
+  plan_bonus_ending: ['Vos jours offerts', 'Your free days'],
+  plan_bonus_ended: ['Vos jours offerts', 'Your free days'],
   new_arc: ['Nouveau projet', 'New project'],
   new_update: ['Nouvelle preuve', 'New proof'],
   milestone: ['Jalon validé', 'Milestone confirmed'],
@@ -69,6 +82,8 @@ function englishDate(value) {
     .format(new Date(Date.UTC(year, month - 1, day)));
 }
 
+const MONTHS = { janvier: 'January', février: 'February', mars: 'March', avril: 'April', mai: 'May', juin: 'June', juillet: 'July', août: 'August', septembre: 'September', octobre: 'October', novembre: 'November', décembre: 'December' };
+
 const NAME = '(?<who>.+?)';
 const DATE = '(?<date>\\d{2}/\\d{2}/\\d{4})';
 const rule = (pattern, build) => [new RegExp(`^${pattern}$`, 's'), build];
@@ -85,6 +100,21 @@ const RULES = [
   rule(`${NAME} a répondu à votre (?:preuve|publication) « (?<title>.*) »\\.?`, (g) => (g.title.trim() ? `${person(g.who)} replied to your proof “${g.title}”` : `${person(g.who)} replied to your proof`)),
   rule(`${NAME} vous a répondu sous « (?<title>.*) »\\.?`, (g) => (g.title.trim() ? `${person(g.who)} replied to you under “${g.title}”` : `${person(g.who)} replied to you`)),
   rule('Votre preuve « (?<title>.*) » : (?<views>\\d+) vues?, (?<fires>\\d+) encouragements?, (?<replies>\\d+) réponses?\\.?', (g) => `Your proof${g.title.trim() ? ` “${g.title}”` : ''}: ${plural(g.views, 'view')}, ${plural(g.fires, 'encouragement')}, ${plural(g.replies, 'reply', 'replies')}.`),
+  rule(`${NAME} a avancé sur le projet « (?<title>.*) » dont vous êtes témoin\\.?`, (g) => `${person(g.who)} made progress on “${g.title}”, the project you witness`),
+  rule(`${NAME} est maintenant témoin de votre projet « (?<title>.*) »\\.?`, (g) => `${person(g.who)} is now a witness of your project “${g.title}”`),
+  rule(`${NAME} a rejoint l['’]équipe de votre projet « (?<title>.*) »\\.?`, (g) => `${person(g.who)} joined the team of your project “${g.title}”`),
+  rule('Médaille Artisan : (?<days>\\d+) jours de Medium vous sont offerts\\. Rien ne vous sera facturé\\.?', (g) => `Artisan medal: you get ${g.days} free days of Medium. You will not be charged.`),
+  rule(`${NAME} vous offre (?<days>\\d+) jours de (?<plan>\\w+)\\.?`, (g) => `${person(g.who)} is giving you ${g.days} days of ${g.plan}.`),
+  rule(`Votre cadeau est arrivé : (?<days>\\d+) jours de (?<plan>\\w+) pour ${NAME}\\.?`, (g) => `Your gift has arrived: ${g.days} days of ${g.plan} for ${person(g.who)}.`),
+  rule(`Votre preuve est mise en avant jusqu['’]au ${DATE}\\.?`, (g) => `Your proof is promoted until ${englishDate(g.date)}.`),
+  rule(`Votre bilan d(?:e |['’])(?<month>\\S+) est prêt : (?<count>\\d+) preuves? publiées?\\.?`, (g) => `Your ${MONTHS[g.month] || 'monthly'} recap is ready: ${plural(g.count, 'proof')} posted.`),
+  rule('Votre première preuve est en ligne : (?<days>\\d+) jours de Medium vous sont offerts\\.?', (g) => `Your first proof is online: enjoy ${g.days} free days of Medium.`),
+  rule(`${NAME} a rejoint XERA1 grâce à vous\\.(?<reward> Sa première preuve vous donnera (?<days>\\d+) jours de Medium\\.| Sa première preuve vous donnera (?<points>\\d+) points d’ambassadeur\\.)?`, (g) => `${person(g.who)} joined XERA1 thanks to you.${g.days ? ` Their first proof will give you ${g.days} days of Medium.` : g.points ? ` Their first proof will give you ${g.points} ambassador points.` : ''}`),
+  rule('Un cadeau vous attend : (?<days>\\d+) jours de Medium dès votre première preuve\\.?', (g) => `A gift is waiting for you: ${g.days} days of Medium with your first proof.`),
+  rule(`${NAME} a publié sa première preuve grâce à vous : (?:(?<days>\\d+) jours de Medium et )?(?<points>\\d+) points d’ambassadeur pour vous\\.?`, (g) => `${person(g.who)} published a first proof thanks to you: ${g.days ? `${g.days} days of Medium and ` : ''}${g.points} ambassador points for you.`),
+  rule(`${NAME} a publié sa première preuve grâce à vous(?: : (?<days>\\d+) jours de Medium vous sont offerts)?\\.?`, (g) => `${person(g.who)} published a first proof thanks to you${g.days ? `: enjoy ${g.days} free days of Medium` : ''}.`),
+  rule(`Vos jours (?<plan>\\S+) offerts se terminent le ${DATE}\\..*`, (g) => `Your free ${g.plan} days end on ${englishDate(g.date)}. You will not be charged.`),
+  rule(`Vos jours (?<plan>\\S+) offerts sont terminés\\..*`, (g) => `Your free ${g.plan} days are over. You are not charged. See what they changed.`),
   rule('Fata a enregistré votre ARC pour le challenge\\.?', () => 'Fata registered your ARC for the challenge'),
   rule(`Paiement confirmé : votre plan (?<plan>\\S+) (?<cycle>mensuel|annuel) et votre badge sont actifs jusqu['’]au ${DATE}\\.?`, (g) => `Payment confirmed: your ${g.cycle === 'annuel' ? 'yearly' : 'monthly'} ${g.plan} plan and your badge are active until ${englishDate(g.date)}.`),
   rule(`Votre abonnement (?<plan>\\S+) et votre badge expirent dans (?<days>\\d+) jours? \\(${DATE}\\)\\..*`, (g) => `Your ${g.plan} subscription and your badge end in ${g.days} day${Number(g.days) > 1 ? 's' : ''} (${englishDate(g.date)}). Renew it to keep your benefits.`),
@@ -223,6 +253,10 @@ const REMINDERS = {
   daily_post: {
     fr: ({ project }) => ['Un petit rappel', `« ${project} » est toujours en cours. Une photo et deux lignes suffisent pour garder le fil.`],
     en: ({ project }) => ['A quick reminder', `“${project}” is still in progress. One photo and two lines are enough to keep going.`],
+  },
+  friday: {
+    fr: ({ project }) => ['Vendredi, je montre', `Qu’est-ce qui a avancé cette semaine sur « ${project} » ? Une photo suffit.`],
+    en: ({ project }) => ['Show-it Friday', `What moved forward this week on “${project}”? One photo is enough.`],
   },
   inactive_week: {
     fr: ({ project }) => ['Une semaine sans nouvelles', `Votre projet « ${project} » vous attend là où vous l’avez laissé.`],

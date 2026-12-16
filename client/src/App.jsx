@@ -16,6 +16,7 @@ import { EmptyState } from './components/ui';
 
 import { canUseAdvancedProfileCustomization } from './lib/planEntitlements';
 import { hasProfileColors, normalizePrefs } from './lib/profilePrefs';
+import { noteScreen } from './lib/visitSource';
 
 const Home = lazy(() => import('./pages/Home'));
 const Explore = lazy(() => import('./pages/Explore'));
@@ -45,6 +46,13 @@ const PostView = lazy(() => import('./pages/PostView'));
 const Welcome = lazy(() => import('./pages/Welcome'));
 const Encourage = lazy(() => import('./pages/Encourage'));
 const RewardsPage = lazy(() => import('./pages/RewardsPage'));
+const InviteFriends = lazy(() => import('./pages/InviteFriends'));
+const FriendInvite = lazy(() => import('./pages/InviteLanding').then((page) => ({ default: page.FriendInvite })));
+const ProjectInvite = lazy(() => import('./pages/InviteLanding').then((page) => ({ default: page.ProjectInvite })));
+const MonthlyRecap = lazy(() => import('./pages/MonthlyRecap'));
+const FridayShow = lazy(() => import('./pages/FridayShow'));
+const MyTrial = lazy(() => import('./pages/MyTrial'));
+const Challenges = lazy(() => import('./pages/Challenges'));
 const StarterStory = lazy(() => import('./pages/StarterStory'));
 const Legal = lazy(() => import('./pages/Legal'));
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
@@ -384,6 +392,7 @@ function NativeBackButton() {
 function PageTitle() {
   const { pathname } = useLocation();
   const navigation = useNavigationType();
+  useEffect(() => noteScreen(pathname), [pathname]);
   useEffect(() => {
     if (navigation === 'PUSH') document.title = 'XERA1 | Tracez votre progression';
   }, [pathname, navigation]);
@@ -481,6 +490,13 @@ export default function App() {
               <Route path="creer/preuve" element={<RequireAuth><CreateProof /></RequireAuth>} />
               <Route path="bienvenue" element={<RequireAuth><Welcome /></RequireAuth>} />
               <Route path="encourager" element={<RequireAuth><Encourage /></RequireAuth>} />
+              <Route path="inviter" element={<RequireAuth><InviteFriends /></RequireAuth>} />
+              <Route path="i/:id" element={<FriendInvite />} />
+              <Route path="invitation/:token" element={<ProjectInvite />} />
+              <Route path="bilan" element={<RequireAuth><MonthlyRecap /></RequireAuth>} />
+              <Route path="mon-essai" element={<RequireAuth><MyTrial /></RequireAuth>} />
+              <Route path="vendredi" element={<FridayShow />} />
+              <Route path="defis" element={<Challenges />} />
               <Route path="mes-debuts" element={<RequireAuth><StarterStory /></RequireAuth>} />
               <Route path="messages" element={<RequireAuth><Inbox /></RequireAuth>} />
               <Route path="messages/:id" element={<RequireAuth><Conversation /></RequireAuth>} />

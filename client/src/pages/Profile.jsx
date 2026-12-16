@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Gift } from 'lucide-react';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ContentCard from '../components/ContentCard';
 import ProfileShareNudge from '../components/ProfileShareNudge';
 import ArcCard from '../components/ArcCard';
 import AvatarGallery from '../components/AvatarGallery';
+import GiftSheet from '../components/GiftSheet';
 import GiphyPicker from '../components/GiphyPicker';
 import { Avatar, Button, CardSkeleton, EmptyState, IconLink, Sheet } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,7 +16,7 @@ import { compact, displayName } from '../lib/format';
 import { NameBadges, ProfileBadges } from '../components/Badges';
 import { RewardShelf } from '../components/Rewards';
 import { canReceiveSupport } from '../services/badges';
-import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
+import { canUseAdvancedProfileCustomization, canUseProfileGifs, canUseProStyle, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { isGifProfilePhoto, isSupportedProfilePhoto, profilePhotoAccept } from '../lib/profileMedia';
 import { openSupport } from '../services/payments';
 import { userCertifications } from '../services/pages';
@@ -36,6 +38,7 @@ import {
   uploadMedia,
 } from '../services/data';
 import { PUBLIC_SITE } from '../services/api';
+import { recordProfileView } from '../services/value';
 
 function EditProfileSheet({ open, onClose, profile, onSaved }) {
   const { user } = useAuth();
@@ -170,6 +173,7 @@ export default function Profile() {
   const [content, setContent] = useState(null);
   const [arcs, setArcs] = useState([]);
   const [counts, setCounts] = useState({ followers: 0, following: 0 });
+  const [gifting, setGifting] = useState(false);
   const [certs, setCerts] = useState([]);
   const [collabRequests, setCollabRequests] = useState([]);
   const [collabBusy, setCollabBusy] = useState('');
@@ -246,6 +250,12 @@ export default function Profile() {
       setCollabBusy('');
     }
   }
+
+  // Une visite comptée par membre et par jour.
+  const visited = profile?.id;
+  useEffect(() => {
+    if (visited && visited === id) recordProfileView(viewerId, visited, window.location.pathname);
+  }, [visited, id, viewerId]);
 
   async function toggleFollow() {
     if (!user) return navigate('/connexion');
@@ -326,6 +336,7 @@ export default function Profile() {
   const visibleBanner = profileGifsEnabled || !isGifProfileMediaUrl(profile.banner) ? profile.banner : null;
   const prefs = normalizePrefs(profile.profile_preferences, {
     allowAdvanced: canUseAdvancedProfileCustomization(profile),
+    allowPro: canUseProStyle(profile),
     uiTheme,
   });
   const hasColors = hasProfileColors(prefs.appearance, uiTheme);
@@ -360,7 +371,7 @@ export default function Profile() {
           {visibleBanner && <img src={visibleBanner} alt="" />}
         </div>
         <div className="profile-id">
-          <Avatar user={{ ...profile, avatar: visibleAvatar }} size={100} />
+          <span className={`avatar-frame is-${prefs.appearance.frame}`}><Avatar user={{ ...profile, avatar: visibleAvatar }} size={100} /></span>
           {isMe && (
             <div className="profile-actions">
               <Button icon="edit" onClick={() => navigate('/reglages/profil')}>
@@ -398,6 +409,10 @@ export default function Profile() {
             )}
           </div>
         )}
+        {!isMe && user && !profile.is_bot && (
+          <button type="button" className="gift-link" onClick={() => setGifting(true)}><Gift size={17} aria-hidden="true" /> Offrir un abonnement</button>
+        )}
+        {gifting && <GiftSheet open onClose={() => setGifting(false)} member={profile} />}
         <ProfileBadges user={profile} />
         {!hiddenForMe && <RewardShelf userId={id} isMe={isMe} />}
         {certs.length > 0 && (

@@ -50,6 +50,7 @@ test('profiles without an eligible plan render default appearance but retain pri
     bannerStyle: 'cover',
     panelStyle: 'glass',
     githubGraphStyle: 'square',
+    frame: 'none',
   });
   assert.equal(prefs.privacy.visibility, 'followers');
   assert.equal(prefs.privacy.showStats, false);
@@ -64,6 +65,7 @@ test('eligible profiles keep their selected advanced appearance', () => {
     bannerStyle: 'contain',
     panelStyle: 'solid',
     githubGraphStyle: 'rounded',
+    frame: 'or',
   };
 
   assert.deepEqual(normalizePrefs({ appearance }).appearance, { enabled: true, ...appearance });

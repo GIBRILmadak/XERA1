@@ -1,11 +1,13 @@
-/** Image « Mes 3 premières preuves » (1080 × 1920), dessinée sur l'appareil et prête à partager. */
-const W = 1080;
-const H = 1920;
-const CARD_W = W - 160;
+/** Images verticales (1080 × 1920) dessinées sur l'appareil et prêtes à partager : débuts, médaille, bilan. */
+export const W = 1080;
+export const H = 1920;
+export const CARD_W = W - 160;
 const CARD_H = 410;
 const TONES = { success: '#10b981', failure: '#ef4444', pause: '#6366f1' };
 
-function loadImage(src) {
+const FONTS = ['500 40px "Inter Variable"', '600 40px "Inter Variable"', '700 40px Outfit', '800 40px Outfit'];
+
+export function loadImage(src) {
   return new Promise((resolve) => {
     if (!src) {
       resolve(null);
@@ -24,7 +26,7 @@ function loadImage(src) {
   });
 }
 
-function wrap(ctx, text, width, maxLines) {
+export function wrap(ctx, text, width, maxLines) {
   const lines = [];
   let line = '';
   for (const word of String(text || '').split(/\s+/).filter(Boolean)) {
@@ -42,6 +44,27 @@ function wrap(ctx, text, width, maxLines) {
   }
   return lines;
 }
+
+/** Toile vide au fond XERA1. `accent` teinte le haut. */
+export async function startStory(accent = '#2a1a52') {
+  // Une police pas encore utilisée à l'écran n'est pas chargée : on la demande avant de dessiner.
+  await Promise.all(FONTS.map((font) => document.fonts?.load(font))).catch(() => {});
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const background = ctx.createLinearGradient(0, 0, W, H);
+  background.addColorStop(0, accent);
+  background.addColorStop(0.45, '#0b0812');
+  background.addColorStop(1, '#050505');
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, W, H);
+  return { canvas, ctx };
+}
+
+export const toJpeg = (canvas) => new Promise((resolve, reject) => {
+  canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('canvas'))), 'image/jpeg', 0.9);
+});
 
 function drawProof(ctx, post, picture, index) {
   const x = 80;
@@ -73,31 +96,20 @@ function drawProof(ctx, post, picture, index) {
   ctx.textAlign = 'center';
   ctx.fillText(String(index + 1), x + 66, y + 46);
   ctx.textAlign = 'left';
-  ctx.font = '600 40px Inter, sans-serif';
+  ctx.font = '600 40px "Inter Variable", Inter, sans-serif';
   const lines = wrap(ctx, post.title, CARD_W - 80, 3);
   lines.forEach((line, n) => ctx.fillText(line, x + 40, y + CARD_H - 38 - (lines.length - n) * 50));
 }
 
 export async function drawStarterStory({ posts, name, heading, badge }) {
   const pictures = await Promise.all(posts.map((post) => loadImage(post.metadata?.poster_url || (post.type === 'video' ? null : post.media_url))));
-  await document.fonts?.ready;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  const background = ctx.createLinearGradient(0, 0, W, H);
-  background.addColorStop(0, '#2a1a52');
-  background.addColorStop(0.45, '#0b0812');
-  background.addColorStop(1, '#050505');
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, W, H);
-
+  const { canvas, ctx } = await startStory();
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 76px Outfit, sans-serif';
   wrap(ctx, heading, CARD_W, 2).forEach((line, index) => ctx.fillText(line, 80, 110 + index * 86));
   ctx.fillStyle = '#c4b5fd';
-  ctx.font = '600 38px Inter, sans-serif';
+  ctx.font = '600 38px "Inter Variable", Inter, sans-serif';
   ctx.fillText(wrap(ctx, name, CARD_W, 1)[0] || '', 80, 300);
   posts.forEach((post, index) => drawProof(ctx, post, pictures[index], index));
 
@@ -107,7 +119,5 @@ export async function drawStarterStory({ posts, name, heading, badge }) {
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'right';
   ctx.fillText('xera1.xyz', W - 80, 1750);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('canvas'))), 'image/jpeg', 0.9);
-  });
+  return toJpeg(canvas);
 }

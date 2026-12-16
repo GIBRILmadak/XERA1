@@ -20,6 +20,7 @@ import MediaViewer from './MediaViewer';
 import { supabase } from '../services/supabase';
 import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
 import { getFeedEventId, getFeedSessionId, queueFeedEvent } from '../services/feedEvents';
+import { noteOpenedPost } from '../lib/visitSource';
 import { useBadgeSets } from './Badges';
 import LinkifiedText from './LinkifiedText';
 import { hasAutoTitle, titleFromText } from '../lib/proofText';
@@ -132,7 +133,7 @@ function FeedVideo({ src, poster, onOpen, onPlaybackEvent }) {
  * Carte d'une preuve (trace de progression) dans le fil.
  * `onHide(content, why)` : la carte est retirée du fil (masquée, auteur masqué, supprimée…).
  */
-export default function ContentCard({ content, encouraged, milestone, index = 0, allowValidation = false, onHide }) {
+export default function ContentCard({ content, encouraged, milestone, index = 0, allowValidation = false, sponsored = false, onHide }) {
   const { user } = useAuth();
   const feedSessionId = user?.id ? getFeedSessionId(user.id) : null;
   const { toast } = useUi();
@@ -502,6 +503,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       <header className="post-head">
         <Link to={authorLink} className="row grow" style={{ minWidth: 0 }} onClick={() => {
           if (!user?.id || isPagePost) return;
+          noteOpenedPost(content.id);
           const eventId = getFeedEventId(user.id, feedSessionId, 'open_profile', content.user_id);
           recordInteraction(user.id, content, 'open', { eventId });
           queueFeedEvent(user.id, { event_id: eventId, event_type: 'open_profile', content_id: content.id, target_user_id: content.user_id });
@@ -518,6 +520,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
               <UserName user={author} className="post-author" />
             )}
             <div className="post-meta">
+              {sponsored && <span className="ad-tag">Sponsorisé</span>}
               {content.users?.title && !isPagePost && <span className="post-meta-title">{content.users.title}</span>}
               {content.users?.title && !isPagePost && <span aria-hidden="true">·</span>}
               <span>{timeAgo(content.created_at)}</span>

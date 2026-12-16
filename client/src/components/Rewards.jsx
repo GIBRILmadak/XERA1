@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Icon from './Icon';
 import Medal from './Medal';
+import ShareImageSheet from './ShareImageSheet';
 import { Button, Sheet } from './ui';
+import { displayName } from '../lib/format';
 import { locale } from '../lib/i18n';
+import { drawMedalStory } from '../lib/medalImage';
 import { closestReward, markRewardsSeen, newRewards } from '../lib/rewards';
+import { PUBLIC_SITE } from '../services/api';
 import { REPLIES_CHANGED } from '../services/community';
 import { fetchRewards, PROOF_PUBLISHED } from '../services/rewards';
 
@@ -29,6 +33,7 @@ export function levelCondition(family, level) {
   if (family.key === 'regularite') return `Une preuve par semaine, ${goal} semaines de suite`;
   if (family.key === 'entraide') return level.goal > 1 ? `Répondre à ${goal} preuves d’autres membres` : 'Répondre à la preuve d’un autre membre';
   if (family.key === 'elan') return `${goal} encouragements reçus`;
+  if (family.key === 'ambassadeur') return level.goal > 1 ? `${goal} personnes invitées ont publié` : 'Une personne invitée a publié';
   if (level.followers) return `${goal} preuves publiées et ${level.followers.toLocaleString(locale)} abonnés`;
   return level.goal > 1 ? `${goal} preuves publiées` : 'Première preuve publiée';
 }
@@ -37,6 +42,7 @@ export function levelCondition(family, level) {
 export function missingText({ key, missing, missingFollowers }) {
   if (key === 'regularite') return missing > 1 ? `Encore ${missing} semaines de suite` : 'Encore une semaine';
   if (key === 'entraide') return missing > 1 ? `Encore ${missing} réponses` : 'Encore une réponse';
+  if (key === 'ambassadeur') return missing > 1 ? `Encore ${missing} invités qui publient` : 'Encore un invité qui publie';
   if (key === 'elan') return missing > 1 ? `Encore ${missing} encouragements` : 'Encore un encouragement';
   if (!missing) return missingFollowers > 1 ? `Encore ${missingFollowers} abonnés` : 'Encore un abonné';
   if (missingFollowers) return `Encore ${missing} preuves et ${missingFollowers} abonnés`;
@@ -88,11 +94,11 @@ export function RewardShelf({ userId, isMe }) {
 export function RewardStrip({ userId }) {
   const rewards = useRewards(userId);
   if (!rewards) return null;
-  const { current, doneThisWeek } = rewards.streak;
+  const { current, doneThisWeek, jokerHolds } = rewards.streak;
   const rhythm = rewards.families.find((family) => family.key === 'regularite');
   const path = rewards.families.find((family) => family.key === 'parcours');
   const strip = current >= 2 && !doneThisWeek
-    ? { family: rhythm, title: `Votre série : ${current} semaines`, text: 'Publiez une preuve avant dimanche soir pour la garder.' }
+    ? { family: rhythm, title: `Votre série : ${current} semaines`, text: jokerHolds ? 'Votre joker du mois l’a sauvée. Publiez avant dimanche soir pour la garder.' : 'Publiez une preuve avant dimanche soir pour la garder.' }
     : path.next && path.missing <= 2 && !path.missingFollowers
       ? { family: path, title: path.next.label, text: path.missing > 1 ? 'Encore deux preuves pour gagner cette médaille.' : 'Encore une preuve pour gagner cette médaille.' }
       : null;
@@ -107,11 +113,31 @@ export function RewardStrip({ userId }) {
   );
 }
 
+/**
+ * Image de la médaille à partager. `medal` : { family, level }, ou null. Le
+ * dessin affiché dans `from` sert de modèle.
+ */
+export function ShareMedalSheet({ user, medal, from, onClose }) {
+  const link = `${PUBLIC_SITE}/i/${user.id}`;
+  const draw = () => drawMedalStory({
+    svg: document.querySelector(`${from} svg.medal`),
+    metal: medal.level.metal,
+    name: displayName(user),
+    heading: 'Médaille gagnée',
+    title: medal.level.label,
+    text: levelCondition(medal.family, medal.level),
+    link: 'xera1.xyz',
+  });
+  return <ShareImageSheet open={Boolean(medal)} onClose={onClose} title="Partager ma médaille" draw={draw} fileName={`xera1-medaille-${medal?.level.key}.jpg`} link={link} />;
+}
+
 const CHECK_DELAY_MS = 1600;
 
 /** Annonce une médaille qui vient d'être gagnée, une seule fois par appareil. */
-export function RewardCelebration({ userId }) {
+export function RewardCelebration({ user }) {
+  const userId = user.id;
   const [queue, setQueue] = useState([]);
+  const [sharing, setSharing] = useState(false);
   const { pathname } = useLocation();
   const path = useRef(pathname);
   path.current = pathname;
@@ -153,15 +179,19 @@ export function RewardCelebration({ userId }) {
   if (!won) return null;
   const close = () => setQueue((current) => current.slice(1));
   return (
+    <>
     <Sheet open onClose={close} labelledBy="reward-won">
       <div className="reward-won" key={won.level.key}>
         <div className="reward-won-medal"><Medal family={won.family} level={won.level} size={148} /></div>
         <span className="eyebrow">Nouvelle médaille</span>
         <h2 id="reward-won">{won.level.label}</h2>
         <p>{levelCondition(won.family, won.level)}. {won.family.next ? `Prochaine étape : « ${won.family.next.label} ».` : 'Vous avez terminé cette famille.'}</p>
-        <Link className="btn btn--primary btn--lg btn--block" to={rewardsUrl(userId, won.family.key)} onClick={() => setQueue([])}>Voir mon parcours</Link>
+        <Button variant="primary" size="lg" block icon="ios_share" onClick={() => setSharing(true)}>Partager ma médaille</Button>
+        <Link className="btn btn--block" to={rewardsUrl(userId, won.family.key)} onClick={() => setQueue([])}>Voir mon parcours</Link>
         <Button variant="ghost" block onClick={close}>Continuer</Button>
       </div>
     </Sheet>
+    <ShareMedalSheet user={user} medal={sharing ? won : null} from=".reward-won-medal" onClose={() => setSharing(false)} />
+    </>
   );
 }

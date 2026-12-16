@@ -83,7 +83,14 @@ async function finalizePayment({
     if (canApply && !tx.effects_applied_at) {
       const nowIso = new Date().toISOString();
 
-      if (tx.type === 'subscription') {
+      if (tx.metadata?.purpose) {
+        // Achat unique (preuve mise en avant, abonnement offert) : pas un abonnement du payeur.
+        if (typeof deps.deliverExtra !== 'function') {
+          throw new Error('[Orchestrator] finalizePayment: deps.deliverExtra doit être une fonction.');
+        }
+        await deps.deliverExtra(tx);
+
+      } else if (tx.type === 'subscription') {
         // Pour un abonnement, le bénéficiaire est to_user_id (avec repli sur from_user_id)
         const subscriberId = tx.to_user_id || tx.from_user_id;
         if (!subscriberId) {
@@ -369,7 +376,7 @@ async function startPayment({
   if (!supabase) {
     throw new Error('[Orchestrator] startPayment: client supabase obligatoire.');
   }
-  if (!['subscription', 'support'].includes(type)) {
+  if (!['subscription', 'support', 'extra'].includes(type)) {
     return {
       ok: false,
       uncertain: false,
@@ -541,6 +548,41 @@ async function startPayment({
           : (recentPendingSub.metadata?.plan === plan
             ? 'Votre demande de paiement est toujours en cours. Vérifiez votre téléphone ou patientez pendant sa confirmation.'
             : 'Un autre paiement d’abonnement est déjà en cours. Patientez jusqu’à sa confirmation avant de choisir un autre plan.'),
+      };
+    }
+  } else if (type === 'extra') {
+    let extraDedupQuery = supabase
+      .from('transactions')
+      .select('id, metadata, created_at, status')
+      .eq('status', 'pending')
+      .eq('from_user_id', userId)
+      .eq('type', 'subscription')
+      .eq('currency', requestedCurrency)
+      .eq('metadata->>payment_provider', 'maishapay')
+      .eq('metadata->>purpose', String(details.extra || ''))
+      .eq('metadata->>purpose_target', String(details.content_id || details.to_user_id || ''));
+    if (details.extra === 'gift') extraDedupQuery = extraDedupQuery.eq('metadata->>gift_plan', String(details.plan || '').toLowerCase());
+    extraDedupQuery = isCard
+      ? extraDedupQuery.eq('metadata->>method', 'card')
+      : extraDedupQuery.eq('metadata->>phone_hash', phoneHash);
+    const { data: recentPendingExtra } = await extraDedupQuery
+      .gte('created_at', antiDoubleClickCutoff)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (recentPendingExtra && (!isCard || recentPendingExtra.metadata?.payment_page)) {
+      return {
+        ok: true,
+        deduplicated: true,
+        method,
+        transactionId: recentPendingExtra.id,
+        reference: maishapay.buildReference(recentPendingExtra.id),
+        providerTransactionId: recentPendingExtra.metadata?.provider_transaction_id || null,
+        paymentPage: recentPendingExtra.metadata?.payment_page || null,
+        message: isCard
+          ? 'Session de paiement par carte déjà prête. Redirection…'
+          : 'Demande de paiement déjà envoyée. Veuillez valider le message PIN sur votre téléphone.',
       };
     }
   } else if (type === 'support') {
@@ -715,6 +757,23 @@ async function startPayment({
       callbackEnabled: isCard,
       paymentProvider: 'maishapay',
       subscriptionQuote,
+    });
+
+  } else if (type === 'extra') {
+    if (typeof deps.quoteExtra !== 'function' || typeof deps.createPendingExtraPayment !== 'function') {
+      throw new Error('[Orchestrator] quoteExtra et createPendingExtraPayment non fournis.');
+    }
+    const quote = await deps.quoteExtra({ userId, details, currency: checkoutCurrency });
+    if (!quote.ok) return quote;
+    checkoutAmount = quote.amount;
+    pendingTx = await deps.createPendingExtraPayment({
+      userId,
+      quote,
+      currency: checkoutCurrency,
+      method,
+      provider: isCard ? cardBrand : details.provider,
+      returnPath: isCard ? (details.return_path || '/') : null,
+      callbackEnabled: isCard,
     });
 
   } else if (type === 'support') {

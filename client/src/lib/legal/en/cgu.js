@@ -113,6 +113,15 @@ export default {
           '**To a higher plan:** you pay the price difference for the time you have left. The new plan starts as soon as the payment is confirmed. If 48 hours or less remain, you pay for a full new period.',
           '**To a lower plan:** the change takes place at the end of the current period. You pay nothing when you request it. On the end date, you approve a payment to continue with the new plan.',
         ],
+        { sub: 'Free days' },
+        'XERA1 may give you free subscription days. They cost nothing, do not renew and cannot be exchanged for money. When they end, your account becomes free again. If you already have another plan, these days wait until it ends. They do not give the verified badge.',
+        [
+          '**Invitation:** 7 days of Medium for you and for your guest, when they post their first proof with a confirmed e-mail address. Each guest counts only once, even if they create a new account. You receive these days for your first 3 guests, in total. Each guest also gives you 10 ambassador points, with no limit: they have no cash value and cannot be exchanged.',
+          '**Artisan medal:** 7 days of Medium at your tenth proof, once only.',
+        ],
+        'We may remove days obtained with fake accounts.',
+        { sub: 'Gifting a subscription' },
+        'You can pay for 30 days of Standard, Medium or Pro for another member, as a single payment. They are told your name. The verified badge is not included. If this member already has the same plan, the days are added after it.',
         { sub: 'Partner codes' },
         'A partner’s code gives a 20% discount on the Medium, Pro and Elite plans. **A payment made with this code links you to that partner**, who then receives a share of the support you get. This share is described in the [Supporting creators](#soutiens) section.',
       ],
@@ -139,6 +148,7 @@ export default {
         { sub: 'Within 72 hours' },
         'If you pay for a subscription for your personal use, the law allows you to change your mind without giving a reason. You have **72 hours from the activation of the plan**. This rule does not cover purchases made by a business.',
         'Write to [hello@xera1.xyz](mailto:hello@xera1.xyz) from the e-mail address of your account, with the payment reference. We refund you within 72 hours of your message. If you have started using the plan, we keep the share that matches the days used.',
+        'The same rule applies to a gifted subscription and to a promoted proof: the 72 hours start when they are activated.',
         { sub: 'After 72 hours' },
         'A period that has started is no longer refunded, except in these cases:',
         [
@@ -202,7 +212,8 @@ export default {
         },
         'To keep the feed varied, posts whose score is multiplied by 3 or more take at most 5 places out of 10 in “For you”. This limit no longer applies when there are not enough other posts to show you.',
         'A higher score does not guarantee any number of views.',
-        'Ads are marked “Sponsored”. You can hide them.',
+        'A member can also pay $2 to promote one of their proofs for 3 days. It is then suggested to other members in “For you”. The payment changes neither medals nor rankings.',
+        'Ads and promoted proofs are marked “Sponsored”. You can hide them.',
       ],
     },
     {

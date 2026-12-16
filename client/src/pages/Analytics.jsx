@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
+import ProfileAudience from '../components/ProfileAudience';
 import { Skeleton } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../services/supabase';
@@ -229,8 +230,11 @@ export default function Analytics() {
           {metrics === null ? <Skeleton height={190} radius={10} /> : <DailyChart series={series} days={days} />}
         </section>
 
+        <ProfileAudience user={user} />
+
         <div className="section-title">
           <h2>Analyse du compte</h2>
+          <Link to="/bilan" className="btn btn--sm"><Icon name="calendar_month" /> Bilan du mois</Link>
         </div>
         {account === null ? (
           <Skeleton height={140} radius={12} />

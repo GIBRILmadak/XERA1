@@ -15,6 +15,7 @@ import './styles/feed.css';
 import './styles/notifications.css';
 import './styles/community.css';
 import './styles/rewards.css';
+import './styles/growth.css';
 import './styles/mobile-app.css';
 import { loadLanguage } from './lib/i18n';
 

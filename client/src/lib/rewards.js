@@ -1,5 +1,5 @@
 /**
- * Récompenses : quatre familles de médailles, calculées à partir de l'activité
+ * Récompenses : cinq familles de médailles, calculées à partir de l'activité
  * déjà enregistrée. Rien n'est stocké : les anciens membres ont tout de suite
  * les médailles qu'ils ont méritées.
  */
@@ -28,7 +28,7 @@ export const FAMILIES = [
   {
     key: 'regularite',
     title: 'Régularité',
-    text: 'Une preuve par semaine suffit pour garder votre série.',
+    text: 'Une preuve par semaine suffit pour garder votre série. Une fois par mois, un joker sauve une semaine manquée.',
     shape: 'shield',
     levels: [
       { key: 'w2', label: 'Premier rythme', goal: 2, metal: 'bronze', icon: 'flame' },
@@ -64,27 +64,57 @@ export const FAMILIES = [
       { key: 'e5000', label: 'Phénomène', goal: 5000, metal: 'diamond', icon: 'zap' },
     ],
   },
+  {
+    key: 'ambassadeur',
+    title: 'Ambassadeur',
+    text: 'Invitez des gens qui construisent : la médaille avance quand ils publient.',
+    shape: 'round',
+    levels: [
+      { key: 'a1', label: 'Passeur', goal: 1, metal: 'bronze', icon: 'users' },
+      { key: 'a3', label: 'Rassembleur', goal: 3, metal: 'silver', icon: 'users' },
+      { key: 'a10', label: 'Ambassadeur', goal: 10, metal: 'gold', icon: 'megaphone' },
+      { key: 'a25', label: 'Fédérateur', goal: 25, metal: 'sapphire', icon: 'megaphone' },
+      { key: 'a100', label: 'Fondateur', goal: 100, metal: 'diamond', icon: 'globe' },
+    ],
+  },
 ];
 
 const weekOf = (date) => Math.floor((Date.parse(date) - MONDAY) / WEEK_MS);
 
-/** Semaines de suite (du lundi au dimanche, UTC) avec au moins une preuve. */
+const monthOf = (week) => new Date(week * WEEK_MS + MONDAY).toISOString().slice(0, 7);
+
+/**
+ * Semaines de suite (du lundi au dimanche, UTC) avec au moins une preuve.
+ * Joker : une semaine manquée par mois ne casse pas la série. Elle n'ajoute rien.
+ */
 export function weeklyStreak(dates, now = Date.now()) {
   const weeks = [...new Set(dates.map(weekOf).filter(Number.isFinite))].sort((a, b) => a - b);
   let best = 0;
   let run = 0;
+  let jokers = new Set();
+  const saved = (week) => !jokers.has(monthOf(week));
   weeks.forEach((week, index) => {
-    run = index && week === weeks[index - 1] + 1 ? run + 1 : 1;
+    const gap = index ? week - weeks[index - 1] : 0;
+    if (gap === 2 && saved(week - 1)) {
+      jokers.add(monthOf(week - 1));
+      run += 1;
+    } else if (gap === 1) run += 1;
+    else {
+      run = 1;
+      jokers = new Set();
+    }
     best = Math.max(best, run);
   });
   const thisWeek = Math.floor((now - MONDAY) / WEEK_MS);
   const last = weeks.at(-1);
-  return { best, current: last >= thisWeek - 1 ? run : 0, doneThisWeek: last >= thisWeek };
+  // La semaine dernière a été manquée, mais le joker du mois tient encore la série.
+  const jokerHolds = last === thisWeek - 2 && saved(thisWeek - 1);
+  return { best, current: last >= thisWeek - 1 || jokerHolds ? run : 0, doneThisWeek: last >= thisWeek, jokerHolds };
 }
 
 /**
- * `stats` : { dates, followers, encouragements, helped }. `helped` vaut null
- * quand les réponses ne sont pas disponibles : la famille Entraide est masquée.
+ * `stats` : { dates, followers, encouragements, helped, invited }. `helped` ou
+ * `invited` vaut null quand la base n'a pas l'information : famille masquée.
  */
 export function computeRewards(stats, now = Date.now()) {
   const streak = weeklyStreak(stats.dates, now);
@@ -95,6 +125,7 @@ export function computeRewards(stats, now = Date.now()) {
     regularite: { reached: streak.best, progress: streak.current },
     entraide: { reached: stats.helped, progress: stats.helped },
     elan: { reached: stats.encouragements, progress: stats.encouragements },
+    ambassadeur: { reached: stats.invited ?? null, progress: stats.invited },
   };
   const families = FAMILIES.filter((family) => values[family.key].reached !== null).map((family) => {
     const { reached, progress } = values[family.key];

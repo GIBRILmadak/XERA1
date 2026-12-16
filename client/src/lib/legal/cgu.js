@@ -126,6 +126,15 @@ export default {
           '**Vers un plan supérieur :** vous payez la différence de prix pour le temps qui reste. Le nouveau plan commence dès que le paiement est confirmé. S’il reste 48 heures ou moins, vous payez une nouvelle période complète.',
           '**Vers un plan inférieur :** le changement se fait à la fin de la période en cours. Vous ne payez rien au moment de le demander. À l’échéance, vous validez un paiement pour continuer avec le nouveau plan.',
         ],
+        { sub: 'Jours offerts' },
+        'XERA1 peut vous offrir des jours d’abonnement. Ils ne coûtent rien, ne se renouvellent pas et ne s’échangent pas contre de l’argent. À la fin, votre compte redevient gratuit. Si vous avez déjà un autre plan, ces jours attendent sa fin. Ils ne donnent pas le badge vérifié.',
+        [
+          '**Invitation :** 7 jours de Medium pour vous et pour votre invité, quand il publie sa première preuve avec une adresse e-mail confirmée. Chaque personne invitée compte une seule fois, même si elle recrée un compte. Vous recevez ces jours pour vos 3 premiers invités, en tout. Chaque invité vous donne aussi 10 points d’ambassadeur, sans limite : ils n’ont aucune valeur en argent et ne s’échangent pas.',
+          '**Médaille Artisan :** 7 jours de Medium à votre dixième preuve, une seule fois.',
+        ],
+        'Nous pouvons retirer des jours obtenus avec de faux comptes.',
+        { sub: 'Offrir un abonnement' },
+        'Vous pouvez payer 30 jours de Standard, Medium ou Pro à un autre membre, en une seule fois. Votre nom lui est indiqué. Le badge vérifié n’est pas inclus. Si ce membre a déjà le même plan, les jours s’ajoutent à la suite.',
         { sub: 'Codes partenaires' },
         'Le code d’un partenaire donne 20 % de réduction sur les plans Medium, Pro et Elite. **Un paiement avec ce code vous rattache à ce partenaire**, qui reçoit ensuite une part de vos soutiens. Cette part est décrite dans la section [Soutiens aux créateurs](#soutiens).',
       ],
@@ -152,6 +161,7 @@ export default {
         { sub: 'Dans les 72 heures' },
         'Si vous payez un abonnement pour votre usage personnel, la loi vous permet de changer d’avis sans donner de raison. Vous avez **72 heures à partir de l’activation du plan**. Cette règle ne concerne pas les achats faits par une entreprise.',
         'Écrivez à [hello@xera1.xyz](mailto:hello@xera1.xyz) depuis l’adresse e-mail de votre compte, avec la référence du paiement. Nous vous remboursons dans les 72 heures qui suivent votre message. Si vous avez commencé à utiliser le plan, nous gardons la part qui correspond aux jours utilisés.',
+        'La même règle vaut pour un abonnement offert et pour une preuve mise en avant : les 72 heures partent de leur activation.',
         { sub: 'Après 72 heures' },
         'Une période commencée n’est plus remboursée, sauf dans ces cas :',
         [
@@ -215,7 +225,8 @@ export default {
         },
         'Pour garder un fil varié, les publications dont le score est multiplié par 3 ou plus occupent au plus 5 places sur 10 dans « Pour vous ». Cette limite ne s’applique plus quand il ne reste pas assez d’autres publications à vous montrer.',
         'Un score plus élevé ne garantit aucun nombre de vues.',
-        'Les publicités portent la mention « Sponsorisé ». Vous pouvez les masquer.',
+        'Un membre peut aussi payer 2 $ pour mettre une de ses preuves en avant pendant 3 jours. Elle est alors proposée dans « Pour vous » à d’autres membres. Le paiement ne change ni les médailles ni les classements.',
+        'Les publicités et les preuves mises en avant portent la mention « Sponsorisé ». Vous pouvez les masquer.',
       ],
     },
     {

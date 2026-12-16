@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUnread } from '../hooks/useUnread';
 import FataCelebration from './FataCelebration';
 import { RewardCelebration } from './Rewards';
+import { BonusCelebration } from './BonusNews';
 import BrandLoader from './BrandLoader';
 import SuspensionNotice from './SuspensionNotice';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, resumeFeedScrollTracking } from '../services/feedViewState';
@@ -20,6 +21,10 @@ const NAV = [
 /** Menu du téléphone : ce que la barre latérale offre sur ordinateur, et les pages des Réglages. */
 const MENU = [
   { to: 'rewards', icon: 'workspace_premium', label: 'Mes récompenses', auth: true },
+  { to: '/inviter', icon: 'group_add', label: 'Inviter des amis', auth: true },
+  { to: '/defis', icon: 'groups', label: 'Défis du mois' },
+  { to: '/vendredi', icon: 'campaign', label: 'Vendredi, je montre' },
+  { to: '/bilan', icon: 'calendar_month', label: 'Bilan du mois', auth: true },
   { to: '/fata', icon: 'emoji_events', label: 'Challenge Fata' },
   { to: '/encourager', icon: 'favorite', label: 'Nouveaux bâtisseurs à encourager', auth: true },
   { to: '/talents', icon: 'person_search', label: 'Talent Explorer' },
@@ -177,6 +182,7 @@ function MenuSheet({ open, onClose, user }) {
           <Link key={item.to} to={item.to === 'rewards' ? `/u/${user.id}/recompenses` : item.to} className="list-item" onClick={onClose}>
             <span className="lead-icon"><Icon name={item.icon} /></span>
             <span className="grow title">{item.label}</span>
+            {item.to === '/inviter' && <span className="menu-gift">Cadeau</span>}
             <Icon name="chevron_right" />
           </Link>
         ))}
@@ -233,6 +239,25 @@ export default function Shell() {
                 <>
                   <Icon name="workspace_premium" filled={isActive} />
                   Mes récompenses
+                </>
+              )}
+            </NavLink>
+          )}
+          <NavLink to="/defis" className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>
+            {({ isActive }) => (
+              <>
+                <Icon name="groups" filled={isActive} />
+                Défis du mois
+              </>
+            )}
+          </NavLink>
+          {user && (
+            <NavLink to="/inviter" className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>
+              {({ isActive }) => (
+                <>
+                  <Icon name="group_add" filled={isActive} />
+                  Inviter des amis
+                  <span className="menu-gift">Cadeau</span>
                 </>
               )}
             </NavLink>
@@ -374,7 +399,8 @@ export default function Shell() {
       />
       <MenuSheet open={menuOpen} onClose={closeMenu} user={user} />
       {user && <FataCelebration />}
-      {user && <RewardCelebration userId={user.id} />}
+      {user && <RewardCelebration user={user} />}
+      {user && <BonusCelebration user={user} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { buildAuthProfileData, PENDING_GOOGLE_CONSENT_KEY, supabase, isProUser, 
 import { DEMO, demoMe } from '../services/demo';
 import { disableNativePush } from '../services/nativePush';
 import { pauseWebPush } from '../services/webPush';
+import { claimReferral } from '../services/growth';
 
 const AuthContext = createContext(null);
 
@@ -72,6 +73,8 @@ export function AuthProvider({ children }) {
         if (!error) profile = { ...profile, accepted_terms: true, accepted_terms_at: acceptedTermsAt };
       }
       setUser(profile ? { ...resolvedAuthUser, ...profile, id: resolvedAuthUser.id } : resolvedAuthUser);
+      // Nouveau compte ouvert depuis le lien d'un ami ou d'un projet.
+      if (profile) claimReferral(resolvedAuthUser).catch(() => {});
     } catch {
       if (pendingConsentRequired) {
         sessionStorage.removeItem(PENDING_GOOGLE_CONSENT_KEY);

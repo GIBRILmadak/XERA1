@@ -295,6 +295,35 @@ export function trackAd(adId, kind) {
   supabase.rpc('xera_ad_track', { p_ad_id: adId, p_kind: kind }).then(() => {});
 }
 
+const SPONSORED_FIRST = 4;
+const SPONSORED_EVERY = 12;
+
+/**
+ * Preuves mises en avant par leurs auteurs : la première après quatre preuves,
+ * puis au plus une toutes les douze. Une preuve déjà dans le fil n'est pas répétée.
+ */
+export function interleaveSponsored(rows, sponsored) {
+  const shown = new Set(rows.filter((row) => row.kind === 'post').map((row) => row.content.id));
+  const queue = (sponsored || []).filter((content) => !shown.has(content.id));
+  if (!queue.length) return rows;
+  const out = [];
+  let posts = 0;
+  let wanted = false;
+  rows.forEach((row) => {
+    // Jamais collée à une publicité : on attend la preuve suivante.
+    if (wanted && row.kind === 'post' && out.at(-1)?.kind === 'post' && queue.length) {
+      const content = queue.shift();
+      out.push({ kind: 'sponsored', key: `sponsored-${content.id}`, content });
+      wanted = false;
+    }
+    out.push(row);
+    if (row.kind !== 'post') return;
+    posts += 1;
+    if (posts >= SPONSORED_FIRST && (posts - SPONSORED_FIRST) % SPONSORED_EVERY === 0) wanted = true;
+  });
+  return out;
+}
+
 /**
  * Intercale les pubs dans le fil : une pub après chaque bloc de `every_n`
  * preuves, en tournant entre les pubs actives (les plus prioritaires d'abord).

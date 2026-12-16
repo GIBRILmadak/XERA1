@@ -10,12 +10,14 @@
 }
 
 .reward-shelf { display: grid; gap: 12px; }
-/* Une médaille par famille : toujours quatre colonnes, donc une seule ligne. */
-.reward-medals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; max-width: 372px; }
-.reward-medal { min-width: 0; align-content: start; display: grid; justify-items: center; gap: 7px; padding: 6px 2px; border-radius: var(--r-md); text-align: center; font-size: 11.5px; font-weight: 600; line-height: 1.25; color: var(--text-2); transition: transform var(--dur-2) var(--ease); }
+/* Une médaille par famille, toujours sur une ligne : sur un petit écran, on la fait glisser. */
+.reward-medals { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding-inline: 4px; }
+.reward-medals::-webkit-scrollbar { display: none; }
+.reward-medal { flex: 1 0 68px; max-width: 92px; align-content: start; display: grid; justify-items: center; gap: 7px; padding: 6px 2px; border-radius: var(--r-md); text-align: center; font-size: 11.5px; font-weight: 600; line-height: 1.25; color: var(--text-2); transition: transform var(--dur-2) var(--ease); }
 .reward-medal:nth-child(2) .medal-shine { animation-delay: 0.35s; }
 .reward-medal:nth-child(3) .medal-shine { animation-delay: 0.7s; }
 .reward-medal:nth-child(4) .medal-shine { animation-delay: 1.05s; }
+.reward-medal:nth-child(5) .medal-shine { animation-delay: 1.4s; }
 @media (hover: hover) {
   .reward-medal:hover { transform: translateY(-2px); color: var(--text); }
 }

@@ -1,9 +1,9 @@
 import { useId } from 'react';
-import { Anvil, Crown, DraftingCompass, Flame, Gem, Hammer, HandHeart, HeartHandshake, Landmark, Mountain, Rocket, Sparkle, TreePine, Zap } from 'lucide-react';
+import { Anvil, Crown, DraftingCompass, Flame, Gem, Globe, Hammer, HandHeart, HeartHandshake, Landmark, Megaphone, Mountain, Rocket, Sparkle, TreePine, Users, Zap } from 'lucide-react';
 
 const GLYPHS = {
-  anvil: Anvil, compass: DraftingCompass, crown: Crown, flame: Flame, gem: Gem, hammer: Hammer, hand: HandHeart,
-  handshake: HeartHandshake, landmark: Landmark, mountain: Mountain, rocket: Rocket, sparkle: Sparkle, tree: TreePine, zap: Zap,
+  anvil: Anvil, compass: DraftingCompass, crown: Crown, flame: Flame, gem: Gem, globe: Globe, hammer: Hammer, hand: HandHeart,
+  handshake: HeartHandshake, landmark: Landmark, megaphone: Megaphone, mountain: Mountain, rocket: Rocket, sparkle: Sparkle, tree: TreePine, users: Users, zap: Zap,
 };
 
 /** Par matière : reflet, teinte, ombre du cadre ; clair et foncé du cœur ; gravure. */
@@ -31,6 +31,7 @@ const SHAPES = {
   hexagon: polygon(6, 42),
   octagon: polygon(8, 42, -67.5),
   rosette: polygon(20, 44, -90, 5),
+  round: polygon(16, 43, -78.75),
   shield: [[50, 7], [68, 15], [87, 16], [86, 48], [74, 73], [50, 93], [26, 73], [14, 48], [13, 16], [32, 15]],
 };
 

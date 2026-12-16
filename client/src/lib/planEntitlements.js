@@ -36,6 +36,11 @@ export function canUseAdvancedProfileCustomization(user) {
   return canUseProfileGifs(user);
 }
 
+/** Cadres de photo réservés à Pro et Elite. Vérifié à l'affichage, sur le plan du membre regardé. */
+export function canUseProStyle(user) {
+  return ['pro', 'elite'].includes(String(user?.plan || '').trim().toLowerCase()) && isPlanActive(user);
+}
+
 export function canUseProfileCustomization(user) {
   return canUseAdvancedProfileCustomization(user);
 }

@@ -11,13 +11,15 @@ import { useUi } from '../contexts/UiContext';
 import { fetchEncouraged, fetchFollowing } from '../services/data';
 import Landing from './Landing';
 import StarterPath from '../components/StarterPath';
+import { BonusStrip } from '../components/BonusNews';
 import { needsWelcome } from '../lib/starterPath';
 import LiveRail from '../components/LiveRail';
 import Announcements from '../components/Announcements';
 import { distributeFeed, rankFeedDetailed } from '../services/feedAlgo';
 import { loadBadgeSets } from '../services/badges';
-import { countNewer, feedPrefs, fetchActiveAds, fetchFeedByIds, fetchFeedPage, fetchForYouCandidates, fetchSavedContent, interleaveAds } from '../services/feed';
+import { countNewer, feedPrefs, fetchActiveAds, fetchFeedByIds, fetchFeedPage, fetchForYouCandidates, fetchSavedContent, interleaveAds, interleaveSponsored } from '../services/feed';
 import { getFeedEventId, queueFeedEvent, startFeedSession } from '../services/feedEvents';
+import { fetchSponsoredPosts } from '../services/value';
 import { runFeedWithFallback } from '../services/feedFallback';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, readFeedScrollPosition, readFeedView, resumeFeedScrollTracking, saveFeedScrollPosition, saveFeedView } from '../services/feedViewState';
 import { displayName } from '../lib/format';
@@ -277,6 +279,7 @@ function Feed({ embedded = false }) {
   const [hasMore, setHasMore] = useState(canRestoreView ? initialView.hasMore : false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [encouraged, setEncouraged] = useState(new Set());
+  const [sponsored, setSponsored] = useState([]);
   const [ads, setAds] = useState(canRestoreView ? initialView.ads || [] : []);
   const [hiddenAds, setHiddenAds] = useState(() => new Set(canRestoreView ? initialView.hiddenAdIds || [] : []));
   const [rowHeights, setRowHeights] = useState(canRestoreView ? initialView.rowHeights || {} : {});
@@ -332,6 +335,15 @@ function Feed({ embedded = false }) {
       requested.forEach((id) => pendingContent.current.delete(id));
     }
   }, [contentCache, toast, withEncouraged]);
+
+  // Preuves mises en avant par leurs auteurs (une fois par ouverture du fil).
+  useEffect(() => {
+    let alive = true;
+    fetchSponsoredPosts().then((rows) => alive && setSponsored(rows)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
 
   // Publicités XERA1 actives (une fois).
   useEffect(() => {
@@ -564,6 +576,7 @@ function Feed({ embedded = false }) {
     (content, why) => {
       if (why === 'muted') setItems((prev) => (prev || []).filter((c) => c.user_id !== content.user_id));
       else setItems((prev) => (prev || []).filter((c) => c.id !== content.id));
+      setSponsored((prev) => prev.filter((c) => (why === 'muted' ? c.user_id !== content.user_id : c.id !== content.id)));
       setContentCache((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => (
         why === 'muted' ? prev[id].user_id !== content.user_id : id !== content.id
       ))));
@@ -583,13 +596,15 @@ function Feed({ embedded = false }) {
   const rows = useMemo(() => {
     if (!items) return [];
     const liveAds = filter === 'saved' ? [] : ads.filter((a) => !hiddenAds.has(a.id));
-    return interleaveAds(items, liveAds);
-  }, [items, ads, hiddenAds, filter]);
+    const list = interleaveAds(items, liveAds);
+    return filter === 'all' ? interleaveSponsored(list, visible(sponsored)) : list;
+  }, [items, ads, hiddenAds, filter, sponsored, visible]);
 
   const renderRow = useCallback((row, index) => {
     if (row.kind === 'ad') {
       return <AdCard ad={row.ad} onHide={(ad) => setHiddenAds((current) => new Set([...current, ad.id]))} />;
     }
+    if (row.kind === 'sponsored') return <ContentCard content={row.content} index={index} sponsored onHide={onHide} />;
     const content = contentCache[row.content.id];
     if (!content) {
       return (
@@ -624,6 +639,7 @@ function Feed({ embedded = false }) {
       <FeedRoot className={`feed${embedded ? ' feed--embedded' : ' main'}`}>
         <div ref={topRef} className="feed-head">
           {!embedded && <Composer user={user} />}
+          {user && <BonusStrip user={user} />}
           <StarterPath user={user} />
 
           <Link to="/fata" className="fata-strip">

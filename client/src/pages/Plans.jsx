@@ -33,6 +33,7 @@ const PLANS = [
       'Personnalisation avancée du profil',
       'Priorité renforcée dans les recommandations',
       'Réception des soutiens dès l’activation de l’abonnement',
+      'Visites du profil en détail : d’où viennent les membres et quelles preuves les attirent',
     ],
   },
   {
@@ -48,6 +49,7 @@ const PLANS = [
       'Réception des soutiens dès l’activation du plan, sans seuil d’abonnés',
       'Score de visibilité dans le feed multiplié par 3',
       'Badge de vérification Gold',
+      'Cadres animés autour de votre photo de profil',
       'Qualité de lives en HD',
       'Lives privés réservés aux followers',
       'Accès au dashboard des soutiens et des retraits',

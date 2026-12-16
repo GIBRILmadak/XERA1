@@ -21,7 +21,7 @@ import {
 } from './demo';
 
 const CONTENT_COLUMNS =
-  `id, user_id, author_id, author_type, page_id, arc_id, day_number, type, state, title, description, media_url, media_urls, views, encouragements_count, tags, metadata, is_validated_pro, created_at, page:professional_pages!content_page_id_fkey(id, name, slug, avatar_url, is_verified), validator:professional_pages!content_validated_by_page_id_fkey(id, name, slug), users(${USER_BADGE_COLUMNS}, title, momentum_score), arcs(id, title, status, user_id, stage_level, opportunity_intents, users(id, name, avatar))`;
+  `id, user_id, author_id, author_type, page_id, arc_id, day_number, type, state, title, description, media_url, media_urls, views, encouragements_count, tags, metadata, is_validated_pro, created_at, page:professional_pages!content_page_id_fkey(id, name, slug, avatar_url, is_verified), validator:professional_pages!content_validated_by_page_id_fkey(id, name, slug), users(${USER_BADGE_COLUMNS}, title, momentum_score), arcs(id, title, status, user_id, stage_level, opportunity_intents, users!arcs_user_id_fkey(id, name, avatar))`;
 
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 let demoNotificationsRead = false;
@@ -133,7 +133,7 @@ export function milestoneList(arc) {
 export async function fetchArc(id) {
   if (DEMO) return demoArcs.find((a) => a.id === id) || null;
   return unwrap(
-    await supabase.from('arcs').select(`*, users(${USER_BADGE_COLUMNS})`).eq('id', id).maybeSingle(),
+    await supabase.from('arcs').select(`*, users!arcs_user_id_fkey(${USER_BADGE_COLUMNS})`).eq('id', id).maybeSingle(),
   );
 }
 
@@ -166,7 +166,7 @@ export async function fetchRecentArcs(limit = 12) {
     unwrap(
       await supabase
         .from('arcs')
-        .select(`id, title, goal, status, milestones, media_url, user_id, created_at, users(${USER_BADGE_COLUMNS})`)
+        .select(`id, title, goal, status, milestones, media_url, user_id, created_at, users!arcs_user_id_fkey(${USER_BADGE_COLUMNS})`)
         .is('page_id', null)
         .order('created_at', { ascending: false })
         .limit(limit),
@@ -201,7 +201,7 @@ export async function fetchUserArcs(userId, { limit, includeValidations = true }
   const maxRows = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : null;
   let ownedQuery = supabase
     .from('arcs')
-    .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
+    .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users!arcs_user_id_fkey(id, name, avatar)')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   if (maxRows) ownedQuery = ownedQuery.limit(maxRows);
@@ -219,7 +219,7 @@ export async function fetchUserArcs(userId, { limit, includeValidations = true }
   const shared = idsToFetch.length
     ? unwrap(await supabase
       .from('arcs')
-      .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users(id, name, avatar)')
+      .select('id, title, goal, description, status, milestones, media_url, stage_level, start_date, duration_days, user_id, page_id, created_at, users!arcs_user_id_fkey(id, name, avatar)')
       .in('id', idsToFetch)
       .order('created_at', { ascending: false })) || []
     : [];
@@ -766,7 +766,7 @@ export async function search(term) {
   const tagQuery = q.replace(/^#/, '').toLowerCase();
   const [users, arcs, titlePosts, descriptionPosts, tagPosts] = await Promise.all([
     supabase.from('users').select(`${USER_BADGE_COLUMNS}, title`).ilike('name', like).limit(12),
-    supabase.from('arcs').select(`id, title, goal, status, milestones, media_url, user_id, users(${USER_BADGE_COLUMNS})`).ilike('title', like).limit(12),
+    supabase.from('arcs').select(`id, title, goal, status, milestones, media_url, user_id, users!arcs_user_id_fkey(${USER_BADGE_COLUMNS})`).ilike('title', like).limit(12),
     supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).ilike('title', like).order('created_at', { ascending: false }).limit(12),
     supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).ilike('description', like).order('created_at', { ascending: false }).limit(12),
     supabase.from('content').select(CONTENT_COLUMNS).eq('is_deleted', false).overlaps('tags', [tagQuery]).order('created_at', { ascending: false }).limit(12),

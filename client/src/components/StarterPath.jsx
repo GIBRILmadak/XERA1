@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import HomeMoment from './HomeMoment';
 import Icon from './Icon';
 import { RewardStrip } from './Rewards';
 import { STARTER_GOAL, starterProgress } from '../lib/starterPath';
@@ -57,6 +58,7 @@ export default function StarterPath({ user }) {
     return (
       <>
         {draft && <Strip to="/creer/preuve" icon="edit_note" title="Un brouillon vous attend" text="Reprenez votre preuve là où vous l’avez laissée." />}
+        <HomeMoment userId={user.id} />
         <RewardStrip userId={user.id} />
         {waiting > 0 && (
           <Strip
