@@ -20,7 +20,6 @@
 .starter-story { display: grid; gap: 14px; }
 .starter-story h1 { font-size: 26px; line-height: 1.2; }
 .starter-story-image { width: min(100%, 320px); aspect-ratio: 9 / 16; margin: 4px auto; border-radius: 18px; border: 1px solid var(--border-strong); }
-.tier-chip--launched { color: var(--violet); background: var(--violet-soft); }
 
 /* ---------- Publier ---------- */
 .idea-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
@@ -76,7 +75,7 @@
 .welcome h1 { font-size: 28px; line-height: 1.15; }
 .welcome-domains { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .welcome-domains button { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 14px; text-align: left; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); font-size: 14px; font-weight: 600; }
-.welcome-domains button > span { font-size: 20px; }
+.welcome-domains button > svg { flex: 0 0 auto; color: var(--violet); }
 .welcome-domains button.is-active { border-color: var(--violet); background: var(--violet-soft); }
 .welcome-member { display: grid; gap: 2px; min-width: 0; text-align: left; }
 .welcome-member small { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -22,6 +22,7 @@ export function canReceiveSupport(user) {
     ['medium', 'pro'].includes(plan) && !user.plan_ends_at && GIFT_STATUSES.has(String(user.plan_status || '').trim().toLowerCase());
   if (!activePlan && !giftedIndefinite) return false;
   if (['medium', 'pro'].includes(plan)) return true;
+  if (!user.plan_ends_at) return true; // Elite offert, sans date de fin
   const monetized = user.is_monetized === true || String(user.is_monetized || '').toLowerCase() === 'true';
   return monetized || (Number.parseInt(user.followers_count ?? 0, 10) || 0) >= 1000;
 }

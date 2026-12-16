@@ -116,20 +116,5 @@ export function roleBadge(user) {
   return null;
 }
 
-/** Paliers contributeur (getContributorBadgeHtml) : nombre de contenus + abonnés. */
-export function contributorBadge(contentCount, followers) {
-  const c = Number(contentCount) || 0;
-  const f = Number(followers) || 0;
-  if (c >= 300 && f >= 1000000) return { key: 'immortal', label: 'Architecte', emoji: '💎' };
-  if (c >= 200 && f >= 100000) return { key: 'supreme', label: 'Empereur', emoji: '👑' };
-  if (c >= 100 && f >= 10000) return { key: 'legend', label: 'Bâtisseur', emoji: '🌟' };
-  if (c >= 70 && f >= 1000) return { key: 'elite', label: 'Ingénieur', emoji: '🏆' };
-  if (c >= 50 && f >= 500) return { key: 'established', label: 'Forgeron', emoji: '🥈' };
-  if (c >= 50) return { key: 'bronze', label: 'Séquoia', emoji: '🥉' };
-  if (c >= 20) return { key: 'emerging', label: 'Silex', emoji: '⭐' };
-  if (c >= 3) return { key: 'launched', label: 'Bâtisseur lancé', emoji: '🚀' };
-  return null;
-}
-
 /** Colonnes utilisateur nécessaires au calcul des badges, pour les jointures. */
 export const USER_BADGE_COLUMNS = 'id, name, avatar, badge, account_type, account_subtype, plan, plan_status, plan_ends_at, subscription_grace_until, is_monetized, followers_count';

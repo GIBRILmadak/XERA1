@@ -4823,10 +4823,6 @@ video.dm-media {
   transform: translateY(-2px) scale(1.06);
   filter: brightness(1.1);
 }
-.btn.support-btn.is-locked {
-  --btn-fg: var(--text-3);
-  --btn-border: var(--border);
-}
 .post-actions .post-support {
   color: #f472b6;
 }

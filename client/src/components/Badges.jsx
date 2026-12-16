@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   ambassadorBadge,
-  contributorBadge,
   fataBadge,
   getBadgeSets,
   loadBadgeSets,
@@ -37,12 +36,11 @@ export function NameBadges({ user, size = 16 }) {
   );
 }
 
-/** Ligne de badges du profil : rôle, plan, palier contributeur. */
-export function ProfileBadges({ user, contentCount = 0, followers = 0 }) {
+/** Ligne de badges du profil : rôle et plan. Les médailles sont dans Rewards.jsx. */
+export function ProfileBadges({ user }) {
   const role = roleBadge(user);
   const plan = planBadge(user);
-  const tier = contributorBadge(contentCount, followers);
-  if (!role && !plan && !tier) return null;
+  if (!role && !plan) return null;
   return (
     <div className="profile-badges">
       {role && (
@@ -54,12 +52,6 @@ export function ProfileBadges({ user, contentCount = 0, followers = 0 }) {
       {plan && (
         <span className={`profile-chip plan-chip plan-chip--${plan.tone}`}>
           {plan.name}
-        </span>
-      )}
-      {tier && (
-        <span className={`profile-chip tier-chip tier-chip--${tier.key}`} title={`${tier.label} : créateur actif de contenu`}>
-          <span aria-hidden="true">{tier.emoji}</span>
-          {tier.label}
         </span>
       )}
     </div>

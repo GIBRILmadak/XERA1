@@ -23,16 +23,16 @@ export function starterProgress(posts, now = Date.now()) {
 
 /** `keywords` : mots cherchés dans le titre et la présentation des membres déjà inscrits. */
 export const DOMAINS = [
-  { key: 'tech', label: 'Tech et applis', emoji: '💻', keywords: ['développ', 'logiciel', 'informatique', 'data', 'mobile', 'web', 'software', 'developer', 'tech'] },
-  { key: 'design', label: 'Design et image', emoji: '🎨', keywords: ['design', 'graphis', 'photo', 'vidéo', 'illustrat', 'motion'] },
-  { key: 'business', label: 'Commerce et services', emoji: '🏪', keywords: ['commerce', 'entrepreneur', 'business', 'vente', 'boutique', 'marketing', 'startup'] },
-  { key: 'craft', label: 'Artisanat et mode', emoji: '🧵', keywords: ['artisan', 'couture', 'bijou', 'menuis', 'styliste', 'fashion'] },
-  { key: 'food', label: 'Agriculture et cuisine', emoji: '🌱', keywords: ['agricult', 'agritech', 'cuisine', 'restaurant', 'élevage', 'traiteur', 'food'] },
-  { key: 'engineering', label: 'Construction et énergie', emoji: '🏗️', keywords: ['ingénieur', 'énergie', 'solaire', 'architect', 'hardware', 'électr', 'construction'] },
-  { key: 'education', label: 'Études et formation', emoji: '🎓', keywords: ['étudiant', 'formation', 'enseign', 'professeur', 'éducation', 'student', 'recherche'] },
-  { key: 'arts', label: 'Musique et écriture', emoji: '🎵', keywords: ['musique', 'artiste', 'écriv', 'auteur', 'chanteu', 'podcast', 'beatmaker'] },
-  { key: 'social', label: 'Santé et associations', emoji: '🤝', keywords: ['santé', 'associat', 'infirm', 'médecin', 'social', 'communaut'] },
-  { key: 'other', label: 'Autre chose', emoji: '✨', keywords: [] },
+  { key: 'tech', label: 'Tech et applis', icon: 'code', keywords: ['développ', 'logiciel', 'informatique', 'data', 'mobile', 'web', 'software', 'developer', 'tech'] },
+  { key: 'design', label: 'Design et image', icon: 'palette', keywords: ['design', 'graphis', 'photo', 'vidéo', 'illustrat', 'motion'] },
+  { key: 'business', label: 'Commerce et services', icon: 'store', keywords: ['commerce', 'entrepreneur', 'business', 'vente', 'boutique', 'marketing', 'startup'] },
+  { key: 'craft', label: 'Artisanat et mode', icon: 'scissors', keywords: ['artisan', 'couture', 'bijou', 'menuis', 'styliste', 'fashion'] },
+  { key: 'food', label: 'Agriculture et cuisine', icon: 'sprout', keywords: ['agricult', 'agritech', 'cuisine', 'restaurant', 'élevage', 'traiteur', 'food'] },
+  { key: 'engineering', label: 'Construction et énergie', icon: 'hardhat', keywords: ['ingénieur', 'énergie', 'solaire', 'architect', 'hardware', 'électr', 'construction'] },
+  { key: 'education', label: 'Études et formation', icon: 'graduation', keywords: ['étudiant', 'formation', 'enseign', 'professeur', 'éducation', 'student', 'recherche'] },
+  { key: 'arts', label: 'Musique et écriture', icon: 'music', keywords: ['musique', 'artiste', 'écriv', 'auteur', 'chanteu', 'podcast', 'beatmaker'] },
+  { key: 'social', label: 'Santé et associations', icon: 'handshake', keywords: ['santé', 'associat', 'infirm', 'médecin', 'social', 'communaut'] },
+  { key: 'other', label: 'Autre chose', icon: 'shapes', keywords: [] },
 ];
 
 export const domainOf = (user) => DOMAINS.find((domain) => domain.key === user?.profile_preferences?.domain) || null;

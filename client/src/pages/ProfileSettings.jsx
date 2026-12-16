@@ -415,19 +415,13 @@ export default function ProfileSettings() {
                   </div>
                   <div className="field">
                     <span className="field-label">Bannière</span>
-                    {advancedCustomizationEnabled ? (
-                      <MediaPicker value={visibleBannerMedia} onChange={(v) => setF({ ...f, banner: v })} folder="banners" label="Changer la bannière" allowGif={profileGifsEnabled} />
-                    ) : (
-                      <Button size="sm" variant="ghost" className="ps-giphy-picker-action is-locked" icon="lock" onClick={() => navigate('/abonnements?plan=medium&feature=profile_media')}>
-                        Bannière personnalisée · Medium+
-                      </Button>
-                    )}
+                    <MediaPicker value={visibleBannerMedia} onChange={(v) => setF({ ...f, banner: v })} folder="banners" label="Changer la bannière" allowGif={profileGifsEnabled} imageOnly />
                     <Button size="sm" variant="ghost" className={profileGifsEnabled ? 'ps-giphy-picker-action' : 'ps-giphy-picker-action is-locked'} icon={profileGifsEnabled ? 'movie' : 'lock'} aria-haspopup={profileGifsEnabled ? 'dialog' : undefined} aria-expanded={profileGifsEnabled && giphyTarget === 'banner'} onClick={() => profileGifsEnabled ? setGiphyTarget('banner') : navigate('/abonnements?plan=medium&feature=profile_gifs')}>{profileGifsEnabled ? 'Choisir une bannière animée' : 'GIF animé · Medium+'}</Button>
                   </div>
                 </div>
                 {!profileGifsEnabled && (
                   <p className="muted ps-gif-note">
-                    Les photos et bannières personnalisées, ainsi que les GIF, sont réservés aux abonnés Medium, Pro ou Elite. Les avatars gratuits prédéfinis restent disponibles. <Link to="/abonnements">Découvrir les abonnements</Link>.
+                    La photo et la bannière sont gratuites pour tous. Les GIF animés sont réservés aux abonnés Medium, Pro ou Elite. <Link to="/abonnements">Découvrir les abonnements</Link>.
                   </p>
                 )}
                 <AvatarGallery value={visibleAvatarMedia?.url} onPick={(url) => setF({ ...f, avatar: { url, type: 'image' } })} />

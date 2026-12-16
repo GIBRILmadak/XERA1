@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Code, GraduationCap, HardHat, HeartHandshake, Music, Palette, Scissors, Shapes, Sprout, Store } from 'lucide-react';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import { Avatar, Button, Skeleton } from '../components/ui';
@@ -11,6 +12,15 @@ import { fetchActiveBuilders } from '../services/community';
 import { setFollow, updateProfile } from '../services/data';
 
 const PRESELECTED = 5;
+const DOMAIN_ICONS = {
+  code: Code, palette: Palette, store: Store, scissors: Scissors, sprout: Sprout,
+  hardhat: HardHat, graduation: GraduationCap, music: Music, handshake: HeartHandshake, shapes: Shapes,
+};
+
+function DomainIcon({ name }) {
+  const Glyph = DOMAIN_ICONS[name];
+  return <Glyph size={21} aria-hidden="true" />;
+}
 
 /** Premiers pas : son domaine, quelques bâtisseurs à suivre, puis la première preuve. */
 export default function Welcome() {
@@ -74,7 +84,7 @@ export default function Welcome() {
 
   return (
     <>
-      <TopBar brand actions={<button className="btn btn--ghost btn--sm" onClick={() => navigate('/', { replace: true })}>Plus tard</button>} />
+      <TopBar brand menu={false} actions={<button className="btn btn--ghost btn--sm" onClick={() => navigate('/', { replace: true })}>Plus tard</button>} />
       <main className="main welcome">
         <span className="eyebrow">{step === 'domain' ? 'Bienvenue sur XERA1 · 1/2' : 'Bienvenue sur XERA1 · 2/2'}</span>
         {step === 'domain' ? (
@@ -84,7 +94,7 @@ export default function Welcome() {
             <div className="welcome-domains" role="radiogroup" aria-label="Votre domaine">
               {DOMAINS.map((item) => (
                 <button key={item.key} type="button" role="radio" aria-checked={domain?.key === item.key} className={domain?.key === item.key ? 'is-active' : ''} onClick={() => setDomain(item)}>
-                  <span aria-hidden="true">{item.emoji}</span> {item.label}
+                  <DomainIcon name={item.icon} /> {item.label}
                 </button>
               ))}
             </div>

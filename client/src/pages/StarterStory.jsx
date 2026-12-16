@@ -2,17 +2,19 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
+import Medal from '../components/Medal';
 import { StarterBar } from '../components/StarterPath';
 import { Button, EmptyState } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { displayName } from '../lib/format';
+import { FAMILIES } from '../lib/rewards';
 import { STARTER_GOAL } from '../lib/starterPath';
 import { drawStarterStory } from '../lib/starterStory';
 import { PUBLIC_SITE } from '../services/api';
 import { fetchStarterPosts } from '../services/community';
 
-/** Fin du parcours : badge « Bâtisseur lancé » et image à partager. */
+/** Fin du parcours : médaille « Bâtisseur lancé » et image à partager. */
 export default function StarterStory() {
   const { user } = useAuth();
   const { toast } = useUi();
@@ -75,15 +77,16 @@ export default function StarterStory() {
         ) : (
           <>
             <StarterBar done={STARTER_GOAL} />
+            <span className="starter-story-medal"><Medal family={FAMILIES[0]} level={FAMILIES[0].levels[1]} locked={false} size={120} /></span>
             <h1>Bravo, c’est lancé !</h1>
-            <p className="muted">Trois preuves publiées : le badge « Bâtisseur lancé » est sur votre profil. Voici votre histoire, prête à partager.</p>
+            <p className="muted">Trois preuves publiées : la médaille « Bâtisseur lancé » est sur votre profil. Voici votre histoire, prête à partager.</p>
             {story ? (
               <>
                 <img className="starter-story-image" src={story.url} alt="Mes 3 premières preuves" />
                 <Button variant="primary" size="lg" block icon="ios_share" onClick={share}>Partager mon histoire</Button>
               </>
             ) : failed ? (
-              <p className="muted">L’image n’a pas pu être créée, mais votre badge est bien là.</p>
+              <p className="muted">L’image n’a pas pu être créée, mais votre médaille est bien là.</p>
             ) : (
               <span className="spinner" />
             )}

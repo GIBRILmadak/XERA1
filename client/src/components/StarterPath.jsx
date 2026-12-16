@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
+import { RewardStrip } from './Rewards';
 import { STARTER_GOAL, starterProgress } from '../lib/starterPath';
 import { readDraft } from '../lib/proofDraft';
 import { fetchNewcomerRows, fetchStarterPosts } from '../services/community';
@@ -56,6 +57,7 @@ export default function StarterPath({ user }) {
     return (
       <>
         {draft && <Strip to="/creer/preuve" icon="edit_note" title="Un brouillon vous attend" text="Reprenez votre preuve là où vous l’avez laissée." />}
+        <RewardStrip userId={user.id} />
         {waiting > 0 && (
           <Strip
             to="/encourager"

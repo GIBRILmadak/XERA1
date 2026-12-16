@@ -210,9 +210,8 @@
   gap: 8px;
 }
 @media (max-width: 420px) {
-  .lx-nav-cta .lx-btn-ghost {
-    display: none;
-  }
+  .lx-nav-cta { gap: 4px; }
+  .lx-nav-cta > a { padding-inline: 10px; font-size: 13px; white-space: nowrap; }
 }
 @media (min-width: 900px) {
   .lx-links {

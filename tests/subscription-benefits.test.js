@@ -64,6 +64,21 @@ for (const { name, user, expected } of cases) {
     });
 }
 
+test("the support button is shown exactly to members the server lets receive support", async () => {
+    const { canReceiveSupport } = await import("../client/src/lib/planEntitlements.js");
+    const past = new Date(Date.now() - 864e5).toISOString();
+    const future = new Date(Date.now() + 864e5).toISOString();
+    for (const plan of [null, "free", "standard", "medium", "pro", "elite"])
+        for (const plan_status of [null, "active", "inactive", "expired", "canceled", "gifted", "admin_granted"])
+            for (const plan_ends_at of [null, past, future])
+                for (const subscription_grace_until of [null, past, future])
+                    for (const is_monetized of [false, true])
+                        for (const followers_count of [0, 1000]) {
+                            const user = { plan, plan_status, plan_ends_at, subscription_grace_until, is_monetized, followers_count };
+                            assert.equal(canReceiveSupport(user), canUserReceiveSupport(user), JSON.stringify(user));
+                        }
+});
+
 test("the plans page announces the visibility boosts and commission really applied", async () => {
     const { PLAN_BOOST } = await import("../client/src/services/feedAlgo.js");
     const plansPage = fs.readFileSync("client/src/pages/Plans.jsx", "utf8");

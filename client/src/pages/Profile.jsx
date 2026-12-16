@@ -12,6 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { compact, displayName } from '../lib/format';
 import { NameBadges, ProfileBadges } from '../components/Badges';
+import { RewardShelf } from '../components/Rewards';
 import { canReceiveSupport } from '../services/badges';
 import { canUseAdvancedProfileCustomization, canUseProfileGifs, isGifProfileMediaUrl } from '../lib/planEntitlements';
 import { isGifProfilePhoto, isSupportedProfilePhoto, profilePhotoAccept } from '../lib/profileMedia';
@@ -22,7 +23,6 @@ import { hasProfileColors, profileBaseBorder, SOCIALS, normalizePrefs, safeProfi
 import SocialIcon from '../components/SocialIcon';
 import GitHubContributionGraph from '../components/GitHubContributionGraph';
 import {
-  countUserContent,
   fetchFollowCounts,
   fetchPendingArcCollabRequests,
   fetchUser,
@@ -170,7 +170,6 @@ export default function Profile() {
   const [content, setContent] = useState(null);
   const [arcs, setArcs] = useState([]);
   const [counts, setCounts] = useState({ followers: 0, following: 0 });
-  const [contentCount, setContentCount] = useState(0);
   const [certs, setCerts] = useState([]);
   const [collabRequests, setCollabRequests] = useState([]);
   const [collabBusy, setCollabBusy] = useState('');
@@ -188,7 +187,6 @@ export default function Profile() {
     setContent(null);
     setArcs([]);
     setCounts({ followers: 0, following: 0 });
-    setContentCount(0);
     setCerts([]);
     setCollabRequests([]);
     setFollowing(false);
@@ -208,7 +206,6 @@ export default function Profile() {
           fetchUserContent(id),
           fetchUserArcs(id),
           fetchFollowCounts(id),
-          countUserContent(id),
           viewerId && viewerId !== id ? isFollowing(viewerId, id) : false,
           requestPromise,
         ]);
@@ -217,10 +214,9 @@ export default function Profile() {
         setContent(value(0, []));
         setArcs(value(1, []));
         setCounts(value(2, { followers: 0, following: 0 }));
-        setContentCount(value(3, 0));
-        setCollabRequests(value(5, []));
+        setCollabRequests(value(4, []));
         userCertifications(id).then((c) => alive && setCerts(c)).catch(() => {});
-        setFollowing(value(4, false));
+        setFollowing(value(3, false));
       } catch (error) {
         if (alive) {
           setProfile(null);
@@ -395,16 +391,15 @@ export default function Profile() {
             <Button icon="mail" onClick={message}>
               Message
             </Button>
-            <Button
-              icon={canReceiveSupport(profile) ? 'favorite' : 'lock'}
-              onClick={canReceiveSupport(profile) ? support : () => toast('info', 'Soutien indisponible', 'Ce créateur n’a pas encore activé les soutiens (abonnement Medium ou Pro, ou 1 000 abonnés).')}
-              className={`support-btn${canReceiveSupport(profile) ? '' : ' is-locked'}`}
-            >
-              Soutenir
-            </Button>
+            {canReceiveSupport(profile) && (
+              <Button icon="favorite" onClick={support} className="support-btn">
+                Soutenir
+              </Button>
+            )}
           </div>
         )}
-        <ProfileBadges user={profile} contentCount={contentCount} followers={counts.followers} />
+        <ProfileBadges user={profile} />
+        {!hiddenForMe && <RewardShelf userId={id} isMe={isMe} />}
         {certs.length > 0 && (
           <div className="profile-badges">
             {certs.map((c) => (

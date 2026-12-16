@@ -1,10 +1,11 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { Avatar, Button, IconButton, Sheet } from './ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUnread } from '../hooks/useUnread';
 import FataCelebration from './FataCelebration';
+import { RewardCelebration } from './Rewards';
 import BrandLoader from './BrandLoader';
 import SuspensionNotice from './SuspensionNotice';
 import { isFeedScrollTrackingActive, pauseFeedScrollTracking, resumeFeedScrollTracking } from '../services/feedViewState';
@@ -16,6 +17,20 @@ const NAV = [
   { to: '/notifications', icon: 'notifications', label: 'Notifications', badgeKey: 'notifications' },
 ];
 
+/** Menu du téléphone : ce que la barre latérale offre sur ordinateur, et les pages des Réglages. */
+const MENU = [
+  { to: 'rewards', icon: 'workspace_premium', label: 'Mes récompenses', auth: true },
+  { to: '/fata', icon: 'emoji_events', label: 'Challenge Fata' },
+  { to: '/encourager', icon: 'favorite', label: 'Nouveaux bâtisseurs à encourager', auth: true },
+  { to: '/talents', icon: 'person_search', label: 'Talent Explorer' },
+  { to: '/statistiques', icon: 'insights', label: 'Statistiques', auth: true },
+  { to: '/espace-createur', icon: 'account_balance_wallet', label: 'Espace créateur', auth: true },
+  { to: '/abonnements', icon: 'verified', label: 'Abonnements' },
+  { to: '/reglages', icon: 'settings', label: 'Réglages' },
+];
+
+const OpenMenuContext = createContext(null);
+
 export function Brand({ compact = false }) {
   return (
     <Link to="/" className="brand" aria-label="XERA1, accueil">
@@ -25,9 +40,10 @@ export function Brand({ compact = false }) {
   );
 }
 
-/** Barre du haut : titre de page, retour éventuel et actions à droite. */
-export function TopBar({ title, back, actions, brand = false }) {
+/** Barre du haut : titre de page, retour éventuel et actions à droite. Sans retour, le téléphone y trouve aussi le menu. */
+export function TopBar({ title, back, actions, brand = false, menu = !back }) {
   const navigate = useNavigate();
+  const openMenu = useContext(OpenMenuContext);
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState(false);
   const topbarRef = useRef(null);
@@ -103,6 +119,7 @@ export function TopBar({ title, back, actions, brand = false }) {
       )}
       {brand && <div className="page-title desktop-only">{title}</div>}
       {actions}
+      {menu && openMenu && <IconButton icon="apps" label="Menu" className="mobile-only" onClick={openMenu} />}
     </header>
   );
 }
@@ -152,11 +169,30 @@ function CreateSheet({ open, onClose, feedUserId }) {
   );
 }
 
+function MenuSheet({ open, onClose, user }) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Menu">
+      <nav className="list" aria-label="Toutes les pages">
+        {MENU.filter((item) => user || !item.auth).map((item) => (
+          <Link key={item.to} to={item.to === 'rewards' ? `/u/${user.id}/recompenses` : item.to} className="list-item" onClick={onClose}>
+            <span className="lead-icon"><Icon name={item.icon} /></span>
+            <span className="grow title">{item.label}</span>
+            <Icon name="chevron_right" />
+          </Link>
+        ))}
+      </nav>
+    </Sheet>
+  );
+}
+
 export default function Shell() {
   const { user } = useAuth();
   const location = useLocation();
   const unread = useUnread(user);
   const [createOpen, setCreateOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const openMenu = useCallback(() => setMenuOpen(true), []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const meHref = user ? `/u/${user.id}` : '/connexion';
   const previousPath = useRef(location.pathname);
 
@@ -191,6 +227,16 @@ export default function Shell() {
               )}
             </NavLink>
           ))}
+          {user && (
+            <NavLink to={`/u/${user.id}/recompenses`} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>
+              {({ isActive }) => (
+                <>
+                  <Icon name="workspace_premium" filled={isActive} />
+                  Mes récompenses
+                </>
+              )}
+            </NavLink>
+          )}
           <NavLink to="/fata" className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>
             {({ isActive }) => (
               <>
@@ -215,7 +261,7 @@ export default function Shell() {
         )}
         <div className="me">
           {user ? (
-            <NavLink to={meHref} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`} style={{ height: 60 }}>
+            <NavLink to={meHref} end className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`} style={{ height: 60 }}>
               <Avatar user={user} size={34} />
               <span className="grow" style={{ overflow: 'hidden' }}>
                 <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -245,7 +291,9 @@ export default function Shell() {
           )}
         >
           {location.pathname === '/' && <div className="main suspension-slot"><SuspensionNotice user={user} /></div>}
-          <Outlet />
+          <OpenMenuContext.Provider value={openMenu}>
+            <Outlet />
+          </OpenMenuContext.Provider>
         </Suspense>
       </div>
 
@@ -294,6 +342,19 @@ export default function Shell() {
             </>
           )}
         </NavLink>
+        {user && (
+          <NavLink to="/notifications" aria-label="Notifications" className={({ isActive }) => (isActive ? 'is-active' : '')}>
+            {({ isActive }) => (
+              <>
+                <span className="pill">
+                  <Icon name="notifications" filled={isActive} />
+                </span>
+                {unread.notifications > 0 && <span className="nav-dot" />}
+                Notifs
+              </>
+            )}
+          </NavLink>
+        )}
         <NavLink to={meHref} className={({ isActive }) => (isActive ? 'is-active' : '')}>
           {({ isActive }) => (
             <>
@@ -311,7 +372,9 @@ export default function Shell() {
         onClose={() => setCreateOpen(false)}
         feedUserId={location.pathname === '/' ? user?.id : null}
       />
+      <MenuSheet open={menuOpen} onClose={closeMenu} user={user} />
       {user && <FataCelebration />}
+      {user && <RewardCelebration userId={user.id} />}
     </div>
   );
 }

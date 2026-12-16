@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
+import { announceProof } from '../services/rewards';
 import Icon from '../components/Icon';
 import MentionField from '../components/MentionField';
 import MediaPicker from '../components/MediaPicker';
@@ -107,6 +108,7 @@ export default function CreateProof() {
       });
       sent.current = true;
       clearDraft(user.id);
+      announceProof();
       // La tâche d'envoi Fata est créée par la base dans la même transaction ;
       // on demande seulement une livraison immédiate (la file réessaie sinon).
       syncQueue().catch(() => {});

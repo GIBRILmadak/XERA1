@@ -5,17 +5,15 @@ import Icon from '../components/Icon';
 import MotionIllustration from '../components/MotionIllustration';
 import { Avatar, IconLink } from '../components/ui';
 import { NameBadges } from '../components/Badges';
-import { useUnread } from '../hooks/useUnread';
 import { fetchNativeHomeData } from '../services/data';
 import { compact, displayName, timeAgo } from '../lib/format';
 
 const EMPTY_DATA = { arcs: [], content: [], followers: 0 };
 
 function NativeActions({ user }) {
-  const unread = useUnread(user);
   return (
     <div className="native-home__actions">
-      <IconLink to="/notifications" icon="notifications" label="Notifications" badge={unread.notifications} />
+      <IconLink to="/explorer" icon="search" label="Rechercher" />
       <Link to={`/u/${user.id}`} className="native-home__profile-link" aria-label="Mon profil">
         <Avatar user={user} size={34} />
       </Link>

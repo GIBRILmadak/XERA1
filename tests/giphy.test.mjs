@@ -34,7 +34,7 @@ test('normalizes GIF results and rejects untrusted or non-GIF media URLs', () =>
       fixed_width_small_still: { url: 'https://media1.giphy.com/media/abc123/200_s.gif' },
     },
   });
-  assert.equal(gif.gifUrl, 'https://media1.giphy.com/media/abc123/giphy.gif?x=1');
+  assert.equal(gif.gifUrl, 'https://media1.giphy.com/media/abc123/giphy.gif');
   assert.equal(gif.previewUrl, 'https://media1.giphy.com/media/abc123/200_s.gif');
   assert.equal(normalizeGiphyGif({ images: { original: { url: 'http://media.giphy.com/x.gif' } } }), null);
   assert.equal(normalizeGiphyGif({ images: { original: { url: 'https://media.giphy.com/x.jpg' } } }), null);
@@ -98,7 +98,7 @@ test('normalizes sticker media and uses the GIPHY stickers API', async () => {
       fixed_width_small: { url: 'https://media2.giphy.com/media/sticker-1/100w.webp' },
     },
   });
-  assert.equal(sticker.gifUrl, 'https://media2.giphy.com/media/sticker-1/giphy.webp?x=1');
+  assert.equal(sticker.gifUrl, 'https://media2.giphy.com/media/sticker-1/giphy.webp');
   assert.equal(sticker.previewUrl, 'https://media2.giphy.com/media/sticker-1/100w.webp');
   assert.equal(normalizeGiphySticker({ images: { original: { url: 'https://cdn.example/sticker.png' } } }), null);
 

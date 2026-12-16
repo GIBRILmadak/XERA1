@@ -736,16 +736,6 @@ export async function fetchPlatformStats() {
 }
 
 /** Nombre exact de contenus publiés (paliers contributeur). */
-export async function countUserContent(userId) {
-  if (DEMO) return 24;
-  const { count } = await supabase
-    .from('content')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .eq('is_deleted', false);
-  return count || 0;
-}
-
 // ---------------------------------------------------------------- Recherche
 
 /** Retire les membres qui ont désactivé « Apparaître dans les recherches et suggestions ». */

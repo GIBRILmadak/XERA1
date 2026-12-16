@@ -44,6 +44,7 @@ const PartnerApiDocs = lazy(() => import('./pages/PartnerApiDocs'));
 const PostView = lazy(() => import('./pages/PostView'));
 const Welcome = lazy(() => import('./pages/Welcome'));
 const Encourage = lazy(() => import('./pages/Encourage'));
+const RewardsPage = lazy(() => import('./pages/RewardsPage'));
 const StarterStory = lazy(() => import('./pages/StarterStory'));
 const Legal = lazy(() => import('./pages/Legal'));
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
@@ -472,6 +473,7 @@ export default function App() {
               <Route path="explorer" element={<Explore />} />
               <Route path="arc/:id" element={<ArcDetail />} />
               <Route path="u/:id" element={<Profile />} />
+              <Route path="u/:id/recompenses" element={<RewardsPage />} />
               <Route path="profile" element={<ProfileEntry />} />
               <Route path="profile/:id" element={<ProfileEntry />} />
               <Route path="fata" element={<Fata />} />

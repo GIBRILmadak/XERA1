@@ -9,7 +9,6 @@ import { Avatar, CardSkeleton, EmptyState, IconLink } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useUi } from '../contexts/UiContext';
 import { fetchEncouraged, fetchFollowing } from '../services/data';
-import { useUnread } from '../hooks/useUnread';
 import Landing from './Landing';
 import StarterPath from '../components/StarterPath';
 import { needsWelcome } from '../lib/starterPath';
@@ -263,7 +262,6 @@ function Feed({ embedded = false }) {
   const { user } = useAuth();
   const userId = user?.id;
   const { toast } = useUi();
-  const unread = useUnread(user);
   const initialView = useRef(readFeedView(userId)).current;
   const canRestoreView = Array.isArray(initialView?.items) && FILTERS.some(({ key }) => key === initialView.filter);
   const initialItems = useRef(canRestoreView ? initialView.items.map(feedReference) : null).current;
@@ -621,12 +619,7 @@ function Feed({ embedded = false }) {
       {!embedded && <TopBar
         brand
         title="Accueil"
-        actions={
-          <>
-            <IconLink to="/explorer" icon="search" label="Rechercher" className="mobile-only" />
-            <IconLink to="/notifications" icon="notifications" label="Notifications" badge={unread.notifications} className="mobile-only" />
-          </>
-        }
+        actions={<IconLink to="/explorer" icon="search" label="Rechercher" className="mobile-only" />}
       />}
       <FeedRoot className={`feed${embedded ? ' feed--embedded' : ' main'}`}>
         <div ref={topRef} className="feed-head">
