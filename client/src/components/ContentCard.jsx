@@ -22,6 +22,8 @@ import { REPORT_REASONS, feedPrefs, reportContent } from '../services/feed';
 import { getFeedEventId, getFeedSessionId, queueFeedEvent } from '../services/feedEvents';
 import { useBadgeSets } from './Badges';
 import LinkifiedText from './LinkifiedText';
+import { hasAutoTitle, titleFromText } from '../lib/proofText';
+import { REPLIES_CHANGED, replyCount } from '../services/community';
 
 export function StateBadge({ state }) {
   const meta = STATE_META[state];
@@ -153,6 +155,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     };
   }, [user, content.id, encouraged]);
   const [count, setCount] = useState(Number(content.encouragements_count ?? content.encouragements ?? 0));
+  const [replies, setReplies] = useState(undefined); // null : réponses indisponibles
   const [expanded, setExpanded] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [viewer, setViewer] = useState(null);
@@ -184,6 +187,19 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     };
   }, [arc?.id]);
 
+  useEffect(() => {
+    let active = true;
+    replyCount(content.id).then((value) => active && setReplies(value));
+    const onChange = ({ detail }) => {
+      if (detail.contentId === content.id) setReplies((value) => Math.max(0, (value || 0) + detail.change));
+    };
+    window.addEventListener(REPLIES_CHANGED, onChange);
+    return () => {
+      active = false;
+      window.removeEventListener(REPLIES_CHANGED, onChange);
+    };
+  }, [content.id]);
+
   function gone(why) {
     setRemoved(true);
     onHide?.(content, why);
@@ -193,14 +209,15 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
     e.preventDefault();
     try {
       const metadata = { ...(content.metadata || {}), mentions: editing.mentions || [] };
-      if (extractHashtags(editing.title).length) {
+      const title = (editing.autoTitle && titleFromText(editing.description)) || editing.title.trim();
+      if (extractHashtags(title).length) {
         toast('error', 'Placez les hashtags dans le texte, pas dans le titre.');
         return;
       }
       const tags = extractHashtags(editing.description);
-      await updateContent(content.id, { title: editing.title.trim(), description: editing.description.trim(), state: editing.state, tags, metadata });
+      await updateContent(content.id, { title, description: editing.description.trim(), state: editing.state, tags, metadata });
       await notifyMentionedContent(content.id, editing.mentions || []);
-      setLocal({ title: editing.title.trim(), description: editing.description.trim(), state: editing.state, tags, metadata });
+      setLocal({ title, description: editing.description.trim(), state: editing.state, tags, metadata });
       setEditing(null);
       toast('success', 'Preuve modifiée');
     } catch (err) {
@@ -253,6 +270,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
   const media = content.media_url || content.media_urls?.[0];
   const isVideo = content.type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(media || '');
   const long = (content.description || '').length > 220;
+  const question = String(content.metadata?.question || '').trim();
   const collaborationMembers = collaborators.length > 0
     ? [
         arc?.users || { id: arc?.user_id, name: 'Créateur du projet' },
@@ -556,12 +574,18 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
       </div>
 
       <div className="post-body">
-        {content.title && <h3><LinkifiedText enableHashtags={false}>{content.title}</LinkifiedText></h3>}
+        {content.title && !hasAutoTitle(content) && <h3><LinkifiedText enableHashtags={false}>{content.title}</LinkifiedText></h3>}
         {content.description && <p className={long && !expanded ? 'clamp' : ''}><LinkifiedText mentions={content.metadata?.mentions}>{content.description}</LinkifiedText></p>}
         {long && (
           <button className="more" onClick={() => setExpanded((v) => !v)}>
             {expanded ? 'Voir moins' : 'Voir plus'}
           </button>
+        )}
+        {question && (
+          <Link to={`/share/${content.id}#repondre`} className="post-question">
+            <Icon name="forum" filled size={18} />
+            <span><small>Avis demandé</small>{question}</span>
+          </Link>
         )}
         <div className="post-tags">
           {STATE_TAG[content.state] && <span className="post-tag is-state">{STATE_TAG[content.state]}</span>}
@@ -651,7 +675,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         type={viewer?.type || 'image'}
         poster={viewer?.poster}
         alt={content.title || 'Preuve'}
-        title={content.title}
+        title={hasAutoTitle(content) ? undefined : content.title}
         caption={content.description}
         mentions={content.metadata?.mentions}
         author={author}
@@ -668,7 +692,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
         onClose={() => setViewer(null)}
       />
 
-      {(count > 0 || content.views > 0) && (
+      {(count > 0 || replies > 0 || content.views > 0) && (
         <div className="post-counts">
           {count > 0 && (
             <span>
@@ -676,6 +700,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
               {compact(count)} encouragement{count > 1 ? 's' : ''}
             </span>
           )}
+          {replies > 0 && <Link to={`/share/${content.id}#repondre`}>{replies > 1 ? `${compact(replies)} réponses` : '1 réponse'}</Link>}
           <span className="grow" />
           {content.views > 0 && <span>{compact(content.views)} vue{content.views > 1 ? 's' : ''}</span>}
         </div>
@@ -686,7 +711,12 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
           <Icon name="local_fire_department" filled={on} />
           <span>{on ? 'Encouragé' : 'Encourager'}</span>
         </button>
-        {arc?.id ? (
+        {replies !== null ? (
+          <Link className="react" to={`/share/${content.id}#repondre`}>
+            <Icon name="chat_bubble" />
+            <span>Répondre</span>
+          </Link>
+        ) : arc?.id ? (
           <Link className="react" to={`/arc/${arc.id}`}>
             <Icon name="timeline" />
             <span>Parcours</span>
@@ -744,7 +774,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
           {mine && (
             <>
               <div className="post-options-sep" />
-              <button className="list-item" onClick={() => { setMenu(false); setEditing({ title: content.title || '', description: content.description || '', state: content.state || 'success', mentions: content.metadata?.mentions || [] }); }}>
+              <button className="list-item" onClick={() => { setMenu(false); setEditing({ title: content.title || '', description: content.description || '', state: content.state || 'success', mentions: content.metadata?.mentions || [], autoTitle: content.metadata?.auto_title === true }); }}>
                 <Icon name="edit" /> <span className="grow">Modifier ma preuve</span>
               </button>
               <button className="list-item is-danger" onClick={remove}>
@@ -811,7 +841,7 @@ export default function ContentCard({ content, encouraged, milestone, index = 0,
                   </button>
                 ))}
               </div>
-              <input className="input" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} maxLength={120} required aria-label="Titre" />
+              {!editing.autoTitle && <input className="input" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} maxLength={120} required aria-label="Titre" />}
               <MentionField className="textarea" value={editing.description} onChange={(description) => setEditing((current) => ({ ...current, description }))} onMentionsChange={(mentions) => setEditing((current) => ({ ...current, mentions }))} initialMentions={editing.mentions} userId={user.id} maxLength={3000} aria-label="Texte" />
               <Button variant="primary" block icon="save">Enregistrer</Button>
             </form>

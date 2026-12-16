@@ -7,7 +7,7 @@ import { nativePushInvitation } from '../services/nativePush';
 import { savePushChoice, webPushInvitation } from '../services/webPush';
 
 // Écrans où une fenêtre dérangerait : direct, création, connexion.
-const BUSY_SCREEN = /^\/(live|stream|create-stream|creer|connexion|login|share)(\/|$)/;
+const BUSY_SCREEN = /^\/(live|stream|create-stream|creer|connexion|login|share|bienvenue|mes-debuts)(\/|$)/;
 const DELAY_MS = 1500;
 
 function SmilingBell({ calm }) {

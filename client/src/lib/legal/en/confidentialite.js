@@ -32,8 +32,8 @@ export default {
             head: ['Category', 'What it contains'],
             rows: [
               ['Account', 'E-mail address, name, sign-in method (password or Google), dates on which you accepted the Terms and this policy. Your password is stored in a form that no one can read.'],
-              ['Profile', 'Photo, banner, title, bio, social networks, appearance and privacy settings. Country, province and city if you add them.'],
-              ['Posts', 'Texts, images, videos, projects, steps, hashtags and mentions. C2PA information read from your files, for example the use of artificial intelligence.'],
+              ['Profile', 'Photo, banner, title, bio, social networks, appearance and privacy settings, field chosen when you joined. Country, province and city if you add them.'],
+              ['Posts', 'Texts, replies, images, videos, projects, steps, hashtags and mentions. C2PA information read from your files, for example the use of artificial intelligence.'],
               ['Activity', 'Members and pages you follow, encouragements, posts viewed or hidden, notifications, momentum score.'],
               ['Messages', 'Texts, attachments, dates sent and read, blocks and reports.'],
               ['Live streams', 'Title, settings, presence in a live stream and chat messages. XERA1 does not record the video.'],
@@ -78,7 +78,7 @@ export default {
       id: 'visible',
       title: 'What others see',
       blocks: [
-        'Your profile, posts, projects, badges and public numbers are visible to everyone, even without an account. Search engines may also display them.',
+        'Your profile, posts, replies, projects, badges and public numbers are visible to everyone, even without an account. Search engines may also display them.',
         'The Privacy tab of [Edit my profile](/reglages/profil) lets you choose:',
         [
           'who sees the content of your profile page;',
@@ -103,7 +103,7 @@ export default {
       id: 'classement',
       title: 'Ranking and talent search',
       blocks: [
-        'Automatic calculations decide the order of the feed. They use what you follow, open, encourage or hide, how long you spend on a post, the reactions of other members, including those who like the same content as you, the quality and date of posts, how regularly their author posts and the benefits described in the [Terms](/cgu#visibilite). Some of these preferences stay on your device.',
+        'Automatic calculations decide the order of the feed. They use what you follow, open, encourage or hide, how long you spend on a post, the reactions of other members, including those who like the same content as you, the quality and date of posts, how regularly their author posts, whether the author joined XERA1 recently and the benefits described in the [Terms](/cgu#visibilite). Some of these preferences stay on your device.',
         'Elite subscribers can search for profiles with Talent Explorer. Results are ranked by a “momentum score”, calculated from your regularity and your proofs. A Pro Page can also compare public profiles with its recruitment needs.',
         'None of these calculations makes a decision for you or for a recruiter. To stop appearing in these searches, turn off “Appear in searches and suggestions” in [Edit my profile](/reglages/profil).',
       ],
@@ -172,6 +172,8 @@ export default {
           'your theme and language;',
           'the posts you have saved or hidden, and the ads already closed;',
           'your feed preferences;',
+          'the draft of your next post, deleted once it is sent;',
+          'the tips and invitations already shown;',
           'the current challenge and the actions waiting to be sent.',
         ],
         'You can erase everything by deleting the site’s data in your browser. You will then have to sign in again.',

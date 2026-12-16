@@ -4987,8 +4987,55 @@ async function sweepReturnReminderEmails(now = new Date()) {
 const PUSH_REMINDER_GAP_DAYS = 3;
 const PUSH_REMINDER_HOURS = { from: 8, to: 21 };
 
+// Parcours « Mes 3 premières preuves » : jours d'attente avant de proposer la suite.
+const STARTER_STEPS = { 1: { type: "starter_2", days: 2 }, 2: { type: "starter_3", days: 4 } };
+const STARTER_REMINDER_DAYS = 21;
+
+function selectStarterReminder(user, context, now) {
+    const { starter } = context;
+    if (!starter) return null;
+    if (starter.count === 0) {
+        if (
+            context.accountAgeDays < 1 ||
+            context.accountAgeDays > STARTER_REMINDER_DAYS ||
+            isSentRecently(user.last_no_project_reminder_sent_at, 7 * DAY_MS, now)
+        ) {
+            return null;
+        }
+        return { type: "starter_1", data: { url: "/creer/preuve?etape=1" } };
+    }
+    const step = STARTER_STEPS[starter.count];
+    if (!step) return null;
+    const days = getDaysSince(starter.lastAt, now);
+    if (!(days >= step.days && days <= STARTER_REMINDER_DAYS)) return null;
+    return { type: step.type, data: { url: `/creer/preuve?etape=${starter.count + 1}` } };
+}
+
+/** Nombre de publications et date de la dernière, par membre. */
+async function loadStarterProgress(userIds) {
+    const progress = new Map(userIds.map((id) => [id, { count: 0, lastAt: null }]));
+    const rows = await fetchAllRows(() =>
+        supabase
+            .from("content")
+            .select("id, user_id, created_at")
+            .eq("author_type", "USER")
+            .eq("is_deleted", false)
+            .in("user_id", userIds)
+            .order("id", { ascending: true }),
+    );
+    for (const row of rows) {
+        const item = progress.get(row.user_id);
+        if (!item) continue;
+        item.count += 1;
+        if (!item.lastAt || row.created_at > item.lastAt) item.lastAt = row.created_at;
+    }
+    return progress;
+}
+
 function selectPushReminder(user, context, now) {
     if (!user || !context) return null;
+    const starter = selectStarterReminder(user, context, now);
+    if (starter) return starter;
     const arc = context.activeArcs?.[0];
     if (!arc) {
         if (
@@ -5063,6 +5110,7 @@ async function loadReminderDevices(now) {
 }
 
 const REMINDER_MEMORY_COLUMNS = {
+    starter_1: "last_no_project_reminder_sent_at",
     no_project: "last_no_project_reminder_sent_at",
     inactive_week: "last_inactive_reminder_sent_at",
     social_progress: "last_social_progress_email_sent_at",
@@ -5085,9 +5133,13 @@ async function sweepReturnReminderPush(now = new Date()) {
             .in("id", ids);
         if (error) throw error;
 
-        const contexts = await buildEmailReminderContexts(users || [], now);
+        const [contexts, starters] = await Promise.all([
+            buildEmailReminderContexts(users || [], now),
+            loadStarterProgress(ids).catch(() => new Map()),
+        ]);
+        const contextOf = (id) => contexts.has(id) && { ...contexts.get(id), starter: starters.get(id) };
         const reminders = (users || [])
-            .map((user) => ({ userId: user.id, ...selectPushReminder(user, contexts.get(user.id), now) }))
+            .map((user) => ({ userId: user.id, ...selectPushReminder(user, contextOf(user.id), now) }))
             .filter((reminder) => reminder.type);
         if (!reminders.length) continue;
 
@@ -6627,6 +6679,15 @@ app.all(["/api/cron/daily", "/api/cron/master"], async (req, res) => {
         results.pushDeliveriesRetention = await pushService.purgeOldDeliveries();
     } catch (err) {
         results.pushDeliveriesRetention = err?.message || "error";
+    }
+
+    // « Votre preuve a été vue 34 fois… »
+    try {
+        const { data, error } = await supabase.rpc("xera1_send_post_results");
+        if (error) throw error;
+        results.postResults = { sent: Number(data) || 0 };
+    } catch (err) {
+        results.postResults = err?.message || "error";
     }
 
     // 1. Reminders

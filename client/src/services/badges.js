@@ -127,6 +127,7 @@ export function contributorBadge(contentCount, followers) {
   if (c >= 50 && f >= 500) return { key: 'established', label: 'Forgeron', emoji: '🥈' };
   if (c >= 50) return { key: 'bronze', label: 'Séquoia', emoji: '🥉' };
   if (c >= 20) return { key: 'emerging', label: 'Silex', emoji: '⭐' };
+  if (c >= 3) return { key: 'launched', label: 'Bâtisseur lancé', emoji: '🚀' };
   return null;
 }
 

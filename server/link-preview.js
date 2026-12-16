@@ -7,7 +7,10 @@
  * ce qu'un visiteur sans compte voit déjà.
  */
 
+const { createHash } = require("node:crypto");
 const { BASE_URL, generateProfileSchema, generateProfessionalPageSchema, generateProjectSchema } = require("./seo-helpers");
+
+const { canFetch, isEmbeddedSvg } = require("./preview-source");
 
 const LOGO = `${BASE_URL}/icons/logo-512x512.png`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,7 +39,13 @@ function shareImage(value, width) {
     if (url.protocol !== "https:" || !value || VIDEO.test(url.pathname)) return null;
     if (url.hostname === "api.dicebear.com") {
         url.pathname = url.pathname.replace(/\/svg$/, "/png");
+        // Au plus 256 chez eux ; LinkedIn ignore une image de moins de 200 pixels.
+        url.searchParams.set("size", "256");
         return url.href;
+    }
+    // Photo Google : 96 pixels d'origine, trop petite pour un aperçu.
+    if (/^lh\d\.googleusercontent\.com$/.test(url.hostname)) {
+        return /=s\d+(-c)?$/.test(url.href) ? url.href.replace(/=s\d+(-c)?$/, "=s512-c") : url.href;
     }
     // Avatars illustrés : une copie JPEG est publiée à côté de chaque SVG.
     if (/^\/avatars\/openpeep-\d+\.svg$/.test(url.pathname) && /(^|\.)xera1\.xyz$/.test(url.hostname)) {
@@ -49,15 +58,35 @@ function shareImage(value, width) {
     return url.href;
 }
 
-/** Première image utilisable. Grande pour un contenu, carrée et petite pour un visage ou un logo. */
-function pickImage(large, small) {
-    for (const value of large) {
-        const image = shareImage(value, 1200);
-        if (image) return { image, card: "summary_large_image" };
+/** Image à convertir en JPEG par /api/apercu : avatar dessiné, WebP, GIF, AVIF. */
+function needsConversion(value) {
+    if (isEmbeddedSvg(value)) return true;
+    try {
+        return /\.(webp|gif|avif|heic)$/i.test(new URL(value, BASE_URL).pathname) && canFetch(new URL(value, BASE_URL).href);
+    } catch {
+        return false;
     }
-    for (const value of small) {
-        const image = shareImage(value, 640);
-        if (image) return { image, card: "summary" };
+}
+
+/**
+ * Première image utilisable. Grande pour un contenu, carrée et petite pour un
+ * visage ou un logo. `owner` ([type, identifiant]) : page dont /api/apercu relira l'image.
+ */
+function pickImage(large, small, owner) {
+    for (const [values, width, card] of [[large, 1200, "summary_large_image"], [small, 640, "summary"]]) {
+        for (const raw of values) {
+            const value = String(raw || "").trim();
+            if (value && owner && needsConversion(value)) {
+                const version = createHash("sha1").update(value).digest("hex").slice(0, 10);
+                return {
+                    image: `${BASE_URL}/api/apercu?kind=${owner[0]}&id=${encodeURIComponent(owner[1])}&v=${version}`,
+                    card,
+                    source: { value: isEmbeddedSvg(value) ? value : new URL(value, BASE_URL).href, square: width === 640 },
+                };
+            }
+            const image = shareImage(value, width);
+            if (image) return { image, card };
+        }
     }
     return { image: LOGO, card: "summary" };
 }
@@ -88,7 +117,7 @@ const loaders = {
             url: `${BASE_URL}/u/${id}`,
             type: "profile",
             imageAlt: `Photo de profil de ${name}`,
-            ...pickImage([], [user.avatar]),
+            ...pickImage([], [user.avatar], ["profile", id]),
             schemas: [generateProfileSchema(person, arcs || [])].filter(Boolean),
         };
     },
@@ -117,6 +146,7 @@ const loaders = {
             ...pickImage(
                 [post.metadata?.poster_url, post.media_url, ...(post.media_urls || []), VIDEO.test(post.media_url || "") && post.arcs?.media_url],
                 [byPage ? post.page.avatar_url : post.users?.avatar],
+                ["post", id],
             ),
         };
     },
@@ -134,7 +164,7 @@ const loaders = {
             url: `${BASE_URL}/arc/${id}`,
             type: "article",
             imageAlt: shorten(arc.title, 90),
-            ...pickImage([arc.media_url], [arc.users?.avatar]),
+            ...pickImage([arc.media_url], [arc.users?.avatar], ["arc", id]),
             schemas: [generateProjectSchema(arc, arc.users || {})].filter(Boolean),
         };
     },
@@ -150,7 +180,7 @@ const loaders = {
             description: shorten(page.bio || page.description) || `La page professionnelle de ${page.name}.`,
             url: `${BASE_URL}/page/${encodeURIComponent(page.slug || page.id)}`,
             imageAlt: page.name,
-            ...(page.avatar_url ? pickImage([], [page.avatar_url]) : pickImage([page.banner_url], [])),
+            ...(page.avatar_url ? pickImage([], [page.avatar_url], ["page", id]) : pickImage([page.banner_url], [], ["page", id])),
             schemas: [generateProfessionalPageSchema({ ...page, logo: page.avatar_url, website: page.website_url })].filter(Boolean),
         };
     },
@@ -168,7 +198,7 @@ const loaders = {
             url: `${BASE_URL}/live/${id}`,
             type: "video.other",
             imageAlt: `Live de ${author}`,
-            ...pickImage([live.thumbnail_url], [live.users?.avatar]),
+            ...pickImage([live.thumbnail_url], [live.users?.avatar], ["live", id]),
         };
     },
 };
@@ -179,4 +209,9 @@ async function loadPreview(db, kind, id) {
     return loaders[kind](db, String(id));
 }
 
-module.exports = { DEFAULT_PREVIEW, loadPreview, shareImage };
+/** Image d'origine à convertir pour cette page, ou null. */
+async function previewSource(db, kind, id) {
+    return (await loadPreview(db, kind, id))?.source || null;
+}
+
+module.exports = { DEFAULT_PREVIEW, loadPreview, previewSource, shareImage };

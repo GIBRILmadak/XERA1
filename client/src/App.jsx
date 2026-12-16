@@ -42,6 +42,9 @@ const Talents = lazy(() => import('./pages/Talents'));
 const Admin = lazy(() => import('./pages/Admin'));
 const PartnerApiDocs = lazy(() => import('./pages/PartnerApiDocs'));
 const PostView = lazy(() => import('./pages/PostView'));
+const Welcome = lazy(() => import('./pages/Welcome'));
+const Encourage = lazy(() => import('./pages/Encourage'));
+const StarterStory = lazy(() => import('./pages/StarterStory'));
 const Legal = lazy(() => import('./pages/Legal'));
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'));
 
@@ -474,6 +477,9 @@ export default function App() {
               <Route path="fata" element={<Fata />} />
               <Route path="creer/arc" element={<RequireAuth><CreateArc /></RequireAuth>} />
               <Route path="creer/preuve" element={<RequireAuth><CreateProof /></RequireAuth>} />
+              <Route path="bienvenue" element={<RequireAuth><Welcome /></RequireAuth>} />
+              <Route path="encourager" element={<RequireAuth><Encourage /></RequireAuth>} />
+              <Route path="mes-debuts" element={<RequireAuth><StarterStory /></RequireAuth>} />
               <Route path="messages" element={<RequireAuth><Inbox /></RequireAuth>} />
               <Route path="messages/:id" element={<RequireAuth><Conversation /></RequireAuth>} />
               <Route path="notifications" element={<RequireAuth><Notifications /></RequireAuth>} />

@@ -1,6 +1,6 @@
 # XERA1 — Feed algorithm
 
-## Current behaviour (2026-12-15)
+## Current behaviour (2026-12-16)
 
 This section describes the code as it is now and prevails over the dated phase
 notes below.
@@ -25,6 +25,11 @@ notes below.
   state this rule: change both together.
 - **Discovery.** About 15 % of slots, drawn in favour of recent, little-viewed
   posts.
+- **Newcomers.** The first three posts of a member, for 14 days, get +5 on the base
+  score and are drawn four times as often as discoveries. The list comes from
+  `xera1_newcomer_posts` (migration `20261216120000_community_replies.sql`), which
+  leaves out automated and suspended accounts. Without it, nobody is boosted. The
+  Terms state this rule: change both together.
 - **Sessions and paging.** Each load or refresh starts a new session and ranks
   again. Pages are read from the order kept in memory, then the feed continues
   chronologically. `feed_v2_snapshots` and `xera1_get_feed_v2_page` are no longer

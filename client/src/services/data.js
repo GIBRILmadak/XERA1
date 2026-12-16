@@ -6,6 +6,7 @@ import { supabase } from './supabase';
 import { apiFetch } from './api';
 import { prepareUpload, videoPoster } from '../lib/compress';
 import { extractHashtags, findHashtags } from '../lib/hashtags';
+import { titleFromText } from '../lib/proofText';
 import { USER_BADGE_COLUMNS } from './badges';
 import { recordInteraction } from './feedAlgo';
 import { queueFeedEvent } from './feedEvents';
@@ -450,6 +451,11 @@ export async function createProof(userId, proof) {
   if (findHashtags(proof.title || '').length) {
     throw new Error('Les hashtags doivent être placés dans le texte, pas dans le titre.');
   }
+  const metadata = {
+    ...(proof.metadata || {}),
+    ...(proof.mentions?.length ? { mentions: proof.mentions } : {}),
+    ...(proof.title?.trim() ? {} : { auto_title: true }),
+  };
   if (DEMO) {
     await wait(500);
     const created = {
@@ -461,8 +467,9 @@ export async function createProof(userId, proof) {
       media_urls: proof.media_url ? [proof.media_url] : [],
       created_at: new Date().toISOString(),
       ...proof,
+      title: proof.title?.trim() || titleFromText(proof.description),
       tags: extractHashtags(proof.description || ''),
-      metadata: { ...(proof.metadata || {}), ...(proof.mentions?.length ? { mentions: proof.mentions } : {}) },
+      metadata,
     };
     demoContent.unshift({
       ...created,
@@ -479,12 +486,12 @@ export async function createProof(userId, proof) {
     day_number: proof.day_number ?? null,
     type: proof.media_type === 'video' ? 'video' : proof.media_url ? 'image' : 'text',
     state: proof.state || 'success',
-    title: proof.title.trim(),
+    title: proof.title?.trim() || titleFromText(proof.description) || 'Preuve du jour',
     description: proof.description?.trim() || '',
     tags: extractHashtags(proof.description || ''),
     media_url: proof.media_url || null,
     media_urls: proof.media_url ? [proof.media_url] : [],
-    metadata: { ...(proof.metadata || {}), ...(proof.mentions?.length ? { mentions: proof.mentions } : {}) },
+    metadata,
   };
   const created = unwrap(await supabase.from('content').insert(payload).select('id, created_at').single());
   await notifyMentionedContent(created.id, proof.mentions);

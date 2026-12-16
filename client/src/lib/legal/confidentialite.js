@@ -42,8 +42,8 @@ export default {
             head: ['Catégorie', 'Ce que cela contient'],
             rows: [
               ['Compte', 'Adresse e-mail, nom, mode de connexion (mot de passe ou Google), dates d’acceptation des CGU et de cette politique. Votre mot de passe est stocké sous une forme que personne ne peut lire.'],
-              ['Profil', 'Photo, bannière, titre, présentation, réseaux sociaux, réglages d’apparence et de confidentialité. Pays, province et ville si vous les ajoutez.'],
-              ['Publications', 'Textes, images, vidéos, projets, étapes, hashtags et mentions. Informations C2PA lues dans vos fichiers, par exemple l’usage d’une intelligence artificielle.'],
+              ['Profil', 'Photo, bannière, titre, présentation, réseaux sociaux, réglages d’apparence et de confidentialité, domaine choisi à l’arrivée. Pays, province et ville si vous les ajoutez.'],
+              ['Publications', 'Textes, réponses, images, vidéos, projets, étapes, hashtags et mentions. Informations C2PA lues dans vos fichiers, par exemple l’usage d’une intelligence artificielle.'],
               ['Activité', 'Membres et pages que vous suivez, encouragements, publications vues ou masquées, notifications, score d’élan.'],
               ['Messages', 'Textes, pièces jointes, dates d’envoi et de lecture, blocages et signalements.'],
               ['Lives', 'Titre, réglages, présence dans un live et messages du chat. XERA1 n’enregistre pas la vidéo.'],
@@ -88,7 +88,7 @@ export default {
       id: 'visible',
       title: 'Ce que les autres voient',
       blocks: [
-        'Votre profil, vos publications, vos projets, vos badges et vos chiffres publics sont visibles par tout le monde, même sans compte. Les moteurs de recherche peuvent aussi les afficher.',
+        'Votre profil, vos publications, vos réponses, vos projets, vos badges et vos chiffres publics sont visibles par tout le monde, même sans compte. Les moteurs de recherche peuvent aussi les afficher.',
         'L’onglet Confidentialité de [Modifier mon profil](/reglages/profil) vous permet de choisir :',
         [
           'qui voit le contenu de votre page de profil ;',
@@ -113,7 +113,7 @@ export default {
       id: 'classement',
       title: 'Classement et recherche de talents',
       blocks: [
-        'Des calculs automatiques décident de l’ordre du fil. Ils utilisent ce que vous suivez, ouvrez, encouragez ou masquez, le temps que vous passez sur une publication, les réactions des autres membres, dont ceux qui aiment les mêmes contenus que vous, la qualité et la date des publications, la régularité de leur auteur et les avantages décrits dans les [CGU](/cgu#visibilite). Une partie de ces préférences reste sur votre appareil.',
+        'Des calculs automatiques décident de l’ordre du fil. Ils utilisent ce que vous suivez, ouvrez, encouragez ou masquez, le temps que vous passez sur une publication, les réactions des autres membres, dont ceux qui aiment les mêmes contenus que vous, la qualité et la date des publications, la régularité de leur auteur, son arrivée récente sur XERA1 et les avantages décrits dans les [CGU](/cgu#visibilite). Une partie de ces préférences reste sur votre appareil.',
         'Les abonnés Elite peuvent chercher des profils avec Talent Explorer. Les résultats sont classés selon un « score d’élan », calculé à partir de votre régularité et de vos preuves. Une page professionnelle peut aussi comparer les profils publics avec ses besoins de recrutement.',
         'Aucun de ces calculs ne prend de décision à votre place ni à la place d’un recruteur. Pour ne plus apparaître dans ces recherches, désactivez « Apparaître dans les recherches et suggestions » dans [Modifier mon profil](/reglages/profil).',
       ],
@@ -182,6 +182,8 @@ export default {
           'votre thème et votre langue ;',
           'les publications que vous avez enregistrées ou masquées, et les annonces déjà fermées ;',
           'vos préférences pour le fil ;',
+          'le brouillon de votre prochaine publication, effacé après l’envoi ;',
+          'les conseils et invitations déjà affichés ;',
           'le challenge en cours et les actions qui attendent d’être envoyées.',
         ],
         'Vous pouvez tout effacer en supprimant les données du site dans votre navigateur. Vous devrez alors vous reconnecter.',

@@ -1,0 +1,96 @@
+/* Parcours des débuts, réponses, accueil et invitation à partager son profil. */
+
+/* ---------- Mes 3 premières preuves ---------- */
+.starter-card { padding: 16px; display: grid; gap: 10px; background: radial-gradient(120% 140% at 100% 0%, var(--violet-glow), transparent 60%), var(--card-bg); }
+.starter-card h2, .starter-intro h2 { font-size: 20px; line-height: 1.25; }
+.starter-card p, .starter-intro p { color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.starter-intro { display: grid; gap: 8px; }
+.starter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.starter-head strong { font-family: var(--font-heading); font-size: 14px; }
+.starter-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.starter-bar span { height: 6px; border-radius: var(--r-pill); background: var(--surface-3); }
+.starter-bar .is-done { background: var(--success); }
+.starter-bar .is-next { background: var(--violet); opacity: 0.55; }
+.starter-strip { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--card-bg); }
+.starter-strip:hover { border-color: var(--violet); }
+.starter-strip .grow { display: grid; gap: 2px; min-width: 0; }
+.starter-strip .grow strong { font-size: 14.5px; }
+.starter-strip .grow span { font-size: 13px; color: var(--text-2); }
+.starter-strip-icon { width: 38px; height: 38px; flex: 0 0 auto; display: grid; place-items: center; border-radius: var(--r-md); background: var(--violet-soft); color: var(--violet); }
+.starter-story { display: grid; gap: 14px; }
+.starter-story h1 { font-size: 26px; line-height: 1.2; }
+.starter-story-image { width: min(100%, 320px); aspect-ratio: 9 / 16; margin: 4px auto; border-radius: 18px; border: 1px solid var(--border-strong); }
+.tier-chip--launched { color: var(--violet); background: var(--violet-soft); }
+
+/* ---------- Publier ---------- */
+.idea-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.idea-row::-webkit-scrollbar { display: none; }
+.idea-chip { flex: 0 0 auto; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font-size: 13px; white-space: nowrap; }
+.idea-chip:hover { border-color: var(--violet); color: var(--text); }
+.draft-note { align-items: center; }
+.draft-note button { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: var(--text); min-height: 32px; }
+.proof-extras { display: flex; flex-wrap: wrap; gap: 8px; }
+.proof-extras > * { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--border-strong); color: var(--text-2); font-size: 13.5px; font-weight: 600; }
+.proof-extras > *:hover { color: var(--text); border-color: var(--violet); }
+
+/* ---------- Avis demandé et réponses ---------- */
+.post-question { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 2px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--violet-soft); font-size: 14.5px; font-weight: 600; line-height: 1.4; }
+.post-question .icon { color: var(--violet); margin-top: 1px; }
+.post-question span:not(.icon) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.post-question small { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.post-counts > a:hover { color: var(--text); text-decoration: underline; }
+.post-result { margin-top: 14px; padding: 16px; display: grid; gap: 12px; }
+.post-result-numbers { display: flex; gap: 26px; flex-wrap: wrap; }
+.post-result-numbers span { display: grid; gap: 2px; font-size: 13px; color: var(--text-2); }
+.post-result-numbers strong { font-family: var(--font-heading); font-size: 26px; line-height: 1; color: var(--text); }
+.post-result .btn { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; }
+.replies { margin-top: 14px; padding: 16px; display: grid; gap: 14px; scroll-margin-top: calc(var(--topbar-h) + var(--safe-top)); }
+.replies h2 { font-size: 17px; }
+.replies p.muted { font-size: 14px; line-height: 1.45; }
+.reply-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.reply { display: flex; gap: 10px; align-items: flex-start; }
+.reply-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.reply-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13.5px; font-weight: 600; }
+.reply-head .muted { font-weight: 400; font-size: 12.5px; }
+.reply-author-tag { padding: 1px 8px; border-radius: var(--r-pill); background: var(--violet-soft); color: var(--violet); font-size: 11px; }
+.reply-body p { font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply > .icon-btn { color: var(--text-3); margin-top: -8px; }
+.reply-form { display: grid; gap: 10px; }
+.reply-form-line { display: flex; gap: 10px; align-items: flex-end; }
+.reply-form-line .avatar { margin-bottom: 5px; }
+.reply-form .textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 180px; padding-block: 11px; resize: none; field-sizing: content; }
+.reply-send { color: var(--violet); }
+.reply-send:disabled { color: var(--text-3); opacity: 0.6; }
+
+/* ---------- Nouveaux bâtisseurs ---------- */
+.encourage-intro { margin-bottom: 14px; line-height: 1.5; }
+.encourage-item { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--border); min-width: 0; }
+.encourage-item > * { min-width: 0; }
+.encourage-rank { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--violet); }
+.encourage-rank em { margin-left: 4px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--gold-soft); color: var(--gold); font-style: normal; font-size: 11.5px; }
+:root[data-theme="light"] .encourage-rank em { color: #8a5a00; }
+.encourage-done { display: flex; align-items: center; gap: 8px; color: var(--success); font-size: 14px; }
+
+/* ---------- Accueil des nouveaux ---------- */
+.welcome { display: grid; gap: 14px; align-content: start; }
+.welcome h1 { font-size: 28px; line-height: 1.15; }
+.welcome-domains { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.welcome-domains button { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 14px; text-align: left; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); font-size: 14px; font-weight: 600; }
+.welcome-domains button > span { font-size: 20px; }
+.welcome-domains button.is-active { border-color: var(--violet); background: var(--violet-soft); }
+.welcome-member { display: grid; gap: 2px; min-width: 0; text-align: left; }
+.welcome-member small { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome [aria-pressed="true"] > .icon { color: var(--violet); }
+
+/* ---------- Partager son profil ---------- */
+.share-nudge { position: fixed; z-index: 30; left: 50%; bottom: calc(var(--bottombar-h) + var(--safe-bottom) + 14px); width: min(420px, calc(100vw - 24px)); transform: translateX(-50%); display: flex; align-items: flex-start; gap: 12px; padding: 14px 8px 14px 14px; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-3); animation: share-nudge-in var(--dur-3) var(--ease-out); }
+.share-nudge-icon { width: 38px; height: 38px; flex: 0 0 auto; display: grid; place-items: center; border-radius: var(--r-md); background: var(--violet-soft); color: var(--violet); }
+.share-nudge .grow { min-width: 0; }
+.share-nudge strong { font-size: 14.5px; line-height: 1.35; display: block; }
+.share-nudge p { margin: 4px 0 10px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+@media (min-width: 900px) {
+  .share-nudge { left: auto; right: 24px; bottom: 24px; transform: none; animation-name: share-nudge-in-wide; }
+}
+@keyframes share-nudge-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+@keyframes share-nudge-in-wide { from { opacity: 0; transform: translateY(16px); } }
+@media (prefers-reduced-motion: reduce) { .share-nudge { animation: none; } }

@@ -59,6 +59,10 @@ export const demoContent = [
   { id: 'c5', user_id: 'u5', state: 'success', type: 'image', day_number: 8, title: 'Premier kit installé', description: "Panneau 100 W et batterie lithium chez une couturière : elle travaille maintenant jusqu'à 21 h.", media_url: img('proof-solar'), created_at: ago(30), views: 980, encouragements: 77 },
 ].map((c) => ({ ...c, users: byId[c.user_id], arcs: c.arc_id ? arcById[c.arc_id] : null }));
 
+export const demoReplies = [
+  { id: 'r1', content_id: 'c1', user_id: 'u3', body: 'Bravo ! Tu gères comment les conflits quand deux vendeurs saisissent la même vente ?', created_at: ago(1) },
+];
+
 export const demoMe = { ...byId.u1, email: 'amani@example.com' };
 
 export const demoNotifications = [

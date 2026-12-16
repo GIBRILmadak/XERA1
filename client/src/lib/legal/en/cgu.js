@@ -60,7 +60,8 @@ export default {
         'XERA1 is a Proof of Building platform: you document what you build, step by step. You can:',
         [
           'create projects, called ARCs, and post proofs in them as text, images or videos;',
-          'follow other members, encourage them and write to them;',
+          'follow other members, encourage them, reply to their posts and write to them;',
+          'remove replies received under your posts;',
           'stream live;',
           'create a Pro Page for an organisation;',
           'connect tools such as GitHub or Notion;',
@@ -185,7 +186,7 @@ export default {
       id: 'visibilite',
       title: 'Visibility and advertising',
       blocks: [
-        'The feed is not chronological. The order mostly depends on what you follow and like, on the reactions of other members, and on the quality of the proof, its date and how regularly its author posts.',
+        'The feed is not chronological. The order mostly depends on what you follow and like, on the reactions of other members, and on the quality of the proof, its date and how regularly its author posts. A new member’s first three proofs are pushed up for 14 days, to help them find their audience.',
         'Some plans and programmes also multiply the visibility score of a post:',
         {
           table: {

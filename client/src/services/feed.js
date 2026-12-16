@@ -8,6 +8,7 @@ import { fetchFeed } from './data';
 import { FEED_ALGO_V2_ENABLED } from './feedEvents';
 import { FEED_RANKING_CONFIG, getFeedInterestSeeds, getViewerRole, mergeFeedCandidates } from './feedAlgo';
 import { restoreSnapshotOrder } from './feedOrder';
+import { fetchNewcomerRows } from './community';
 
 // ---------------------------------------------------------------- Pagination
 
@@ -73,6 +74,12 @@ async function fetchSimilarTasteContent() {
   return ids.length ? restoreSnapshotOrder(ids, await fetchFeed({ ids, limit: ids.length })) : [];
 }
 
+/** Trois premières preuves des nouveaux membres : elles méritent d'être vues. */
+async function fetchNewcomerContent() {
+  const ids = (await fetchNewcomerRows()).map((row) => row.content_id);
+  return ids.length ? restoreSnapshotOrder(ids, await fetchFeed({ ids, limit: ids.length })) : [];
+}
+
 const AUDIENCE_TIMEOUT_MS = 1500;
 
 /** Réactions de l'audience par preuve. Facultatif : le fil n'attend pas un serveur lent. */
@@ -99,6 +106,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
     profile: null,
     seenAtById: new Map(),
     audienceById: new Map(),
+    newcomerIds: new Set(),
     recentCursor: null,
   };
   const serverSignals = Boolean(FEED_ALGO_V2_ENABLED && userId);
@@ -110,7 +118,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
       ? ['cherche_investissement', 'cherche_collab']
       : [];
 
-  const [recentResult, trendResult, followResult, intentArcResult, pageFollowResult, profileResult, seenResult, similarResult] = await Promise.allSettled([
+  const [recentResult, trendResult, followResult, intentArcResult, pageFollowResult, profileResult, seenResult, similarResult, newcomerResult] = await Promise.allSettled([
     fetchFeedPage({ limit: RECENT_CANDIDATES }),
     fetchFeed({ order: 'top', since: weekAgo, limit: 35 }),
     userId ? supabase.from('followers').select('following_id').eq('follower_id', userId).order('created_at', { ascending: false }).limit(200).then(({ data, error }) => {
@@ -128,6 +136,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
     serverSignals ? fetchFeedV2Profile() : Promise.resolve(null),
     serverSignals ? fetchSeenHistory(userId) : Promise.resolve(new Map()),
     serverSignals ? fetchSimilarTasteContent() : Promise.resolve([]),
+    userId ? fetchNewcomerContent() : Promise.resolve([]),
   ]);
 
   if (recentResult.status === 'rejected') throw recentResult.reason;
@@ -147,6 +156,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
   const optionalResults = [
     trendResult,
     similarResult,
+    newcomerResult,
     ...followedContentResults,
     ...professionalContentResults,
     ...pageContentResults,
@@ -168,6 +178,7 @@ export async function fetchForYouCandidates({ userId, user } = {}) {
     profile,
     seenAtById: seenResult.status === 'fulfilled' ? seenResult.value : new Map(),
     audienceById: await fetchAudienceStats(items),
+    newcomerIds: new Set(newcomerResult.status === 'fulfilled' ? newcomerResult.value.map((content) => content.id) : []),
     recentCursor: lastKept?.created_at || null,
   };
 }

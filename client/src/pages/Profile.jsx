@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import ContentCard from '../components/ContentCard';
+import ProfileShareNudge from '../components/ProfileShareNudge';
 import ArcCard from '../components/ArcCard';
 import AvatarGallery from '../components/AvatarGallery';
 import GiphyPicker from '../components/GiphyPicker';
@@ -523,6 +524,7 @@ export default function Profile() {
           )}
         </div>
       </main>
+      {isMe && <ProfileShareNudge userId={id} />}
       {isMe && (
         <EditProfileSheet
           open={editing}

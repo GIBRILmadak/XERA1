@@ -20,6 +20,7 @@ const TYPE = {
   announcement_reply: { icon: 'chat_bubble', tone: 'violet' },
   message: { icon: 'mail', tone: 'violet' },
   milestone: { icon: 'task_alt', tone: 'success' },
+  post_result: { icon: 'insights', tone: 'success' },
   fata: { icon: 'emoji_events', tone: 'gold' },
   stream: { icon: 'sensors', tone: 'live' },
   live: { icon: 'sensors', tone: 'live' },

@@ -16,6 +16,9 @@ export const FEED_RANKING_CONFIG = Object.freeze({
   seenPenalty: 1.5,
   ownPostPenalty: 1.5,
   explorationRate: 0.15,
+  // Trois premières preuves d'un nouveau membre : remontées, et testées quatre fois plus souvent.
+  newcomerBonus: 5,
+  newcomerDiscoveryWeight: 4,
   maxPostsPerAuthorWindow: 2,
   authorWindowSize: 10,
   // Plans Pro, Pages vérifiées et badge Fata : au plus 5 publications sur 10 (CGU, « Visibilité »).
@@ -517,7 +520,7 @@ function regularityScore(content) {
   return clamp((content.arc_id ? 0.35 : 0) + (day > 0 ? Math.min(0.4, Math.log1p(day) / Math.log1p(90) * 0.4) : 0) + momentum * 0.25);
 }
 
-function scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, audienceById, followedIds, followedPageIds, role, now, user, badgeSets }) {
+function scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, audienceById, followedIds, followedPageIds, role, now, user, badgeSets, newcomerIds }) {
   const createdAt = Date.parse(content.created_at || '');
   const ageHours = Number.isFinite(createdAt) ? Math.max(0, (now - createdAt) / 3600000) : Infinity;
   const freshness = Number.isFinite(ageHours) ? 0.5 ** (ageHours / FEED_RANKING_CONFIG.freshnessHalfLifeHours) : 0;
@@ -545,12 +548,14 @@ function scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, au
   const quickSkipPenalty = localSignal.net < 0 ? Math.min(4, Math.max(0, -localSignal.quickSkipNet) * 2) : 0;
   const penalties = Math.min(FEED_RANKING_CONFIG.maxPenalty, seenPenalty + ownPenalty + negativeSignalPenalty + quickSkipPenalty);
   const weights = FEED_RANKING_CONFIG.weights;
+  const newcomer = !isOwn && Boolean(newcomerIds?.has?.(content.id));
   const contributions = {
     affinity: affinity * weights.affinity,
     engagement: engagement * weights.engagement,
     proofQuality: quality * weights.proofQuality,
     freshness: freshness * weights.freshness,
     regularity: regularity * weights.regularity,
+    newcomer: newcomer ? FEED_RANKING_CONFIG.newcomerBonus : 0,
     penalties: -penalties,
   };
   const baseScore = Object.values(contributions).reduce((sum, contribution) => sum + contribution, 0);
@@ -572,6 +577,7 @@ function scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, au
     regularity,
     penalties,
     alreadySeen,
+    newcomer,
     contributions,
     factors: { seenPenalty, ownPenalty, negativeSignalPenalty, quickSkipPenalty },
     signals: {
@@ -593,16 +599,17 @@ function scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, au
 /**
  * Explainable, deterministic ranking for a bounded candidate array.
  * `audienceById` : réactions agrégées de l'audience ; `seenAtById` : preuves déjà
- * vues sur un autre appareil. Les deux sont facultatifs.
+ * vues sur un autre appareil ; `newcomerIds` : premières preuves des nouveaux
+ * membres. Les trois sont facultatifs.
  */
-export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), serverProfile, audienceById, seenAtById, badgeSets, now = Date.now() } = {}) {
+export function rankFeedDetailed(items, { user, followedIds = new Set(), followedPageIds = new Set(), serverProfile, audienceById, seenAtById, badgeSets, newcomerIds, now = Date.now() } = {}) {
   if (!Array.isArray(items) || items.length === 0) return { items: [], details: [] };
   const prefs = mergeFeedPreferenceProfile(loadPrefs(user?.id), serverProfile);
   const role = viewerRole(user);
   const tastes = prepareTastes(prefs);
   const contentSignals = indexContentSignals(prefs, now);
   const scored = items.filter((content) => content && content.id && content.is_deleted !== true).map((content) => {
-    const detail = scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, audienceById, followedIds, followedPageIds, role, now, user, badgeSets });
+    const detail = scoreBreakdown(content, { prefs, tastes, contentSignals, seenAtById, audienceById, followedIds, followedPageIds, role, now, user, badgeSets, newcomerIds });
     return { content, detail };
   });
   scored.sort((a, b) => b.detail.finalScore - a.detail.finalScore
@@ -662,7 +669,7 @@ export function distributeFeed(items, details = [], { sessionId = 'cold-start', 
   const tiers = [[], [], []];
   items.filter((content) => content?.id).forEach((content, index) => {
     const detail = detailById.get(content.id) || { contentId: content.id, finalScore: items.length - index };
-    tiers[feedTier(detail)].push({ content, author: feedAuthorKey(content), score: finiteNumber(detail.finalScore, 0), boosted: isStronglyBoosted(detail) });
+    tiers[feedTier(detail)].push({ content, author: feedAuthorKey(content), newcomer: detail.newcomer === true, score: finiteNumber(detail.finalScore, 0), boosted: isStronglyBoosted(detail) });
   });
 
   // Tirage pondéré et reproductible pour une même session.
@@ -670,7 +677,8 @@ export function distributeFeed(items, details = [], { sessionId = 'cold-start', 
   const explorationPool = unseen.slice(Math.floor(unseen.length * 0.25))
     .map((entry) => {
       const draw = (stableHash(`${sessionId}:${entry.content.id}`) + 1) / 4294967297;
-      return { entry, order: -Math.log(draw) / noveltyWeight(entry.content, now) };
+      const weight = noveltyWeight(entry.content, now) * (entry.newcomer ? FEED_RANKING_CONFIG.newcomerDiscoveryWeight : 1);
+      return { entry, order: -Math.log(draw) / weight };
     })
     .sort((a, b) => a.order - b.order || String(a.entry.content.id).localeCompare(String(b.entry.content.id)))
     .slice(0, Math.floor(unseen.length * rate))

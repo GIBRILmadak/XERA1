@@ -326,8 +326,11 @@ export default function ArcDetail() {
   const { toast } = useUi();
 
   const load = useCallback(async () => {
+    let a;
     try {
-      const [a, p, v] = await Promise.all([fetchArc(id), fetchArcContent(id), fetchArcValidations(id)]);
+      let p;
+      let v;
+      [a, p, v] = await Promise.all([fetchArc(id), fetchArcContent(id), fetchArcValidations(id)]);
       setArc(a);
       setProofs(p);
       setValidations(v);

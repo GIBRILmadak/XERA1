@@ -24,6 +24,7 @@ const TITLES = {
   live_chat: ['Message du live', 'Live chat'],
   collaboration: ['Collaboration', 'Collaboration'],
   arc_follow: ['Projet suivi', 'Project followed'],
+  post_result: ['Votre preuve a été vue', 'Your proof was seen'],
   new_arc: ['Nouveau projet', 'New project'],
   new_update: ['Nouvelle preuve', 'New proof'],
   milestone: ['Jalon validé', 'Milestone confirmed'],
@@ -60,6 +61,8 @@ const ANONYMOUS = {
 };
 const person = (name) => ANONYMOUS[String(name).trim().toLowerCase().replace('’', "'")] || name;
 
+const plural = (count, one, many = `${one}s`) => `${count} ${Number(count) === 1 ? one : many}`;
+
 function englishDate(value) {
   const [day, month, year] = value.split('/').map(Number);
   return new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -79,6 +82,9 @@ const RULES = [
   rule(`${NAME} vous a envoyée? (?<amount>\\S+(?: USD)?) de soutien\\.?(?: Message\\s?: "(?<text>.*)")?`, (g) => `${person(g.who)} sent you ${g.amount} of support.${g.text ? ` Message: “${g.text}”` : ''}`),
   rule(`${NAME} a validé le jalon « (?<title>.*) »\\.?`, (g) => `${person(g.who)} confirmed the milestone “${g.title}”`),
   rule(`${NAME} (?:est en (?:live|direct)|a (?:lancé|démarré|commencé) un (?:live|direct|stream))(?: maintenant)?(?:\\s*[:!.-]*\\s*(?:« (?<title>.*) »|"(?<title2>.*)"))?\\s*[!.]?`, (g) => `${person(g.who)} is live now${g.title || g.title2 ? `: “${g.title || g.title2}”` : ''}`),
+  rule(`${NAME} a répondu à votre (?:preuve|publication) « (?<title>.*) »\\.?`, (g) => (g.title.trim() ? `${person(g.who)} replied to your proof “${g.title}”` : `${person(g.who)} replied to your proof`)),
+  rule(`${NAME} vous a répondu sous « (?<title>.*) »\\.?`, (g) => (g.title.trim() ? `${person(g.who)} replied to you under “${g.title}”` : `${person(g.who)} replied to you`)),
+  rule('Votre preuve « (?<title>.*) » : (?<views>\\d+) vues?, (?<fires>\\d+) encouragements?, (?<replies>\\d+) réponses?\\.?', (g) => `Your proof${g.title.trim() ? ` “${g.title}”` : ''}: ${plural(g.views, 'view')}, ${plural(g.fires, 'encouragement')}, ${plural(g.replies, 'reply', 'replies')}.`),
   rule('Fata a enregistré votre ARC pour le challenge\\.?', () => 'Fata registered your ARC for the challenge'),
   rule(`Paiement confirmé : votre plan (?<plan>\\S+) (?<cycle>mensuel|annuel) et votre badge sont actifs jusqu['’]au ${DATE}\\.?`, (g) => `Payment confirmed: your ${g.cycle === 'annuel' ? 'yearly' : 'monthly'} ${g.plan} plan and your badge are active until ${englishDate(g.date)}.`),
   rule(`Votre abonnement (?<plan>\\S+) et votre badge expirent dans (?<days>\\d+) jours? \\(${DATE}\\)\\..*`, (g) => `Your ${g.plan} subscription and your badge end in ${g.days} day${Number(g.days) > 1 ? 's' : ''} (${englishDate(g.date)}). Renew it to keep your benefits.`),
@@ -202,6 +208,18 @@ export function buildMessagePush(message, { lang = 'fr', senderName = '', showPr
 }
 
 const REMINDERS = {
+  starter_1: {
+    fr: () => ['Votre première preuve', 'Sur quoi travaillez-vous ? Une photo et une phrase suffisent.'],
+    en: () => ['Your first proof', 'What are you working on? One photo and one sentence are enough.'],
+  },
+  starter_2: {
+    fr: () => ['Deuxième preuve : 1 sur 3 déjà faite', 'Qu’est-ce qui a avancé ou bloqué depuis la dernière fois ?'],
+    en: () => ['Second proof: 1 of 3 already done', 'What moved forward or got stuck since last time?'],
+  },
+  starter_3: {
+    fr: () => ['Plus qu’une preuve', 'Montrez l’avant et l’après : c’est la dernière étape avant votre badge « Bâtisseur lancé ».'],
+    en: () => ['Only one proof left', 'Show the before and after: it’s the last step before your “Builder launched” badge.'],
+  },
   daily_post: {
     fr: ({ project }) => ['Un petit rappel', `« ${project} » est toujours en cours. Une photo et deux lignes suffisent pour garder le fil.`],
     en: ({ project }) => ['A quick reminder', `“${project}” is still in progress. One photo and two lines are enough to keep going.`],

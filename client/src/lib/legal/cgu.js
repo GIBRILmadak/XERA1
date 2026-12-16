@@ -73,7 +73,8 @@ export default {
         'XERA1 est une plateforme de Proof of Building : vous y documentez ce que vous construisez, étape par étape. Vous pouvez :',
         [
           'créer des projets, appelés ARC, et y publier des preuves en texte, en image ou en vidéo ;',
-          'suivre d’autres membres, les encourager et leur écrire ;',
+          'suivre d’autres membres, les encourager, répondre à leurs publications et leur écrire ;',
+          'retirer les réponses reçues sous vos publications ;',
           'diffuser des lives ;',
           'créer une page professionnelle pour une organisation ;',
           'relier des outils comme GitHub ou Notion ;',
@@ -198,7 +199,7 @@ export default {
       id: 'visibilite',
       title: 'Visibilité et publicité',
       blocks: [
-        'Le fil n’est pas chronologique. L’ordre dépend surtout de ce que vous suivez et aimez, des réactions des autres membres, de la qualité de la preuve, de sa date et de la régularité de l’auteur.',
+        'Le fil n’est pas chronologique. L’ordre dépend surtout de ce que vous suivez et aimez, des réactions des autres membres, de la qualité de la preuve, de sa date et de la régularité de l’auteur. Les trois premières preuves d’un nouveau membre sont remontées pendant 14 jours, pour qu’il trouve son public.',
         'Certains plans et programmes multiplient aussi le score de visibilité d’une publication :',
         {
           table: {

@@ -33,6 +33,9 @@ test('chaque message connu est traduit en anglais', () => {
     ['follow', 'Quelqu’un a commencé à vous suivre', 'Someone started following you'],
     ['encouragement', 'Jonas a encouragé votre preuve « Synchro »', 'Jonas encouraged your proof “Synchro”'],
     ['encouragement', 'Jonas a encouragé votre preuve «  »', 'Jonas encouraged your proof'],
+    ['comment', 'Jonas a répondu à votre preuve « Synchro »', 'Jonas replied to your proof “Synchro”'],
+    ['comment', 'Jonas vous a répondu sous « Synchro »', 'Jonas replied to you under “Synchro”'],
+    ['post_result', 'Votre preuve « Four » : 34 vues, 1 encouragement, 0 réponse.', 'Your proof “Four”: 34 views, 1 encouragement, 0 replies.'],
     ['mention', 'Jonas vous a mentionné dans une publication : « Le « grand » jour ».', 'Jonas mentioned you in a post: “Le « grand » jour”'],
     ['mention', 'Jonas vous a mentionné dans une publication.', 'Jonas mentioned you in a post'],
     ['mention', 'Jonas a mentionné votre Page Pro « Lumbi » dans une publication : « X ».', 'Jonas mentioned your Pro Page “Lumbi” in a post: “X”'],
@@ -101,7 +104,7 @@ test('l’aperçu masqué ne laisse passer ni message, ni mot de soutien, ni mot
 });
 
 test('les rappels existent dans les deux langues', () => {
-  for (const type of ['daily_post', 'inactive_week', 'no_project', 'social_progress']) {
+  for (const type of ['daily_post', 'inactive_week', 'no_project', 'social_progress', 'starter_1', 'starter_2', 'starter_3']) {
     const data = { project: 'Four solaire', author: 'Amani', title: 'Soudure', url: '/creer/preuve' };
     const fr = buildReminderPush(type, data, 'fr');
     const english = buildReminderPush(type, data, 'en');

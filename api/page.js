@@ -70,3 +70,4 @@ function createHandler({ db, shell = readReactShell, timeoutMs = TIMEOUT_MS } = 
 
 module.exports = createHandler();
 module.exports.createHandler = createHandler;
+module.exports.getClient = getClient;

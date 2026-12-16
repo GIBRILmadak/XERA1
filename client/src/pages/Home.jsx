@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
@@ -11,6 +11,8 @@ import { useUi } from '../contexts/UiContext';
 import { fetchEncouraged, fetchFollowing } from '../services/data';
 import { useUnread } from '../hooks/useUnread';
 import Landing from './Landing';
+import StarterPath from '../components/StarterPath';
+import { needsWelcome } from '../lib/starterPath';
 import LiveRail from '../components/LiveRail';
 import Announcements from '../components/Announcements';
 import { distributeFeed, rankFeedDetailed } from '../services/feedAlgo';
@@ -221,6 +223,7 @@ function snapshotHasMore(snapshot) {
 export default function Home() {
   const { user: me, loading } = useAuth();
   if (loading) return <main className="main app-loading"><BrandLoader label="Connexion à XERA1…" /></main>;
+  if (me && needsWelcome(me)) return <Navigate to="/bienvenue" replace />;
   if (Capacitor.isNativePlatform()) return me ? <NativeHome user={me} feed={<Feed key={me.id} embedded />} /> : <NativeWelcome />;
   if (!me) return <Landing />;
   return <Feed key={me.id} />;
@@ -439,6 +442,7 @@ function Feed({ embedded = false }) {
               serverProfile: pool.profile,
               seenAtById: pool.seenAtById,
               audienceById: pool.audienceById,
+              newcomerIds: pool.newcomerIds,
               badgeSets,
             });
             const distributed = distributeFeed(ranked.items, ranked.details, { sessionId });
@@ -627,6 +631,7 @@ function Feed({ embedded = false }) {
       <FeedRoot className={`feed${embedded ? ' feed--embedded' : ' main'}`}>
         <div ref={topRef} className="feed-head">
           {!embedded && <Composer user={user} />}
+          <StarterPath user={user} />
 
           <Link to="/fata" className="fata-strip">
             <img src="/icons/fata.webp" alt="" />

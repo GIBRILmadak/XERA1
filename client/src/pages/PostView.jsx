@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { TopBar } from '../components/Shell';
 import ContentCard from '../components/ContentCard';
+import PostResult from '../components/PostResult';
+import Replies from '../components/Replies';
 import { CardSkeleton, EmptyState } from '../components/ui';
 import { fetchContent } from '../services/data';
 import { recordInteraction } from '../services/feedAlgo';
@@ -11,8 +13,13 @@ import { useAuth } from '../contexts/AuthContext';
 /** Une publication seule (liens partagés /share/:id). */
 export default function PostView() {
   const { id } = useParams();
+  const { hash } = useLocation();
   const { user } = useAuth();
   const [post, setPost] = useState(undefined);
+  const toReplies = hash === '#repondre';
+  useEffect(() => {
+    if (post?.id && toReplies) document.getElementById('repondre')?.scrollIntoView({ block: 'center' });
+  }, [post?.id, toReplies]);
   useEffect(() => {
     fetchContent(id).then((p) => setPost(p || null)).catch(() => setPost(null));
   }, [id]);
@@ -40,6 +47,8 @@ export default function PostView() {
         ) : (
           <>
             <ContentCard content={post} />
+            {user?.id === post.user_id && post.author_type !== 'PAGE_PRO' && <PostResult content={post} />}
+            <Replies key={post.id} content={post} autoFocus={toReplies} />
             {post.arcs?.id && (
               <Link to={`/arc/${post.arcs.id}`} className="btn btn--block" style={{ marginTop: 14 }}>
                 Voir tout le parcours du projet
