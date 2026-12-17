@@ -6,7 +6,7 @@ import Icon from './Icon';
 import { getLiveStreams } from '../services/live';
 
 /** Bandeau des lives en cours (accueil, explorer). Rien n'est affiché sans live. */
-export default function LiveRail({ title = 'En direct' }) {
+export default function LiveRail({ title = 'En direct', exclude }) {
   const [lives, setLives] = useState([]);
   useEffect(() => {
     let alive = true;
@@ -18,7 +18,8 @@ export default function LiveRail({ title = 'En direct' }) {
       clearInterval(t);
     };
   }, []);
-  if (!lives.length) return null;
+  const shown = exclude ? lives.filter((l) => l.id !== exclude) : lives;
+  if (!shown.length) return null;
   return (
     <section className="live-rail-wrap">
       <div className="section-title" style={{ marginTop: 6 }}>
@@ -27,7 +28,7 @@ export default function LiveRail({ title = 'En direct' }) {
         </h2>
       </div>
       <div className="live-stories">
-        {lives.map((l) => (
+        {shown.map((l) => (
           <Link key={l.id} to={`/live/${l.id}`} className="live-story" title={l.title}>
             <span className="live-story-ring">
               <Avatar user={l.users || {}} size={64} />

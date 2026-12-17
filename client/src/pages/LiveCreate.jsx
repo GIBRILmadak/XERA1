@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
+import { Mic, MicOff, SwitchCamera } from 'lucide-react';
 import { TopBar } from '../components/Shell';
 import Icon from '../components/Icon';
 import Art from '../components/Illustrations';
@@ -44,6 +45,8 @@ export default function LiveCreate() {
   const [cameras, setCameras] = useState([]);
   const [cameraId, setCameraId] = useState('');
   const [micOn, setMicOn] = useState(true);
+  const [facing, setFacing] = useState('user');
+  const [upright, setUpright] = useState(false);
   const [ready, setReady] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
@@ -68,6 +71,19 @@ export default function LiveCreate() {
     });
     observer.observe(stage.current);
     return () => observer.disconnect();
+  }, []);
+
+  // L'aperçu prend la forme de l'image envoyée : debout au téléphone, large sur ordinateur.
+  useEffect(() => {
+    const el = video.current;
+    if (!el) return undefined;
+    const onSize = () => el.videoWidth && setUpright(el.videoHeight > el.videoWidth);
+    el.addEventListener('loadedmetadata', onSize);
+    el.addEventListener('resize', onSize);
+    return () => {
+      el.removeEventListener('loadedmetadata', onSize);
+      el.removeEventListener('resize', onSize);
+    };
   }, []);
 
   function containFrame(width, height, mediaWidth, mediaHeight) {
@@ -159,7 +175,7 @@ export default function LiveCreate() {
     m.camera = m.screen = m.composite = m.out = null;
   }
 
-  async function prepare(nextSource = source, deviceId = cameraId, nextQuality = quality) {
+  async function prepare(nextSource = source, deviceId = cameraId, nextQuality = quality, side = facing) {
     const generation = ++prepareGeneration.current;
     const isStale = () => generation !== prepareGeneration.current;
     setError('');
@@ -174,7 +190,7 @@ export default function LiveCreate() {
       const audio = { echoCancellation: true, noiseSuppression: true };
       if (nextSource === 'camera' || nextSource === 'pip') {
         m.camera = await navigator.mediaDevices.getUserMedia({
-          video: deviceId ? { ...videoConstraints(user, 'user', nextQuality), deviceId: { exact: deviceId } } : videoConstraints(user, 'user', nextQuality),
+          video: deviceId ? { ...videoConstraints(user, side, nextQuality), deviceId: { exact: deviceId } } : videoConstraints(user, side, nextQuality),
           audio,
         });
         if (isStale()) {
@@ -264,6 +280,13 @@ export default function LiveCreate() {
     });
   }
 
+  function flip() {
+    const side = facing === 'user' ? 'environment' : 'user';
+    setFacing(side);
+    setCameraId('');
+    prepare(source, '', quality, side);
+  }
+
   async function start(e) {
     e.preventDefault();
     if (!title.trim()) return toast('error', 'Titre requis', 'Donnez un titre à votre live.');
@@ -273,7 +296,7 @@ export default function LiveCreate() {
       const stream = await createSession(user, { title, description, private: isPrivate, hd: quality !== 'standard' });
       notifyFollowers(user, stream).catch(() => {});
       media.current.launched = true;
-      setPreparedStream({ ...media.current });
+      setPreparedStream({ ...media.current, facing });
       navigate(`/live/${stream.id}`, { replace: true, state: { stream } });
     } catch (err) {
       toast('error', 'Live impossible', err.message);
@@ -294,13 +317,13 @@ export default function LiveCreate() {
           <div className="live-create">
             <section>
               <div
-                className="live-stage"
+                className={`live-stage${upright && source === 'camera' ? ' is-upright' : ''}`}
                 ref={stage}
                 onPointerMove={moveCameraGesture}
                 onPointerUp={endCameraGesture}
                 onPointerCancel={endCameraGesture}
               >
-                <video ref={video} autoPlay playsInline muted className={source === 'camera' ? 'is-mirror' : ''} />
+                <video ref={video} autoPlay playsInline muted className={source === 'camera' && facing === 'user' ? 'is-mirror' : ''} />
                 {source === 'pip' && ready && stageDimensions.width > 0 && (
                   <div
                     className="live-camera-placement"
@@ -349,8 +372,16 @@ export default function LiveCreate() {
                   </div>
                 )}
                 <span className="live-preview-tag">Aperçu</span>
+                <div className="live-preview-controls">
+                  <button type="button" className={`lv-ctl${micOn ? '' : ' is-off'}`} onClick={toggleMic} disabled={preparing} aria-pressed={!micOn} aria-label={micOn ? 'Couper le micro' : 'Activer le micro'}>
+                    {micOn ? <Mic size={22} /> : <MicOff size={22} />}
+                  </button>
+                  {source !== 'screen' && cameras.length > 1 && window.matchMedia('(pointer: coarse)').matches && (
+                    <button type="button" className="lv-ctl" onClick={flip} disabled={preparing} aria-label="Changer de caméra"><SwitchCamera size={22} /></button>
+                  )}
+                </div>
               </div>
-              <div className={`live-sources${availableSources.length === 1 ? ' live-sources--single' : ''}`} role="radiogroup" aria-label="Source vidéo">
+              {availableSources.length > 1 && <div className="live-sources" role="radiogroup" aria-label="Source vidéo">
                 {availableSources.map((s) => (
                   <button
                     key={s.id}
@@ -368,7 +399,7 @@ export default function LiveCreate() {
                     {s.label}
                   </button>
                 ))}
-              </div>
+              </div>}
               {source === 'pip' && (
                 <div className="live-pip-controls">
                   <div className="live-pip-controls__heading">
@@ -393,10 +424,9 @@ export default function LiveCreate() {
                   <div className="live-pip-controls__range-labels" aria-hidden="true"><span>Petite</span><span>Grande</span></div>
                 </div>
               )}
-              <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-                <Button size="sm" icon={micOn ? 'mic' : 'mic_off'} onClick={toggleMic} type="button" disabled={preparing}>
-                  {micOn ? 'Micro activé' : 'Micro coupé'}
-                </Button>
+              <details className="live-options">
+                <summary><Icon name="tune" size={18} /> Réglages vidéo <Icon name="expand_more" size={20} /></summary>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
                 {cameras.length > 1 && source !== 'screen' && (
                   <select
                     className="select"
@@ -439,7 +469,8 @@ export default function LiveCreate() {
                 <Badge tone={quality === 'hd' || (quality === 'auto' && hasHD(user)) ? 'gold' : undefined} icon="hd">
                   {quality === 'hd' || (quality === 'auto' && hasHD(user)) ? 'Jusqu’à 720p' : 'Jusqu’à 360p'}
                 </Badge>
-              </div>
+                </div>
+              </details>
             </section>
 
             <form className="card card--pad stack" onSubmit={start}>
@@ -464,10 +495,12 @@ export default function LiveCreate() {
                   Lives HD et privés avec le plan <Link to="/abonnements" style={{ textDecoration: 'underline' }}>Pro</Link>.
                 </p>
               )}
-              <Button variant="primary" size="lg" block icon="sensors" loading={busy} disabled={!ready}>
-                Démarrer le live
-              </Button>
-              <p className="muted" style={{ fontSize: 12.5, textAlign: 'center' }}>Vos abonnés sont prévenus au lancement.</p>
+              <div className="live-launch">
+                <Button variant="primary" size="lg" block icon="sensors" loading={busy} disabled={!ready}>
+                  Démarrer le live
+                </Button>
+                <p className="muted">Vos abonnés sont prévenus au lancement.</p>
+              </div>
             </form>
           </div>
         )}

@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(XeraNotificationSettingsPlugin.class);
+        registerPlugin(XeraLiveScreenPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

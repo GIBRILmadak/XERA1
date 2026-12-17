@@ -2410,16 +2410,11 @@ video.dm-media {
 }
 
 /* ================= Lives ================= */
-.live-layout,
 .live-create {
   display: grid;
   gap: 16px;
 }
 @media (min-width: 1100px) {
-  .live-layout {
-    grid-template-columns: 1fr 340px;
-    align-items: start;
-  }
   .live-create {
     grid-template-columns: 1.4fr 1fr;
     align-items: start;
@@ -2571,19 +2566,6 @@ video.dm-media {
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
 }
-.live-overlay {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  pointer-events: none;
-}
-.live-overlay button {
-  pointer-events: auto;
-}
 .live-badge {
   display: inline-flex;
   align-items: center;
@@ -2657,58 +2639,12 @@ video.dm-media {
   font-size: 13.5px;
   animation: pop var(--dur-3) var(--ease-out);
 }
-.live-controls {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.live-controls button {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 62px;
-  padding: 8px 6px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-2);
-  transition: all var(--dur-2) var(--ease);
-}
-.live-controls button:hover {
-  color: var(--text);
-}
-.live-controls button.is-off {
-  background: var(--failure-soft);
-  color: var(--failure);
-}
-.live-controls button.is-on {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.live-controls button.is-end {
-  background: #ef4444;
-  color: #fff;
-}
-.live-info {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
-}
-.live-title {
-  font-size: 20px;
-  margin: 10px 0 6px;
-}
 .live-sources {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-top: 12px;
 }
-.live-sources--single { grid-template-columns: 1fr; }
 .live-sources button {
   display: grid;
   justify-items: center;
@@ -2725,68 +2661,6 @@ video.dm-media {
   border-color: var(--text-2);
   color: var(--text);
   background: var(--surface-2);
-}
-.live-chat {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  height: min(70dvh, 620px);
-  border-radius: var(--r-lg);
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  overflow: hidden;
-}
-.live-chat--locked { min-height: 180px; height: auto; padding: 24px; align-content: center; justify-items: center; gap: 10px; text-align: center; }
-.live-chat header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
-  font-weight: 650;
-  font-size: 14px;
-}
-.live-chat-log {
-  overflow-y: auto;
-  padding: 10px 12px;
-  display: grid;
-  align-content: start;
-  gap: 10px;
-}
-.live-msg {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  font-size: 13.5px;
-  animation: fade-up var(--dur-2) var(--ease-out);
-}
-.live-msg p {
-  color: var(--text-2);
-  word-break: break-word;
-}
-.live-msg strong {
-  color: var(--text);
-  font-weight: 650;
-}
-.live-msg strong.is-host {
-  color: #f87171;
-}
-.host-tag {
-  margin-left: 6px;
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: #ef4444;
-  color: #fff;
-  vertical-align: 1px;
-}
-.live-chat-form {
-  display: flex;
-  gap: 6px;
-  padding: 10px;
-  border-top: 1px solid var(--border);
-}
-.live-chat-form .input {
-  min-height: 40px;
 }
 .live-rail {
   display: grid;
@@ -5156,8 +5030,6 @@ body {
   .github-calendar {
     padding: 12px;
   }
-  .live-controls,
-  .live-info,
   .plans-hero,
   .creator-status,
   .payout-summary,

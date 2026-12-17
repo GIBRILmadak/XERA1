@@ -9,7 +9,7 @@
 import { supabase } from './supabase';
 import { API_BASE, getAccessToken } from './api';
 import { USER_BADGE_COLUMNS, isPlanActive } from './badges';
-import { DEMO, demoUsers } from './demo';
+import { DEMO, demoChat, demoHostStream, demoUsers, demoVideo } from './demo';
 
 const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
 
@@ -71,6 +71,7 @@ export async function getLiveStreams() {
 }
 
 export async function getStream(id) {
+  if (DEMO && id === 'l-demo') return demoHostStream;
   if (DEMO) return { id, title: 'Je code la synchro en direct', description: 'Questions bienvenues !', status: 'live', viewer_count: 23, started_at: new Date(Date.now() - 18 * 6e4).toISOString(), user_id: 'u3', users: demoUsers[2] };
   const { data, error } = await supabase.from('streaming_sessions').select(`*, users(${USER_BADGE_COLUMNS})`).eq('id', id).maybeSingle();
   if (error) throw new Error(error.message || 'Impossible de charger ce live.');
@@ -198,8 +199,24 @@ export async function sendChat(streamId, userId, message) {
   return data;
 }
 
+/** Nom et photo des auteurs du chat : lus une seule fois par personne, pas à chaque message. */
+const chatAuthors = new Map();
+function chatAuthor(userId) {
+  if (!chatAuthors.has(userId)) {
+    const request = supabase.from('users').select('name, avatar').eq('id', userId).maybeSingle().then(({ data }) => {
+      if (!data) chatAuthors.delete(userId);
+      return data || null;
+    }, () => {
+      chatAuthors.delete(userId);
+      return null;
+    });
+    chatAuthors.set(userId, request);
+  }
+  return chatAuthors.get(userId);
+}
+
 export function subscribeChat(streamId, onMessage) {
-  if (DEMO) return () => {};
+  if (DEMO) return demoChat(onMessage);
   let channel = null;
   let poll = null;
   let last = new Date().toISOString();
@@ -208,8 +225,7 @@ export function subscribeChat(streamId, onMessage) {
       .channel(`stream-chat-${streamId}-${Date.now()}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'stream_messages', filter: `stream_id=eq.${streamId}` }, async (p) => {
         last = p.new.created_at || last;
-        const { data } = await supabase.from('users').select('name, avatar').eq('id', p.new.user_id).maybeSingle();
-        onMessage({ ...p.new, users: data || null });
+        onMessage({ ...p.new, users: await chatAuthor(p.new.user_id) });
       })
       .subscribe((status) => {
         // Repli : si le temps réel tombe, on interroge la table (comme l'ancienne version).
@@ -238,6 +254,10 @@ export function subscribeChat(streamId, onMessage) {
  * Retourne { replaceVideoTrack, close }.
  */
 export function hostSignaling(streamId, hostId, getStream, onStatus = () => {}) {
+  if (DEMO) {
+    onStatus('SUBSCRIBED');
+    return { peerCount: () => 0, replaceVideoTrack: () => {}, close: () => {} };
+  }
   const peers = new Map();
   const pendingCandidates = new Map();
   const startingPeers = new Set();
@@ -327,6 +347,11 @@ export function hostSignaling(streamId, hostId, getStream, onStatus = () => {}) 
 
 /** Spectateur : annonce son arrivée et reçoit le flux de l'hôte. */
 export function viewerSignaling(streamId, viewerId, onStream, onStatus = () => {}) {
+  if (DEMO) {
+    const demo = demoVideo();
+    const timer = setTimeout(() => onStream(demo.stream), 700);
+    return { rejoin: () => {}, close: () => { clearTimeout(timer); demo.stop(); } };
+  }
   let pc = null;
   const pendingCandidates = [];
   let closed = false;

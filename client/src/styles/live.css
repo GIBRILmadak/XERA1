@@ -1,0 +1,979 @@
+/*
+ * Page d'un live (spectateur et hôte).
+ * Trois mises en page, avec les mêmes éléments :
+ * - empilée : téléphone debout, vidéo en haut et chat dessous ;
+ * - verticale (.is-vertical) : live filmé debout, vidéo sur tout l'écran et chat par-dessus ;
+ * - côte à côte : ordinateur et téléphone couché, chat en colonne à droite.
+ */
+.lv {
+  --lv-chat-w: 340px;
+  --lv-name-l: 72%;
+  --lv-live: #ef4444;
+  position: fixed;
+  z-index: 45;
+  top: var(--lv-top, 0px);
+  left: var(--lv-left, 0px);
+  right: 0;
+  height: var(--lv-height, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  overscroll-behavior: none;
+}
+:root[data-theme="light"] .lv {
+  --lv-name-l: 36%;
+}
+.is-live .bottombar,
+.is-live-setup .bottombar {
+  display: none;
+}
+:root:has(.is-live, .is-live-setup) .toasts {
+  bottom: calc(84px + var(--safe-bottom));
+}
+
+/* ---------- Lecteur ---------- */
+.lv-main {
+  flex: none;
+  min-width: 0;
+  padding-top: var(--safe-top);
+  background: #000;
+}
+.lv-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 46dvh;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+}
+.lv-player video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.lv-player video.is-mirror {
+  transform: scaleX(-1);
+}
+.lv-player .live-stage-empty {
+  background: #0c0c0f;
+}
+.lv-ctl {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-sm);
+  color: #fff;
+  transition: background var(--dur-1) var(--ease);
+}
+.lv-ctl:active,
+.lv-ctl.is-on {
+  background: rgba(255, 255, 255, 0.2);
+}
+@media (hover: hover) {
+  .lv-ctl:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+}
+.lv-top,
+.lv-bar {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease);
+}
+.lv-top {
+  top: 0;
+  padding-bottom: 26px;
+  background: linear-gradient(rgba(0, 0, 0, 0.66), transparent);
+}
+.lv-bar {
+  bottom: 0;
+  padding-top: 26px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+}
+.is-awake .lv-top,
+.is-awake .lv-bar,
+.is-host .lv-top,
+.is-host .lv-bar {
+  opacity: 1;
+}
+/* Les dégradés laissent passer les gestes, pas leurs boutons. */
+.is-awake :is(.lv-top, .lv-bar) :is(button, input),
+.is-host :is(.lv-top, .lv-bar) :is(button, input) {
+  pointer-events: auto;
+}
+.lv-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.lv-status .live-badge {
+  background: var(--lv-live);
+}
+.lv-chat-reopen {
+  margin-left: auto;
+}
+.lv-volume {
+  display: flex;
+  align-items: center;
+}
+.lv-volume input {
+  display: none;
+  width: 0;
+  margin: 0;
+  opacity: 0;
+  accent-color: #fff;
+  cursor: pointer;
+  transition: width var(--dur-2) var(--ease), opacity var(--dur-2) var(--ease);
+}
+@media (hover: hover) {
+  .lv-volume input {
+    display: block;
+  }
+  .lv-volume:hover input,
+  .lv-volume:focus-within input {
+    width: 92px;
+    margin: 0 8px 0 2px;
+    opacity: 1;
+  }
+}
+.lv-player .live-unmute {
+  z-index: 3;
+  bottom: 50%;
+  transform: translate(-50%, 50%);
+  animation: none;
+}
+
+/* ---------- Qui diffuse, et quoi ---------- */
+.lv-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card-bg);
+  border-bottom: 1px solid var(--border);
+}
+.lv-host-avatar {
+  flex: none;
+  border-radius: 50%;
+}
+.lv-host-avatar.is-live {
+  padding: 2px;
+  box-shadow: 0 0 0 2px var(--lv-live);
+}
+.lv-info-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  text-align: left;
+  font-weight: 650;
+  font-size: 14px;
+}
+.lv-title {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.lv-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-title svg {
+  flex: none;
+}
+.lv-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.lv-info-wide,
+.lv-about {
+  display: none;
+}
+
+/* ---------- Chat ---------- */
+.lv-chat {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+}
+.lv-chat-head {
+  display: none;
+}
+.lv-chat-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.lv-chat-log {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  padding: 8px 6px 4px;
+}
+/* Peu de messages : ils se posent en bas, près du champ. */
+.lv-chat-fill {
+  flex: 1 0 0;
+}
+.lv-chat-welcome {
+  padding: 4px 8px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.lv-msg {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.lv-msg-name {
+  display: inline;
+  font-weight: 700;
+  color: hsl(var(--lv-hue) 80% var(--lv-name-l));
+  text-align: left;
+}
+.lv-msg-name:hover {
+  text-decoration: underline;
+}
+.lv-msg.is-mention {
+  background: var(--violet-soft);
+  box-shadow: inset 3px 0 0 var(--violet);
+}
+.lv-msg.is-pending .lv-msg-text {
+  opacity: 0.55;
+}
+.lv-msg-retry {
+  display: block;
+  color: var(--failure);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.lv-host-tag {
+  margin-right: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lv-live);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+@media (hover: hover) {
+  .lv-msg:hover {
+    background: var(--surface-2);
+  }
+}
+.lv-chat-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  background: var(--violet);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: var(--shadow-2);
+}
+.lv-chat-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px calc(8px + var(--safe-bottom)) 10px;
+}
+.is-typing .lv-chat-form {
+  padding-bottom: 8px;
+}
+.lv-chat-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.lv-chat-field:focus-within {
+  border-color: var(--violet);
+}
+.lv-chat-field input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 0 0 12px;
+  border: 0;
+  background: none;
+  outline: none;
+  /* En dessous de 16px, l'iPhone agrandit la page à la saisie. */
+  font-size: 16px;
+}
+.lv-chat-field input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+.lv-chat-field button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--text-2);
+}
+.lv-chat-field button.is-on {
+  color: var(--violet);
+}
+.lv-send[aria-disabled="true"] {
+  color: var(--text-3);
+}
+.lv-emojis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  margin: 0 8px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.lv-emojis button {
+  height: 40px;
+  border-radius: var(--r-xs);
+  font-size: 21px;
+}
+@media (hover: hover) {
+  .lv-emojis button:hover {
+    background: var(--surface-3);
+  }
+}
+.lv-chat-closed {
+  padding: 14px 12px calc(14px + var(--safe-bottom));
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  text-align: center;
+  font-size: 13.5px;
+}
+.lv-chat-locked {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+
+/* ---------- Commandes de l'hôte ---------- */
+.lv-studio {
+  display: flex;
+  justify-content: safe center;
+  gap: 6px;
+  padding: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--card-bg);
+  border-bottom: 1px solid var(--border);
+}
+.lv-studio button {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 60px;
+  min-height: 52px;
+  padding: 4px 8px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background var(--dur-1) var(--ease);
+}
+@media (hover: hover) {
+  .lv-studio button:hover {
+    background: var(--surface-3);
+  }
+}
+.lv-studio button.is-off {
+  background: var(--failure-soft);
+  color: var(--failure);
+}
+.lv-studio button.is-on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.lv-studio button.is-end {
+  background: #dc2626;
+  color: #fff;
+}
+.lv-studio button:disabled {
+  opacity: 0.5;
+}
+
+/* ================= Empilée ================= */
+@media (max-width: 559px), (max-width: 899px) and (orientation: portrait), (max-width: 899px) and (min-height: 501px) {
+  .lv:not(.is-fullscreen) .lv-chat-reopen,
+  .lv:not(.is-vertical, .is-fullscreen) .lv-chat-toggle,
+  .lv:not(.is-vertical) .lv-studio-chat,
+  .lv-theatre,
+  .lv-actions .support-btn,
+  .lv-actions .lv-share,
+  .lv.is-typing:not(.is-vertical) .lv-info,
+  .lv.is-typing:not(.is-vertical) .lv-studio {
+    display: none;
+  }
+  .lv.is-host:not(.is-ended) .lv-info {
+    display: none;
+  }
+  .lv.is-fullscreen .lv-main {
+    flex: 1;
+    min-height: 0;
+  }
+  .lv.is-fullscreen .lv-player {
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+  .lv.is-fullscreen :is(.lv-info, .lv-studio) {
+    display: none;
+  }
+  .lv.is-fullscreen.is-chat-hidden .lv-chat {
+    display: none;
+  }
+}
+
+/* ================= Verticale : le chat par-dessus la vidéo ================= */
+@media (max-width: 899px) and (orientation: portrait) {
+  .lv.is-vertical {
+    --lv-name-l: 76%;
+    --text: #fff;
+    --text-2: #e5e5e5;
+    --text-3: #d4d4d4;
+    background: #000;
+    color: #fff;
+  }
+  .is-vertical .lv-main {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+  }
+  .is-vertical .lv-player {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+  .is-vertical .lv-player video {
+    object-fit: cover;
+  }
+  .is-vertical .lv-top {
+    opacity: 1;
+    padding-top: calc(6px + var(--safe-top));
+  }
+  .is-vertical .lv-top button {
+    pointer-events: auto;
+  }
+  .is-vertical .lv-player::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 52%;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
+    pointer-events: none;
+  }
+  .is-vertical .lv-info {
+    position: absolute;
+    z-index: 2;
+    top: calc(56px + var(--safe-top));
+    left: 10px;
+    max-width: calc(100% - 20px);
+    padding: 6px 8px 6px 6px;
+    border: 0;
+    border-radius: var(--r-lg);
+    background: rgba(0, 0, 0, 0.5);
+  }
+  .is-vertical .lv-info .avatar {
+    --size: 34px !important;
+  }
+  /* Boutons en colonne, à portée du pouce droit. */
+  .is-vertical .lv-studio,
+  .is-vertical .lv-bar {
+    position: absolute;
+    z-index: 3;
+    inset: auto 8px calc(70px + var(--safe-bottom)) auto;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    opacity: 1;
+  }
+  .is-vertical.is-host .lv-bar,
+  .is-vertical .lv-bar .grow,
+  .is-vertical .lv-full,
+  .is-vertical .lv-studio span,
+  .is-vertical .lv-studio .lv-studio-viewers,
+  .is-vertical.is-typing :is(.lv-studio, .lv-bar, .lv-info) {
+    display: none;
+  }
+  .is-vertical .lv-bar .lv-ctl,
+  .is-vertical .lv-studio button {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    min-height: 48px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    pointer-events: auto;
+  }
+  .is-vertical .lv-studio button.is-off {
+    background: #fff;
+    color: #b91c1c;
+  }
+  .is-vertical .lv-studio button.is-end {
+    background: #dc2626;
+  }
+  .is-vertical .lv-chat {
+    position: absolute;
+    z-index: 4;
+    inset: auto 0 0;
+    height: 44%;
+    min-height: min(250px, 100%);
+    background: none;
+    pointer-events: none;
+  }
+  .is-vertical .lv-chat > * {
+    pointer-events: auto;
+  }
+  .is-vertical .lv-chat-body {
+    margin-right: 64px;
+  }
+  .is-vertical.is-typing .lv-chat-body {
+    margin-right: 0;
+  }
+  .is-vertical .lv-chat-log {
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 22%);
+    mask-image: linear-gradient(transparent, #000 22%);
+  }
+  .is-vertical .lv-msg {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+  .is-vertical .lv-msg.is-mention {
+    background: rgba(139, 92, 246, 0.42);
+  }
+  .is-vertical .lv-chat-field {
+    border-color: rgba(255, 255, 255, 0.35);
+    background: rgba(0, 0, 0, 0.5);
+  }
+  .is-vertical .lv-emojis {
+    background: rgba(20, 20, 24, 0.94);
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+  .is-vertical.is-chat-hidden .lv-chat {
+    display: none;
+  }
+  .is-vertical.is-chat-hidden .lv-player::after {
+    display: none;
+  }
+}
+/* Les fenêtres ouvertes depuis un live vertical gardent les couleurs du thème. */
+:root .lv.is-vertical .sheet {
+  --text: #f5f5f5;
+  --text-2: #bebebe;
+  --text-3: #999;
+  color: var(--text);
+}
+:root[data-theme="light"] .lv.is-vertical .sheet {
+  --text: #1a1a1a;
+  --text-2: #4d4d4d;
+  --text-3: #666;
+}
+
+/* ================= Côte à côte ================= */
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .lv {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--lv-chat-w);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .lv.is-chat-hidden {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv.is-chat-hidden .lv-chat {
+    display: none;
+  }
+  .lv-main {
+    container-type: inline-size;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+    padding-top: 0;
+    background: var(--bg);
+  }
+  .lv-player {
+    aspect-ratio: auto;
+    height: min(56.25cqw, calc(100dvh - 116px));
+    max-height: none;
+  }
+  .lv-chat {
+    border-left: 1px solid var(--border);
+  }
+  .lv-player:not(.is-awake) {
+    cursor: none;
+  }
+  .is-host .lv-player {
+    cursor: auto;
+  }
+}
+
+/* Ordinateur */
+@media (min-width: 900px) {
+  .lv.is-host:not(.is-ended) .lv-player {
+    height: min(56.25cqw, calc(100dvh - 188px));
+  }
+  .lv.is-theatre .lv-player,
+  .lv.is-fullscreen .lv-player {
+    height: 100dvh;
+  }
+  .lv.is-host.is-theatre:not(.is-ended, .is-fullscreen) .lv-player {
+    height: calc(100dvh - 69px);
+  }
+  .lv-top,
+  .lv-bar {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .lv .lv-chat-toggle,
+  .lv .lv-studio .lv-studio-chat,
+  .lv .lv-info-text {
+    display: none;
+  }
+  /* En plein écran, l'en-tête du chat peut être masqué : le bouton reste dans la barre. */
+  .lv.is-fullscreen .lv-chat-toggle {
+    display: grid;
+  }
+  .lv-chat-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    height: 50px;
+    border-bottom: 1px solid var(--border);
+  }
+  .lv-chat-head h2 {
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .lv-chat-collapse {
+    position: absolute;
+    left: 8px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--r-xs);
+    color: var(--text-2);
+  }
+  .lv-chat-collapse:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .lv-msg {
+    font-size: 13.5px;
+  }
+  .lv-chat-field input {
+    font-size: 14px;
+  }
+  .lv-info {
+    align-items: center;
+    gap: 14px;
+    padding: 16px 20px;
+    background: none;
+    border: 0;
+  }
+  .lv-info .avatar {
+    --size: 56px !important;
+  }
+  .lv-info-wide {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .lv-info-wide h1 {
+    font-family: var(--font-body);
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  .lv-about {
+    display: grid;
+    gap: 18px;
+    padding: 0 20px 28px;
+  }
+  .lv-about p {
+    max-width: 70ch;
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    color: var(--text-2);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .lv-studio button {
+    min-width: 72px;
+  }
+}
+
+/* Avec la barre latérale : réduite aux icônes, elle s'ouvre au survol. */
+@media (min-width: 1024px) {
+  .is-live.shell {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .is-live .lv {
+    --lv-left: 72px;
+  }
+  .is-live .sidebar {
+    z-index: 46;
+    width: 72px;
+    overflow-x: hidden;
+    background: var(--bg);
+    transition: width var(--dur-2) var(--ease);
+  }
+  .is-live .sidebar > * {
+    width: 244px;
+    white-space: nowrap;
+  }
+  .is-live .sidebar .create-btn {
+    width: 44px;
+    padding: 0 11px;
+    justify-content: flex-start;
+    overflow: hidden;
+    margin-left: 0;
+    transition: width var(--dur-2) var(--ease);
+  }
+  .is-live .sidebar:not(:hover, :focus-within) :is(.side-link, .brand, .create-btn) {
+    gap: 34px;
+  }
+  .is-live .sidebar:not(:hover, :focus-within) .count {
+    position: absolute;
+    top: 3px;
+    left: 27px;
+    min-width: 17px;
+    height: 17px;
+    margin: 0;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  .is-live .sidebar:is(:hover, :focus-within) {
+    width: var(--sidebar-w);
+    transition-delay: 160ms;
+    box-shadow: var(--shadow-3);
+  }
+  .is-live .sidebar:is(:hover, :focus-within) .create-btn {
+    width: 244px;
+    transition-delay: 160ms;
+  }
+  :root[data-live-solo] .is-live.shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root[data-live-solo] .is-live .sidebar {
+    display: none;
+  }
+  :root[data-live-solo] .is-live .lv {
+    --lv-left: 0px;
+  }
+  .lv-back {
+    display: none;
+  }
+  .lv:is(.is-theatre, .is-fullscreen).is-viewer .lv-back {
+    display: grid;
+  }
+}
+
+/* Téléphone couché : la vidéo prend la hauteur, les réglages passent dessus. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .lv,
+  .lv.is-host:not(.is-ended) {
+    --lv-chat-w: clamp(230px, 34vw, 300px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    background: #000;
+  }
+  .lv .lv-player,
+  .lv.is-host:not(.is-ended) .lv-player,
+  .lv.is-host.is-theatre:not(.is-ended, .is-fullscreen) .lv-player {
+    height: var(--lv-height, 100dvh);
+  }
+  .lv-main {
+    position: relative;
+    overflow: hidden;
+    background: #000;
+  }
+  .lv :is(.lv-info, .lv-about, .lv-chat-head, .lv-chat-reopen, .lv-theatre),
+  .lv.is-host .lv-bar {
+    display: none;
+  }
+  .lv .lv-chat-toggle {
+    display: grid;
+  }
+  .lv .lv-studio {
+    position: absolute;
+    z-index: 3;
+    inset: auto 0 0;
+    padding: 20px 8px calc(8px + var(--safe-bottom));
+    border: 0;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+  }
+  .lv .lv-studio span {
+    display: none;
+  }
+  .lv .lv-studio button {
+    display: grid;
+    width: 46px;
+    min-width: 46px;
+    min-height: 46px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .lv-chat-form {
+    padding: 4px 2px calc(4px + var(--safe-bottom)) 6px;
+  }
+}
+
+/* ================= Préparer un live ================= */
+.live-stage.is-upright {
+  aspect-ratio: 9 / 16;
+  max-height: 60dvh;
+  margin-inline: auto;
+}
+.live-preview-controls {
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 8px;
+}
+.live-preview-controls .lv-ctl {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+}
+.live-preview-controls .lv-ctl.is-off {
+  background: #fff;
+  color: #b91c1c;
+}
+.live-options {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+}
+.live-options summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.live-options summary::-webkit-details-marker {
+  display: none;
+}
+.live-options summary .icon:last-child {
+  margin-left: auto;
+  transition: transform var(--dur-2) var(--ease);
+}
+.live-options[open] summary .icon:last-child {
+  transform: rotate(180deg);
+}
+.live-options > .row {
+  padding: 4px 14px 14px;
+}
+.live-launch {
+  display: grid;
+  gap: 8px;
+}
+.live-launch p {
+  font-size: 12.5px;
+  text-align: center;
+}
+@media (max-width: 1023px) {
+  .is-live-setup .main {
+    padding-bottom: calc(120px + var(--safe-bottom));
+  }
+  /* Le bouton de lancement reste sous le pouce. */
+  .is-live-setup .live-launch {
+    position: fixed;
+    z-index: 41;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 10px var(--gutter) calc(10px + var(--safe-bottom));
+    background: var(--glass);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .is-live-setup .main,
+  .is-live-setup .card {
+    animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv *,
+  .is-live .sidebar {
+    transition: none;
+  }
+}

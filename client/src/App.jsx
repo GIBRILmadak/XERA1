@@ -378,6 +378,8 @@ function NativeBackButton() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined;
     const handle = CapApp.addListener('backButton', () => {
+      // Une page peut garder le bouton pour elle : le live ferme d'abord ce qu'il a ouvert.
+      if (!window.dispatchEvent(new Event('xera:back', { cancelable: true }))) return;
       if (location.pathname === '/') CapApp.exitApp();
       else navigate(-1);
     });

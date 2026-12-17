@@ -133,3 +133,41 @@ export const demoFata = {
   select: async (arcId) => ({ arc: demoArcs.find((a) => a.id === arcId), delivery: { status: 'delivered' } }),
   sync: async () => ({ pendingEvents: events(fataScenario()) }),
 };
+
+// ---------------------------------------------------------------- Lives
+
+/** Messages simulés, pour juger du défilement du chat sans base de données. */
+export function demoChat(onMessage) {
+  const lines = ['Salut tout le monde 👋', 'Ça marche aussi hors connexion ?', 'Bravo pour la constance, jour après jour', 'Tu peux zoomer un peu sur le code ?', 'Je teste ça ce soir dans ma boutique et je te raconte comment ça s’est passé', '🔥🔥🔥', '@Amani Kahindo tu suis depuis Goma ?'];
+  let n = 0;
+  const timer = setInterval(() => {
+    const author = demoUsers[(n * 3) % demoUsers.length];
+    onMessage({ id: `demo-${n}`, user_id: author.id, message: lines[n % lines.length], created_at: new Date().toISOString(), users: author });
+    n += 1;
+  }, 1500);
+  return () => clearInterval(timer);
+}
+
+/** Image animée à la place du flux vidéo. `?vertical` simule un live filmé au téléphone. */
+export function demoVideo() {
+  const canvas = document.createElement('canvas');
+  const vertical = new URLSearchParams(window.location.search).has('vertical');
+  canvas.width = vertical ? 720 : 1280;
+  canvas.height = vertical ? 1280 : 720;
+  const ctx = canvas.getContext('2d');
+  const timer = setInterval(() => {
+    const t = Date.now() / 1000;
+    const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    g.addColorStop(0, '#1e1b4b');
+    g.addColorStop(1, '#0f766e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2 + Math.cos(t) * 160, canvas.height / 2 + Math.sin(t) * 90, 60, 0, 7);
+    ctx.fill();
+  }, 60);
+  return { stream: canvas.captureStream(15), stop: () => clearInterval(timer) };
+}
+
+export const demoHostStream = { id: 'l-demo', status: 'live', title: 'Mon live de démonstration', user_id: 'u1', users: demoMe, started_at: new Date().toISOString() };

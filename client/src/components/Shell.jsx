@@ -231,13 +231,20 @@ export default function Shell() {
     setMenuDot(showMenuDot(userId));
   }, [location.pathname, userId]);
 
+  const pageClass = /^\/messages\/.+/.test(location.pathname) ? ' is-chat'
+    : location.pathname === '/live/nouveau' ? ' is-live-setup'
+      : location.pathname.startsWith('/live/') ? ' is-live' : '';
+
+  // Rien ne s'ouvre par-dessus un live : les félicitations attendent qu'on en sorte.
+  const celebrate = user && !pageClass.startsWith(' is-live');
+
   const requireAuth = (fn) => () => (user ? fn() : null);
 
   // Visiteur sur l'accueil : page de présentation plein écran, sans la navigation de l'appli.
   if (user === null && location.pathname === '/') return <Outlet />;
 
   return (
-    <div className={`app shell${/^\/messages\/.+/.test(location.pathname) ? ' is-chat' : ''}`}>
+    <div className={`app shell${pageClass}`}>
       <aside className="sidebar">
         <Brand />
         <nav aria-label="Navigation principale">
@@ -417,9 +424,9 @@ export default function Shell() {
         feedUserId={location.pathname === '/' ? user?.id : null}
       />
       <MenuSheet open={menuOpen} onClose={closeMenu} user={user} />
-      {user && <FataCelebration />}
-      {user && <RewardCelebration user={user} />}
-      {user && <BonusCelebration user={user} />}
+      {celebrate && <FataCelebration />}
+      {celebrate && <RewardCelebration user={user} />}
+      {celebrate && <BonusCelebration user={user} />}
     </div>
   );
 }

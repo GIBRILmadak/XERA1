@@ -125,9 +125,17 @@ export function Sheet({ open, onClose, title, children, labelledBy }) {
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
+    // Bouton retour d'Android : il ferme la fenêtre sans quitter la page.
+    const onBack = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onClose?.();
+    };
+    window.addEventListener('xera:back', onBack, true);
     document.addEventListener('keydown', onKey);
     const unlockScroll = lockScroll();
     return () => {
+      window.removeEventListener('xera:back', onBack, true);
       document.removeEventListener('keydown', onKey);
       unlockScroll();
     };
