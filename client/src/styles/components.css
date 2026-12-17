@@ -404,6 +404,91 @@
   border-color: var(--text-2);
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
 }
+/* Menus déroulants : flèche maison + liste aux couleurs de l'appli. */
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 42px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  background-size: 12px 8px;
+}
+.select:hover {
+  border-color: var(--text-3);
+}
+.select option,
+.select optgroup {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.select optgroup {
+  color: var(--text-3);
+  font-weight: 700;
+}
+
+/* Navigateurs récents (Chrome/Edge 135+, WebView Android) : liste entièrement stylée. */
+@supports (appearance: base-select) {
+  .select,
+  .select::picker(select) {
+    appearance: base-select;
+  }
+  .select {
+    display: flex;
+    align-items: center;
+    background-image: none;
+  }
+  .select::picker-icon {
+    content: "";
+    width: 12px;
+    height: 8px;
+    margin-left: auto;
+    background: var(--text-3);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    transition: rotate var(--dur-2) var(--ease);
+  }
+  .select:open::picker-icon {
+    rotate: 180deg;
+  }
+  .select::picker(select) {
+    margin-top: 6px;
+    padding: 6px;
+    max-height: min(360px, 60vh);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-3);
+    scrollbar-width: thin;
+  }
+  .select option {
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: transparent;
+    cursor: pointer;
+    transition: background var(--dur-1) var(--ease);
+  }
+  .select option:hover,
+  .select option:focus-visible {
+    background: var(--surface-3);
+    outline: none;
+  }
+  .select option:checked {
+    background: var(--violet-soft);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .select option::checkmark {
+    content: none;
+  }
+  .select optgroup {
+    background: transparent;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}
+
 .input-wrap {
   position: relative;
 }
